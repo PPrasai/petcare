@@ -941,6 +941,10 @@ export const en = {
   'wizard.sched.done': 'Done',
   'wizard.sched.time': 'Time',
   'wizard.sched.day': 'Day of the week',
+  'wizard.sched.repeat': 'Repeats',
+  'wizard.sched.firstDate': 'First reminder',
+  'wizard.sched.firstDateHint': 'It then repeats on this day each month (the 28th at the latest).',
+  'wizard.sched.nextDue': 'Next due',
   'home.firstRun.title': 'Welcome to PetCare',
   'home.firstRun.body':
     'Add your first pet and this page will show what needs doing today, most urgent first.',

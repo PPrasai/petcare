@@ -189,6 +189,47 @@ test('the annual check-up is a yearly reminder that starts in twelve months', as
   expect(schedule.startOn.slice(0, 4)).toBe(String(year + 1));
 });
 
+// DIS-petcare-008: every value a suggestion shows (repeat, date, time) can be changed in the wizard.
+test('a suggestion’s repeat and date can be changed before it is saved', async ({ page }) => {
+  await signUp(page, 'wiz-dates');
+  await page.getByRole('link', { name: 'Add a pet' }).first().click();
+  await page.getByLabel('Name', { exact: true }).fill('Momo');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByRole('button', { name: 'Continue' }).click();
+  const next = `${new Date().getFullYear() + 1}`;
+
+  const checkup = page.locator('.sugrow').filter({ hasText: 'Annual check-up' });
+  await expect(checkup.getByRole('button', { name: /Every year from .+ at 09:00/ })).toBeVisible();
+  await checkup.getByRole('button', { name: /Change/ }).click();
+  await checkup.getByLabel('Next due').fill(`${next}-03-15`);
+  await expect(checkup.getByRole('button', { name: /Every year from .+ at 09:00/ })).toContainText(
+    '15',
+  );
+
+  const flea = page.locator('.sugrow').filter({ hasText: 'Flea and tick prevention' });
+  await flea.getByRole('button', { name: /Change/ }).click();
+  await flea
+    .getByRole('group', { name: 'Repeats' })
+    .getByRole('button', { name: 'Yearly' })
+    .click();
+  await flea.getByLabel('Next due').fill(`${next}-04-20`);
+  await expect(flea.getByText(/Every year from .+ at 09:00/)).toBeVisible();
+
+  await page.getByRole('switch', { name: 'Annual check-up' }).click();
+  await page.getByRole('switch', { name: 'Flea and tick prevention' }).click();
+  await page.getByRole('button', { name: 'Save pet' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Momo' })).toBeVisible();
+
+  await waitSynced(page);
+  const reminders = await pulledEventually(page, 'reminder', 2);
+  const byTitle = Object.fromEntries(reminders.map((r) => [r.data.title, r.data.schedule]));
+  expect(byTitle['Annual check-up']).toMatchObject({ kind: 'yearly', startOn: `${next}-03-15` });
+  expect(byTitle['Flea and tick prevention']).toMatchObject({
+    kind: 'yearly',
+    startOn: `${next}-04-20`,
+  });
+});
+
 test('Skip leaves out the details, and a photo chosen in the wizard becomes the pet photo', async ({
   page,
 }) => {
