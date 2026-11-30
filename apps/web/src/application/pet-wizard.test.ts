@@ -8,6 +8,7 @@ import {
   initialChoices,
   nextYear,
   reminderFromSuggestion,
+  suggestionStart,
   wizardToPetForm,
 } from './pet-wizard';
 
@@ -106,6 +107,82 @@ describe('reminderFromSuggestion', () => {
     });
     expect(nextYear('2028-02-29')).toBe('2029-02-28');
     expect(nextYear('2026-12-31')).toBe('2027-12-31');
+  });
+
+  // DIS-petcare-008: the repeat and the date a suggestion shows can be changed in the wizard.
+  it('saves a picked date for the yearly check-up and the monthly flea treatment', () => {
+    const checkup = pick('dog', 'checkup');
+    const yearly = reminderFromSuggestion(
+      checkup,
+      'Annual check-up',
+      { ...choice(checkup), date: '2027-03-15' },
+      'p',
+      'UTC',
+      NOW,
+    );
+    expect(yearly.schedule).toMatchObject({ kind: 'yearly', startOn: '2027-03-15' });
+    const monthly = reminderFromSuggestion(
+      flea,
+      'Flea',
+      { ...choice(flea), date: '2026-11-21' },
+      'p',
+      'UTC',
+      NOW,
+    );
+    expect(monthly.schedule).toMatchObject({
+      kind: 'monthly',
+      dayOfMonth: 21,
+      startOn: '2026-11-21',
+    });
+  });
+
+  it('saves the repeat the person picked instead of the suggested one', () => {
+    const asYearly = reminderFromSuggestion(
+      flea,
+      'Flea',
+      { ...choice(flea), kind: 'yearly', date: '2027-01-02' },
+      'p',
+      'UTC',
+      NOW,
+    );
+    expect(asYearly.schedule).toMatchObject({ kind: 'yearly', startOn: '2027-01-02' });
+    const asWeekly = reminderFromSuggestion(
+      flea,
+      'Flea',
+      { ...choice(flea, 3), kind: 'weekly' },
+      'p',
+      'UTC',
+      NOW,
+    );
+    // 2026-11-09 is a Monday; 09:00 has passed, so the first Wednesday is the 11th.
+    expect(asWeekly.schedule).toMatchObject({
+      kind: 'weekly',
+      daysOfWeek: [3],
+      startOn: '2026-11-11',
+    });
+    const asDaily = reminderFromSuggestion(
+      pick('dog', 'checkup'),
+      'Check',
+      { ...choice(flea), kind: 'daily', date: '2027-05-05' },
+      'p',
+      'UTC',
+      NOW,
+    );
+    expect(asDaily.schedule).toMatchObject({ kind: 'daily', startOn: '2026-11-10' });
+    expect(asDaily.category).toBe('vetVisit');
+  });
+
+  it('never saves a picked date before the next possible occurrence', () => {
+    const checkup = pick('dog', 'checkup');
+    for (const date of ['2026-01-01', '2026-11-09', 'not-a-date']) {
+      const r = reminderFromSuggestion(checkup, 'C', { ...choice(checkup), date }, 'p', 'UTC', NOW);
+      expect((r.schedule as { startOn: string }).startOn).toBe(
+        date === 'not-a-date' ? '2027-11-09' : '2026-11-10',
+      );
+    }
+    expect(suggestionStart('monthly', { time: '23:00', day: 7, date: '' }, 'UTC', NOW)).toBe(
+      '2026-11-09',
+    );
   });
 });
 

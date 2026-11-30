@@ -11,10 +11,15 @@ import {
   WIZARD_SPECIES,
   emptyWizard,
   initialChoices,
+  SUGGESTION_KINDS,
+  firstDay,
+  kindHasDate,
   reminderFromSuggestion,
+  suggestionStart,
   wizardToPetForm,
 } from '../../application/pet-wizard';
-import type { SuggestionChoice, WizardValues } from '../../application/pet-wizard';
+import type { SuggestionChoice, SuggestionKind, WizardValues } from '../../application/pet-wizard';
+import { formatDate } from '../../lib/format';
 import type { MessageKey } from '../../i18n/en';
 import { t } from '../../i18n/t';
 import { useSessionStore } from '../../state/session';
@@ -42,17 +47,30 @@ const NOUN = {
 } as const;
 const PET_ID_PREVIEW = 'new';
 
-function scheduleText(s: CareSuggestion, choice: SuggestionChoice): string {
-  if (s.kind === 'weekly') {
-    return t('wizard.sched.weekly', {
-      day: t(`schedule.day.${choice.day}` as MessageKey),
-      time: choice.time,
-    });
+type DatePrefs = Parameters<typeof formatDate>[1];
+
+/** The summary line of a suggestion, naming the day or date it will next fire (DIS-petcare-008). */
+function scheduleText(
+  kind: SuggestionKind,
+  choice: SuggestionChoice,
+  start: string,
+  prefs: DatePrefs,
+): string {
+  const time = choice.time;
+  if (kind === 'weekly') {
+    return t('wizard.sched.weekly', { day: t(`schedule.day.${choice.day}` as MessageKey), time });
   }
-  return t(`wizard.sched.${s.kind}` as MessageKey, { time: choice.time });
+  // The same words as the Care list (repeat-text.ts), so the reminder reads alike in both places.
+  if (kind === 'monthly')
+    return t('reminder.when.monthly', { date: formatDate(start, prefs), time });
+  if (kind === 'yearly') return t('reminder.when.yearly', { date: formatDate(start, prefs), time });
+  return t('wizard.sched.daily', { time });
 }
 
-/** One suggested reminder: a switch, a summary of when, and a "Change" disclosure for time and day. */
+/**
+ * One suggested reminder: a switch, a summary of when, and a "Change" disclosure for every value
+ * the summary shows: repeat, time, weekday and date (DIS-petcare-008).
+ */
 function SuggestionRow({
   suggestion,
   choice,
@@ -64,7 +82,12 @@ function SuggestionRow({
 }) {
   const [open, setOpen] = useState(false);
   const id = useId();
+  const prefs = useSessionStore((s) => s.preferences);
   const title = t(`wizard.sug.${suggestion.id}` as MessageKey);
+  const kind = choice.kind ?? suggestion.kind;
+  const now = new Date();
+  const start = suggestionStart(kind, choice, prefs.timeZone, now);
+  const earliest = firstDay(choice.time, prefs.timeZone, now);
   return (
     <div className="sugrow">
       <div className="tog">
@@ -78,7 +101,7 @@ function SuggestionRow({
             aria-describedby={`${id}-title`}
             onClick={() => setOpen(!open)}
           >
-            {scheduleText(suggestion, choice)} ·{' '}
+            {scheduleText(kind, choice, start, prefs)} ·{' '}
             <u>{t(open ? 'wizard.sched.done' : 'wizard.sched.change')}</u>
           </button>
         </div>
@@ -86,13 +109,37 @@ function SuggestionRow({
       </div>
       {open ? (
         <div className="sugedit" id={`${id}-edit`}>
+          <div className="fld">
+            <span className="label">{t('wizard.sched.repeat')}</span>
+            <div className="tags" role="group" aria-label={t('wizard.sched.repeat')}>
+              {SUGGESTION_KINDS.map((k) => (
+                <Chip
+                  key={k}
+                  pressed={kind === k}
+                  onClick={() => onChange({ ...choice, kind: k, date: '' })}
+                >
+                  {t(`reminder.repeat.${k}` as MessageKey)}
+                </Chip>
+              ))}
+            </div>
+          </div>
+          {kindHasDate(kind) ? (
+            <TextField
+              label={t(kind === 'yearly' ? 'wizard.sched.nextDue' : 'wizard.sched.firstDate')}
+              type="date"
+              min={earliest}
+              value={start}
+              onChange={(e) => e.target.value && onChange({ ...choice, date: e.target.value })}
+            />
+          ) : null}
+          {kind === 'monthly' ? <p className="muted">{t('wizard.sched.firstDateHint')}</p> : null}
           <TextField
             label={t('wizard.sched.time')}
             type="time"
             value={choice.time}
             onChange={(e) => e.target.value && onChange({ ...choice, time: e.target.value })}
           />
-          {suggestion.kind === 'weekly' ? (
+          {kind === 'weekly' ? (
             <div className="fld">
               <span className="label">{t('wizard.sched.day')}</span>
               <div className="tags days" role="group" aria-label={t('wizard.sched.day')}>

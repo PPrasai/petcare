@@ -51,7 +51,18 @@ export interface SuggestionChoice {
   time: string;
   /** ISO weekday, used by weekly suggestions. */
   day: number;
+  /** The repeat the person picked; absent means the suggestion's own (DIS-petcare-008). */
+  kind?: SuggestionKind;
+  /** The first date of a monthly or the next due date of a yearly reminder; '' or absent = default. */
+  date?: string;
 }
+
+export type SuggestionKind = CareSuggestion['kind'];
+/** The repeats the wizard's "Change" offers, in chip order. */
+export const SUGGESTION_KINDS: readonly SuggestionKind[] = ['daily', 'weekly', 'monthly', 'yearly'];
+/** Whether a repeat asks for a date in the wizard. */
+export const kindHasDate = (kind: SuggestionKind): boolean =>
+  kind === 'monthly' || kind === 'yearly';
 
 const isoWeekday = (date: string): number => new Date(`${date}T00:00:00Z`).getUTCDay() || 7;
 
@@ -128,12 +139,10 @@ export function reminderFromSuggestion(
   tz: string,
   now: Date,
 ): Record<string, unknown> {
-  const today = instantToLocalDate(now.getTime(), tz);
-  const firstDay = choice.time > localTime(now, tz) ? today : addDays(today, 1);
+  const kind = choice.kind ?? s.kind;
+  const start = suggestionStart(kind, choice, tz, now);
   let schedule: Record<string, unknown>;
-  if (s.kind === 'weekly') {
-    let start = firstDay;
-    for (let i = 0; i < 7 && isoWeekday(start) !== choice.day; i++) start = addDays(start, 1);
+  if (kind === 'weekly') {
     schedule = {
       tz,
       kind: 'weekly',
@@ -141,16 +150,46 @@ export function reminderFromSuggestion(
       daysOfWeek: [choice.day],
       startOn: start,
     };
-  } else if (s.kind === 'monthly') {
-    const dayOfMonth = Math.min(Number(firstDay.slice(8, 10)), 28);
-    schedule = { tz, kind: 'monthly', times: [choice.time], dayOfMonth, startOn: firstDay };
-  } else if (s.kind === 'yearly') {
-    schedule = { tz, kind: 'yearly', times: [choice.time], startOn: nextYear(today) };
+  } else if (kind === 'monthly') {
+    const dayOfMonth = Math.min(Number(start.slice(8, 10)), 28);
+    schedule = { tz, kind: 'monthly', times: [choice.time], dayOfMonth, startOn: start };
+  } else if (kind === 'yearly') {
+    schedule = { tz, kind: 'yearly', times: [choice.time], startOn: start };
   } else {
-    schedule = { tz, kind: 'daily', times: [choice.time], startOn: firstDay };
+    schedule = { tz, kind: 'daily', times: [choice.time], startOn: start };
   }
   schedule.notBefore = now.toISOString();
   return { petId, title, active: true, category: CATEGORY[s.id], schedule };
+}
+
+/** The first day the reminder can next fire: today if its time is still ahead, else tomorrow. */
+export function firstDay(time: string, tz: string, now: Date): string {
+  const today = instantToLocalDate(now.getTime(), tz);
+  return time > localTime(now, tz) ? today : addDays(today, 1);
+}
+
+/**
+ * The start date a suggestion is saved with. Without a picked date: the next occurrence after
+ * now, and for the yearly check-up 12 months on (PO-petcare-002 Q-10). A picked date before the
+ * next possible occurrence is moved up to it, so a reminder is never born overdue.
+ */
+export function suggestionStart(
+  kind: SuggestionKind,
+  choice: Pick<SuggestionChoice, 'time' | 'day' | 'date'>,
+  tz: string,
+  now: Date,
+): string {
+  const first = firstDay(choice.time, tz, now);
+  if (kind === 'weekly') {
+    let start = first;
+    for (let i = 0; i < 7 && isoWeekday(start) !== choice.day; i++) start = addDays(start, 1);
+    return start;
+  }
+  if (kind === 'daily') return first;
+  const fallback = kind === 'yearly' ? nextYear(instantToLocalDate(now.getTime(), tz)) : first;
+  const picked = /^\d{4}-\d{2}-\d{2}$/.test(choice.date ?? '') ? (choice.date as string) : '';
+  if (!picked) return fallback;
+  return picked < first ? first : picked;
 }
 
 /** The first choice for each suggestion: unticked, at its suggested time. */
