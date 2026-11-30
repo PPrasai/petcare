@@ -46,7 +46,12 @@ function setup() {
       for (const i of items) out.push(await store.create(i.type, householdId, i.data));
       return out;
     },
-    update: () => Promise.reject(new Error('unused')),
+    update: (type, id, fields) => {
+      const row = rows.find((r) => r.type === type && r.id === id);
+      if (!row) return Promise.reject(new Error('missing'));
+      row.data = { ...row.data, ...fields };
+      return Promise.resolve(row);
+    },
     restore: () => Promise.reject(new Error('unused')),
     remove: (type, id) => {
       const row = rows.find((r) => r.type === type && r.id === id);
@@ -127,6 +132,29 @@ describe('LogService care logs', () => {
     expect(rows.some((r) => r.type === 'mealPreset')).toBe(false);
     expect(rows[0]?.data.quantity).toBeUndefined();
     expect(rows[0]?.data.quantityUnit).toBeUndefined();
+  });
+
+  // DIS-petcare-009 (A-4): a preset's food, quantity and unit can be changed.
+  it('edits a preset, and refuses an empty food or a bad quantity', async () => {
+    const { rows, service } = setup();
+    await service.meal(HOUSEHOLD, meal, prefs, NOW);
+    const preset = rows.find((r) => r.type === 'mealPreset');
+    if (!preset) throw new Error('no preset');
+    await service.updatePreset(preset.id, { food: ' Wet food ', quantity: '1,5', unit: 'pouch' });
+    expect(preset.data).toMatchObject({
+      foodName: 'Wet food',
+      quantity: 1.5,
+      quantityUnit: 'pouch',
+    });
+    await expect(
+      service.updatePreset(preset.id, { food: '', quantity: '2', unit: 'g' }),
+    ).rejects.toMatchObject({ path: 'foodName' });
+    for (const quantity of ['', '0', 'x']) {
+      await expect(
+        service.updatePreset(preset.id, { food: 'A', quantity, unit: 'g' }),
+      ).rejects.toMatchObject({ path: 'quantity' });
+    }
+    expect(preset.data.foodName).toBe('Wet food');
   });
 
   it('refuses a meal with no food or a bad quantity and writes nothing', async () => {

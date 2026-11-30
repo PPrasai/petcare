@@ -1006,6 +1006,13 @@ export const SCREENS: Screen[] = [
     open: async (page) => {
       await profileTab('Files')(page);
       await expect(page.getByTestId('drop-zone')).toBeVisible();
+      // From 860 px the grid is single until the demo's documents have loaded, then files.
+      if ((page.viewportSize()?.width ?? 0) >= 860) {
+        await expect(page.locator('main .two[data-layout]')).toHaveAttribute(
+          'data-layout',
+          'files',
+        );
+      }
     },
   },
   {

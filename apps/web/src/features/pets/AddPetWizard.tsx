@@ -12,6 +12,7 @@ import {
   emptyWizard,
   initialChoices,
   SUGGESTION_KINDS,
+  everyNOf,
   firstDay,
   kindHasDate,
   reminderFromSuggestion,
@@ -64,6 +65,7 @@ function scheduleText(
   if (kind === 'monthly')
     return t('reminder.when.monthly', { date: formatDate(start, prefs), time });
   if (kind === 'yearly') return t('reminder.when.yearly', { date: formatDate(start, prefs), time });
+  if (kind === 'everyNDays') return t('reminder.when.everyN', { count: everyNOf(choice), time });
   return t('wizard.sched.daily', { time });
 }
 
@@ -133,6 +135,17 @@ function SuggestionRow({
             />
           ) : null}
           {kind === 'monthly' ? <p className="muted">{t('wizard.sched.firstDateHint')}</p> : null}
+          {kind === 'everyNDays' ? (
+            <TextField
+              label={t('schedule.everyN')}
+              type="number"
+              inputMode="numeric"
+              min="1"
+              max="3650"
+              value={choice.everyN ?? '30'}
+              onChange={(e) => onChange({ ...choice, everyN: e.target.value })}
+            />
+          ) : null}
           <TextField
             label={t('wizard.sched.time')}
             type="time"

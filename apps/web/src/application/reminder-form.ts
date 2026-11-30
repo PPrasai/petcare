@@ -1,15 +1,25 @@
 import type { Schedule } from '@petcare/domain';
 
-/**
- * The repeat choices of the reminder sheet. `everyNDays` is only shown for a stored record that
- * has it; the sheet cannot create one.
- */
+/** The repeat choices of the reminder sheet, "Every N days" included (DIS-petcare-009). */
 export type Repeat = 'once' | 'daily' | 'weekly' | 'monthly' | 'everyNDays' | 'yearly';
-export const REPEATS = ['once', 'daily', 'weekly', 'monthly', 'yearly'] as const;
+export const REPEATS = ['once', 'daily', 'weekly', 'monthly', 'everyNDays', 'yearly'] as const;
 
 /** The repeats that start on a date the person picks. */
 export const hasDate = (repeat: Repeat): boolean =>
-  repeat === 'once' || repeat === 'monthly' || repeat === 'yearly';
+  repeat === 'once' || repeat === 'monthly' || repeat === 'everyNDays' || repeat === 'yearly';
+
+/** The number of days "Every N days" starts with. */
+export const DEFAULT_EVERY_N = '30';
+
+/** Whether an "every N days" count is a whole number the contract accepts (1 to 3650). */
+export const validEveryN = (value: string): boolean => {
+  const n = Number(value);
+  return /^\d+$/.test(value.trim()) && n >= 1 && n <= 3650;
+};
+
+/** A stored category, or null when it is not one of the type chips. */
+export const categoryOf = (stored: unknown): ReminderCategory | null =>
+  REMINDER_TYPES.find((r) => r.id === stored)?.id ?? null;
 
 /** What a reminder is about (CON-003 `reminder.category`), in the order of the chips. */
 export const REMINDER_TYPES = [
@@ -38,9 +48,9 @@ export interface ReminderFormValues {
   time: string;
   /** An optional second time of a daily reminder. */
   time2: string;
-  /** Only for a legacy `everyNDays` schedule. */
+  /** The count of an `everyNDays` schedule. */
   everyN: string;
-  /** The chosen type chip; null for a stored reminder, whose category is not edited. */
+  /** The chosen type chip; null when none is chosen (a stored reminder without a category). */
   category: ReminderCategory | null;
   audience: Audience;
 }
@@ -66,11 +76,12 @@ export function reminderToForm(
   title: string,
   schedule: Schedule,
   audience: Audience = 'everyone',
+  category: ReminderCategory | null = null,
 ): ReminderFormValues {
   const times = schedule.times ?? [];
   return {
     title,
-    category: null,
+    category,
     audience,
     repeat: schedule.kind,
     days: schedule.daysOfWeek ?? [],

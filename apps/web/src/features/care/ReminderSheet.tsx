@@ -10,8 +10,11 @@ import {
   audienceOf,
   emptyReminderForm,
   hasDate,
+  DEFAULT_EVERY_N,
+  categoryOf,
   reminderSchedule,
   reminderToForm,
+  validEveryN,
 } from '../../application/reminder-form';
 import type { ReminderCategory, ReminderFormValues, Repeat } from '../../application/reminder-form';
 import type { MessageKey } from '../../i18n/en';
@@ -60,7 +63,12 @@ function ReminderForm({ target, onClose }: { target: ReminderTarget; onClose: ()
     target.mode === 'edit' ? audienceOf(target.record.data.audienceUserId, me) : 'everyone';
   const [values, setValues] = useState<ReminderFormValues>(() =>
     target.mode === 'edit' && base
-      ? reminderToForm(String(target.record.data.title ?? ''), base, storedAudience)
+      ? reminderToForm(
+          String(target.record.data.title ?? ''),
+          base,
+          storedAudience,
+          categoryOf(target.record.data.category),
+        )
       : emptyReminderForm(today, t('reminder.type.walk')),
   );
   const otherId =
@@ -73,12 +81,22 @@ function ReminderForm({ target, onClose }: { target: ReminderTarget; onClose: ()
   const form = useRef<HTMLFormElement>(null);
   useFocusInvalid(form, errors);
   const set = (patch: Partial<ReminderFormValues>) => setValues((v) => ({ ...v, ...patch }));
-  // A type chip sets the category and, as in the mock, a matching name and time.
+  // A type chip sets the category and, as in the mock, a matching name and time. On an edit it
+  // only changes the type: the name and time the person set are kept (DIS-petcare-009).
   const pickType = (id: ReminderCategory, time: string) =>
+    target.mode === 'edit'
+      ? set({ category: id })
+      : set({
+          category: id,
+          title: id === 'other' ? '' : t(`reminder.type.${id}` as MessageKey),
+          time,
+        });
+  const pickRepeat = (repeat: Repeat) =>
     set({
-      category: id,
-      title: id === 'other' ? '' : t(`reminder.type.${id}` as MessageKey),
-      time,
+      repeat,
+      ...(repeat === 'everyNDays' && !validEveryN(values.everyN)
+        ? { everyN: DEFAULT_EVERY_N }
+        : {}),
     });
   const toggleDay = (day: number) =>
     set({
@@ -98,6 +116,9 @@ function ReminderForm({ target, onClose }: { target: ReminderTarget; onClose: ()
     }
     if (hasDate(values.repeat) && values.date === '') {
       next.date = t('form.invalid');
+    }
+    if (values.repeat === 'everyNDays' && !validEveryN(values.everyN)) {
+      next.everyN = t('schedule.everyNInvalid');
     }
     setErrors(next);
     if (Object.keys(next).length > 0) return;
@@ -126,7 +147,13 @@ function ReminderForm({ target, onClose }: { target: ReminderTarget; onClose: ()
           hasAudience && values.audience !== storedAudience && values.audience !== 'other'
             ? { audienceUserId: values.audience === 'me' ? me : null }
             : {};
-        await health.update(type, target.record.id, { title, schedule, ...audience });
+        const category =
+          type === 'reminder' &&
+          values.category !== null &&
+          values.category !== target.record.data.category
+            ? { category: values.category }
+            : {};
+        await health.update(type, target.record.id, { title, schedule, ...audience, ...category });
         show(t('reminder.saved', { title }));
       }
       onClose();
@@ -144,12 +171,12 @@ function ReminderForm({ target, onClose }: { target: ReminderTarget; onClose: ()
     if (await removeRecord(target.record, String(target.record.data.title ?? ''))) onClose();
   };
 
-  const repeats: Repeat[] = base?.kind === 'everyNDays' ? [...REPEATS, base.kind] : [...REPEATS];
+  const repeats: Repeat[] = [...REPEATS];
   const editable = target.mode === 'new' || canUpdate;
 
   return (
     <form ref={form} aria-label={t(headingOf(target))} onSubmit={(e) => void submit(e)} noValidate>
-      {target.mode === 'new' ? (
+      {type === 'reminder' ? (
         <div className="tags" role="group" aria-label={t('reminder.type.label')}>
           {REMINDER_TYPES.map((r) => (
             <Chip
@@ -174,7 +201,7 @@ function ReminderForm({ target, onClose }: { target: ReminderTarget; onClose: ()
         <span className="label">{t('reminder.repeat')}</span>
         <div className="tags" role="group" aria-label={t('reminder.repeat')}>
           {repeats.map((r) => (
-            <Chip key={r} pressed={values.repeat === r} onClick={() => set({ repeat: r })}>
+            <Chip key={r} pressed={values.repeat === r} onClick={() => pickRepeat(r)}>
               {t(`reminder.repeat.${r}` as MessageKey)}
             </Chip>
           ))}
@@ -209,7 +236,11 @@ function ReminderForm({ target, onClose }: { target: ReminderTarget; onClose: ()
         <TextField
           label={t('schedule.everyN')}
           type="number"
+          inputMode="numeric"
+          min="1"
+          max="3650"
           value={values.everyN}
+          error={errors.everyN}
           onChange={(e) => set({ everyN: e.target.value })}
         />
       ) : null}

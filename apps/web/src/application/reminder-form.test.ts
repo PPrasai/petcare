@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 import type { Schedule } from '@petcare/domain';
 import {
   audienceOf,
+  categoryOf,
   emptyReminderForm,
   notBeforeFor,
   reminderSchedule,
   reminderToForm,
+  validEveryN,
 } from './reminder-form';
 
 const TODAY = '2026-11-09';
@@ -99,5 +101,38 @@ describe('notBefore (CON-003 2.6)', () => {
     expect(audienceOf(null, 'u1')).toBe('everyone');
     expect(audienceOf('u1', 'u1')).toBe('me');
     expect(audienceOf('u2', 'u1')).toBe('other');
+  });
+});
+
+// DIS-petcare-009: "Every N days" can be created, and a stored reminder's type is shown.
+describe('every N days and the stored type', () => {
+  it('builds an every-90-days reminder from its start date', () => {
+    const v = {
+      ...emptyReminderForm(TODAY),
+      repeat: 'everyNDays' as const,
+      everyN: '90',
+      date: '2026-12-01',
+      time: '09:00',
+    };
+    expect(reminderSchedule(v, 'UTC', TODAY, undefined, new Date('2026-11-09T10:00:00Z'))).toEqual({
+      tz: 'UTC',
+      kind: 'everyNDays',
+      everyN: 90,
+      startOn: '2026-12-01',
+      times: ['09:00'],
+      notBefore: '2026-11-09T10:00:00.000Z',
+    });
+  });
+
+  it('accepts only whole day counts from 1 to 3650', () => {
+    expect(['1', '90', '3650', ' 30 '].every(validEveryN)).toBe(true);
+    expect(['', '0', '3651', '1.5', '-3', 'x'].some(validEveryN)).toBe(false);
+  });
+
+  it('shows a stored category on edit, and none for an unknown one', () => {
+    expect(categoryOf('medication')).toBe('medication');
+    expect(categoryOf(undefined)).toBeNull();
+    expect(categoryOf('nope')).toBeNull();
+    expect(reminderToForm('Flea', base, 'everyone', 'medication').category).toBe('medication');
   });
 });

@@ -40,7 +40,7 @@ export interface ReminderInput {
   title: string;
   /** The type chip to press first; the sheet starts on Walk. Pressing one renames the reminder. */
   type?: 'Walk' | 'Medication' | 'Grooming' | 'Vet visit' | 'Weigh-in' | 'Other';
-  repeat?: 'Once' | 'Daily' | 'Weekly' | 'Monthly' | 'Yearly';
+  repeat?: 'Once' | 'Daily' | 'Weekly' | 'Monthly' | 'Every N days' | 'Yearly';
   time?: string;
   /** Who is reminded; the sheet starts on Everyone. */
   who?: 'Everyone' | 'Just me';
@@ -77,9 +77,7 @@ export async function addReminder(page: Page, r: ReminderInput) {
       .click();
   }
   if (r.date) {
-    await sheet
-      .getByLabel(r.repeat === 'Monthly' || r.repeat === 'Yearly' ? 'Starting' : 'Date')
-      .fill(r.date);
+    await sheet.getByLabel(r.repeat && r.repeat !== 'Once' ? 'Starting' : 'Date').fill(r.date);
   }
   if (r.daysAgo) {
     const field = sheet.getByLabel('Date');
@@ -113,7 +111,7 @@ export async function pushRoutine(
   const startMs = Date.now() - (routine.startDaysAgo ?? 0) * 86_400_000;
   const today = new Date(startMs).toLocaleDateString('en-CA', { timeZone: tz });
   const res = await page.request.post('/api/sync/push', {
-    headers: { origin: 'http://localhost:4173' },
+    headers: { origin: new URL(page.url()).origin },
     data: {
       clientId: uuid7(),
       mutations: [

@@ -55,14 +55,28 @@ export interface SuggestionChoice {
   kind?: SuggestionKind;
   /** The first date of a monthly or the next due date of a yearly reminder; '' or absent = default. */
   date?: string;
+  /** The count of an "every N days" repeat (DIS-petcare-009); absent = 30. */
+  everyN?: string;
 }
 
-export type SuggestionKind = CareSuggestion['kind'];
+export type SuggestionKind = CareSuggestion['kind'] | 'everyNDays';
 /** The repeats the wizard's "Change" offers, in chip order. */
-export const SUGGESTION_KINDS: readonly SuggestionKind[] = ['daily', 'weekly', 'monthly', 'yearly'];
+export const SUGGESTION_KINDS: readonly SuggestionKind[] = [
+  'daily',
+  'weekly',
+  'monthly',
+  'everyNDays',
+  'yearly',
+];
 /** Whether a repeat asks for a date in the wizard. */
 export const kindHasDate = (kind: SuggestionKind): boolean =>
-  kind === 'monthly' || kind === 'yearly';
+  kind === 'monthly' || kind === 'everyNDays' || kind === 'yearly';
+
+/** The day count of a choice: a whole number from 1 to 3650, else 30. */
+export const everyNOf = (choice: Pick<SuggestionChoice, 'everyN'>): number => {
+  const n = Number(choice.everyN);
+  return /^\d+$/.test(choice.everyN?.trim() ?? '') && n >= 1 && n <= 3650 ? n : 30;
+};
 
 const isoWeekday = (date: string): number => new Date(`${date}T00:00:00Z`).getUTCDay() || 7;
 
@@ -155,6 +169,8 @@ export function reminderFromSuggestion(
     schedule = { tz, kind: 'monthly', times: [choice.time], dayOfMonth, startOn: start };
   } else if (kind === 'yearly') {
     schedule = { tz, kind: 'yearly', times: [choice.time], startOn: start };
+  } else if (kind === 'everyNDays') {
+    schedule = { tz, kind, times: [choice.time], everyN: everyNOf(choice), startOn: start };
   } else {
     schedule = { tz, kind: 'daily', times: [choice.time], startOn: start };
   }
