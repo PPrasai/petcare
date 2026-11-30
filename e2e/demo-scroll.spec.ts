@@ -41,6 +41,20 @@ test.describe('on a phone', () => {
       'true',
     );
 
+    // A response arriving is not the same as the pane module being evaluated and registered
+    // (lazy-panes.tsx), so open each lazy tab once and wait for its content: the next visit is
+    // then synchronous and the page keeps its height while the tab changes.
+    for (const name of ['Health', 'Files']) {
+      await page.getByRole('tab', { name }).click();
+      await expect(page.getByRole('tab', { name })).toHaveAttribute('aria-selected', 'true');
+      await expect(page.locator('[role="tabpanel"] [aria-busy="true"]')).toHaveCount(0);
+    }
+    await page.getByRole('tab', { name: 'Overview' }).click();
+    await expect(page.getByRole('tab', { name: 'Overview' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+
     await page.evaluate(() => window.scrollTo(0, 120));
     await page.getByRole('tab', { name: 'Health' }).click();
     await expect(page).toHaveURL(/tab=health/);
