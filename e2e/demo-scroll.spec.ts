@@ -16,9 +16,16 @@ const paneOffset = (page: Page) =>
   });
 
 async function openDemo(page: Page) {
+  // The app preloads the Health and Files chunks once it has loaded (lazy-panes.tsx). Before that,
+  // a tab shows a short loading placeholder and the browser clamps the scroll position, which is
+  // what a slow CI runner hit. Wait for both chunks, as a user who has been on the page a moment.
+  const chunks = ['HealthPane', 'FilesPane'].map((name) =>
+    page.waitForResponse((r) => r.url().includes(`/${name}-`)),
+  );
   await page.goto('/sign-in');
   await page.getByRole('button', { name: 'Try the demo' }).click();
   await expect(page).toHaveURL('/');
+  await Promise.all(chunks);
 }
 
 const petLinks = (page: Page) => page.locator('.plist a[href^="/pets/"]:not([href^="/pets/new"])');
