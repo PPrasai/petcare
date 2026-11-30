@@ -302,8 +302,12 @@ export const SCREENS: Screen[] = [
     ready: sidebarReady,
     open: async (page) => {
       await page.context().setOffline(true);
-      await page.evaluate(() => window.dispatchEvent(new Event('offline')));
-      await expect(page.getByTestId('connectivity')).toHaveText('Offline');
+      // A sync already in flight can land after the event and report online again; repeat the
+      // event until the status holds.
+      await expect(async () => {
+        await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+        await expect(page.getByTestId('connectivity')).toHaveText('Offline', { timeout: 1000 });
+      }).toPass({ timeout: 15_000 });
     },
     desk: { layout: 'single' },
   },
