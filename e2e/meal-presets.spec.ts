@@ -98,12 +98,25 @@ test('meal presets: saved, limited to the four newest, logged in three taps, uni
   await expect(rows).toHaveCount(5);
   await page.getByRole('button', { name: 'Remove the Food A preset' }).click();
   await expect(rows).toHaveCount(4);
+
+  // DIS-petcare-009 (A-4): a preset is edited in place.
+  await page.getByRole('button', { name: 'Edit the Food B preset' }).click();
+  const editor = page.getByRole('form', { name: 'Edit the Food B preset' });
+  await editor.getByLabel('Food').fill('Food B2');
+  await editor.getByLabel('Quantity').fill('');
+  await editor.getByRole('button', { name: 'Save preset' }).click();
+  await expect(editor.getByText('Check this value.')).toBeVisible();
+  await editor.getByLabel('Quantity').fill('2');
+  await editor.getByLabel('Unit').selectOption('pouch');
+  await editor.getByRole('button', { name: 'Save preset' }).click();
+  await expect(editor).toHaveCount(0);
+  await expect(rows.filter({ hasText: 'Food B2' })).toContainText('2 pouches');
   await page.getByRole('button', { name: 'Log a meal for Momo' }).click();
   await expect(sheet(page).getByRole('heading', { name: 'Meal for Momo' })).toBeVisible();
   await expect(sheet(page).getByTestId('meal-preset')).toHaveCount(4);
   await waitSynced(page);
   expect((await pulled(page, 'mealPreset')).map((p) => p.data.foodName).sort()).toEqual([
-    'Food B',
+    'Food B2',
     'Food C',
     'Food D',
     'Food E',

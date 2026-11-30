@@ -215,11 +215,15 @@ test('the type chips set the category, a name and a time; the sheet offers Yearl
   });
   expect(typeof (yearly?.data.schedule as { notBefore?: unknown }).notBefore).toBe('string');
 
-  // A rename keeps notBefore and the category; the type chips are not on the edit sheet.
+  // A rename keeps notBefore and the category; the edit sheet shows the stored type.
   const before = (yearly?.data.schedule as { notBefore: string }).notBefore;
   await page.getByRole('button', { name: 'Edit reminder: Check-up' }).click();
   const edit = sheet(page, 'Edit reminder');
-  await expect(edit.getByRole('group', { name: 'What to remind about' })).toHaveCount(0);
+  await expect(
+    edit.getByRole('group', { name: 'What to remind about' }).getByRole('button', {
+      name: 'Vet visit',
+    }),
+  ).toHaveAttribute('aria-pressed', 'true');
   await edit.getByLabel('Reminder name').fill('Annual check-up');
   await edit.getByRole('button', { name: 'Save changes' }).click();
   await expect(rowOf(page, 'Annual check-up')).toBeVisible();
@@ -236,6 +240,46 @@ test('the type chips set the category, a name and a time; the sheet offers Yearl
   await waitSynced(page);
   const [moved] = await live(page, 'reminder');
   expect((moved?.data.schedule as { notBefore: string }).notBefore > before).toBe(true);
+});
+
+// DIS-petcare-009: a saved reminder's type can be changed, keeping its name and time, and the
+// sheet creates an "every N days" reminder (a quarterly flea treatment as every 90 days).
+test('a saved reminder changes type, and a reminder repeats every 90 days', async ({ page }) => {
+  await careTab(page, 'rem-everyn');
+  await addReminder(page, {
+    title: 'Flea and tick',
+    type: 'Medication',
+    repeat: 'Every N days',
+    date: '2027-01-05',
+    time: '09:00',
+  });
+  const form = sheet(page, 'New reminder');
+  await expect(form).toHaveCount(0);
+  await expect(rowOf(page, 'Flea and tick')).toContainText('Every 30 days at 09:00');
+
+  await page.getByRole('button', { name: 'Edit reminder: Flea and tick' }).click();
+  const edit = sheet(page, 'Edit reminder');
+  await edit.getByLabel('Every how many days').fill('0');
+  await edit.getByRole('button', { name: 'Save changes' }).click();
+  await expect(edit.getByText('Enter a whole number of days, from 1 to 3650')).toBeVisible();
+  await edit.getByLabel('Every how many days').fill('90');
+  await edit
+    .getByRole('group', { name: 'What to remind about' })
+    .getByRole('button', { name: 'Grooming' })
+    .click();
+  await expect(edit.getByLabel('Reminder name')).toHaveValue('Flea and tick');
+  await expect(edit.getByLabel('Time', { exact: true })).toHaveValue('09:00');
+  await edit.getByRole('button', { name: 'Save changes' }).click();
+  await expect(rowOf(page, 'Flea and tick')).toContainText('Every 90 days at 09:00');
+  await waitSynced(page);
+  const [saved] = await live(page, 'reminder');
+  expect(saved?.data).toMatchObject({ title: 'Flea and tick', category: 'grooming' });
+  expect(saved?.data.schedule).toMatchObject({
+    kind: 'everyNDays',
+    everyN: 90,
+    startOn: '2027-01-05',
+    times: ['09:00'],
+  });
 });
 
 test('a reminder for just me is marked, and another member sees whose it is and gets no task', async ({

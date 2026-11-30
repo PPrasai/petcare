@@ -1514,6 +1514,16 @@
     flex-direction: column;
     gap: 8px;
   }
+  /* DIS-petcare-009: a meal preset edited in place in the Feeding list. */
+  .presetedit {
+    list-style: none;
+    padding: 12px 0;
+  }
+  .presetedit form {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
   .preset {
     display: flex;
     justify-content: space-between;

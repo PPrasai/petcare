@@ -111,6 +111,24 @@ export class LogService {
     return this.records.remove('mealPreset', id);
   }
 
+  /** Changes a preset's food, quantity and unit (DIS-petcare-009). */
+  async updatePreset(
+    id: string,
+    input: { food: string; quantity: string; unit: QuantityUnit },
+  ): Promise<StoredRecord> {
+    const food = input.food.trim();
+    if (food === '') throw new InvalidInput('foodName');
+    const quantity = Number(input.quantity.trim().replace(',', '.'));
+    if (input.quantity.trim() === '' || !(Number.isFinite(quantity) && quantity > 0)) {
+      throw new InvalidInput('quantity');
+    }
+    return this.records.update('mealPreset', id, {
+      foodName: food,
+      quantity,
+      quantityUnit: input.unit,
+    });
+  }
+
   /**
    * A meal with an optional quantity and time. With `savePreset`, a quantity and no identical
    * preset yet, the meal is also remembered as a preset (both written together).

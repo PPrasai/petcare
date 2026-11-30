@@ -184,6 +184,28 @@ describe('reminderFromSuggestion', () => {
       '2026-11-09',
     );
   });
+
+  // DIS-petcare-009 (A-5): a quarterly flea treatment as "every 90 days".
+  it('saves an every-N-days repeat, defaulting to 30 for a bad count', () => {
+    const r = reminderFromSuggestion(
+      flea,
+      'Flea',
+      { ...choice(flea), kind: 'everyNDays', everyN: '90', date: '2026-12-01' },
+      'p',
+      'UTC',
+      NOW,
+    );
+    expect(r.schedule).toMatchObject({ kind: 'everyNDays', everyN: 90, startOn: '2026-12-01' });
+    const bad = reminderFromSuggestion(
+      flea,
+      'Flea',
+      { ...choice(flea), kind: 'everyNDays', everyN: '0' },
+      'p',
+      'UTC',
+      NOW,
+    );
+    expect(bad.schedule).toMatchObject({ kind: 'everyNDays', everyN: 30, startOn: '2026-11-10' });
+  });
 });
 
 describe('wizard values', () => {
