@@ -934,8 +934,6 @@ export const en = {
   'wizard.sug.weighIn': 'Weigh-in',
   'wizard.sug.checkup': 'Annual check-up',
   'wizard.sched.daily': 'Daily at {time}',
-  'wizard.sched.monthly': 'Monthly at {time}',
-  'wizard.sched.yearly': 'Yearly at {time}',
   'wizard.sched.weekly': 'Weekly on {day} at {time}',
   'wizard.sched.change': 'Change',
   'wizard.sched.done': 'Done',
