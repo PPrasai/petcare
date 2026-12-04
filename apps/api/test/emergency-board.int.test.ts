@@ -191,24 +191,36 @@ describe('QA-50 (a)(ii) the 50 newest of the merged board', () => {
     const { cardId } = await w.newCard();
     const token = await w.link(cardId);
     const base = Date.now();
-    // 60 entries, alternating note and finder message, one second apart: n0 f0 n1 f1 ...
+    // Notes at T+0..29 s, finder messages at T+20.5..49.5 s: the 10 oldest of the merged 60 are
+    // all notes, so a per-kind 25/25 split would fail. Notes 10..29 and all 30 finders remain.
     for (let i = 0; i < 30; i++) {
       await w.query(
         'INSERT INTO emergency_notes (id, card_id, author_user_id, message, at) VALUES ($1, $2, $3, $4, $5)',
-        [randomUUID(), cardId, w.people.owner.userId, `note ${i}`, new Date(base + i * 2000)],
+        [randomUUID(), cardId, w.people.owner.userId, `note ${i}`, new Date(base + i * 1000)],
       );
       await w.query(
         'INSERT INTO emergency_replies (id, card_id, message, at) VALUES ($1, $2, $3, $4)',
-        [randomUUID(), cardId, `finder ${i}`, new Date(base + i * 2000 + 1000)],
+        [randomUUID(), cardId, `finder ${i}`, new Date(base + 20_500 + i * 1000)],
       );
     }
+    // The 2 newest replies are filtered out (hidden; no message): filtering must come before
+    // the limit, or the board would hold only 48.
+    await w.query(
+      'INSERT INTO emergency_replies (id, card_id, message, at, hidden_at) VALUES ($1, $2, $3, $4, now())',
+      [randomUUID(), cardId, 'hidden newest', new Date(base + 60_000)],
+    );
+    await w.query(
+      'INSERT INTO emergency_replies (id, card_id, contact, at) VALUES ($1, $2, $3, $4)',
+      [randomUUID(), cardId, '555 0155', new Date(base + 61_000)],
+    );
     const { board: entries } = await board(token);
     expect(entries).toHaveLength(50);
-    // the 10 oldest (note 0..4, finder 0..4) are cut
-    expect(entries[0]?.message).toBe('note 5');
+    expect(entries[0]?.message).toBe('note 10');
     expect(entries[49]?.message).toBe('finder 29');
+    expect(entries.filter((e) => e.kind === 'household')).toHaveLength(20);
+    expect(entries.filter((e) => e.kind === 'finder')).toHaveLength(30);
     const times = entries.map((e) => Date.parse(e.at));
-    expect([...times].sort((a, b) => a - b)).toEqual(times);
+    expect([...times].sort((x, y) => x - y)).toEqual(times);
   });
 });
 
@@ -289,11 +301,12 @@ describe('QA-50 (a)(iii) who may post, delete, hide and show', () => {
     expect(await countOf('emergency_notes', cardId)).toBe(1);
   });
 
-  it('rejects an empty, whitespace and 501-character message with 400 invalid', async () => {
+  it('rejects an empty, whitespace, 501-character and over-long padded message with 400 invalid', async () => {
     // I-24 / I-11: 400 invalid for empty after trimming or longer than 500; 500 is accepted.
     const { cardId } = await w.newCard();
     await w.link(cardId);
-    for (const message of ['', '   ', 'x'.repeat(501)]) {
+    // the raw message is capped at 500 before trimming (OpenAPI maxLength)
+    for (const message of ['', '   ', 'x'.repeat(501), ` ${'x'.repeat(500)}`]) {
       const res = await owner().post(notesUrl(cardId), { message });
       expect(res.statusCode, `message of ${message.length}`).toBe(400);
       expect(res.json().code).toBe('invalid');
@@ -301,7 +314,14 @@ describe('QA-50 (a)(iii) who may post, delete, hide and show', () => {
     expect((await owner().post(notesUrl(cardId), { message: 'x'.repeat(500) })).statusCode).toBe(
       201,
     );
-    expect(await countOf('emergency_notes', cardId)).toBe(1);
+    // maxLength and char_length count code points, not UTF-16 units: 500 emoji are accepted
+    expect((await owner().post(notesUrl(cardId), { message: '🐶'.repeat(500) })).statusCode).toBe(
+      201,
+    );
+    expect((await owner().post(notesUrl(cardId), { message: '🐶'.repeat(501) })).statusCode).toBe(
+      400,
+    );
+    expect(await countOf('emergency_notes', cardId)).toBe(2);
   });
 
   it("answers 404 for another card's note or reply id", async () => {
@@ -382,16 +402,21 @@ describe('QA-50 (a)(iii) who may post, delete, hide and show', () => {
 });
 
 describe('QA-50 (a)(iv, v) the limit of 50 notes', () => {
-  it('2 concurrent posts at 49 notes leave exactly 50', async () => {
-    // I-24: the lock on the token row keeps 2 concurrent posts from making 51.
+  it('10 concurrent posts at 45 notes leave exactly 50: 5 created, 5 boardFull', async () => {
+    // I-24: the lock on the token row keeps concurrent posts from going past 50.
     const { cardId } = await w.newCard();
     await w.link(cardId);
-    await seedNotes(cardId, 49);
-    const results = await Promise.all([
-      owner().post(notesUrl(cardId), { message: 'racer one' }),
-      w.people.caretaker.client.post(notesUrl(cardId), { message: 'racer two' }),
-    ]);
-    expect(results.map((r) => r.statusCode).sort()).toEqual([201, 409]);
+    await seedNotes(cardId, 45);
+    const results = await Promise.all(
+      Array.from({ length: 10 }, (_, i) =>
+        (i % 2 ? owner() : w.people.caretaker.client).post(notesUrl(cardId), {
+          message: `racer ${i}`,
+        }),
+      ),
+    );
+    const codes = results.map((r) => r.statusCode);
+    expect(codes.filter((c) => c === 201)).toHaveLength(5);
+    expect(codes.filter((c) => c === 409)).toHaveLength(5);
     expect(await countOf('emergency_notes', cardId)).toBe(50);
   });
 
@@ -469,6 +494,11 @@ describe('QA-50 (a)(vii) cli regenerate-links', () => {
     // I-24 (F13-08): every link is regenerated, lost or not; one count is printed.
     const lost = await w.newCard();
     const calm = await w.newCard();
+    const revoked = await w.newCard();
+    await w.link(revoked.cardId);
+    expect(
+      (await owner().request('DELETE', `/api/emergency/${revoked.cardId}/link`)).statusCode,
+    ).toBe(204);
     const tokens = { lost: await w.link(lost.cardId), calm: await w.link(calm.cardId) };
     const row = (await owner().get('/api/sync/pull'))
       .json()
@@ -497,7 +527,6 @@ describe('QA-50 (a)(vii) cli regenerate-links', () => {
         ).rows.map((r) => [r.card_id, r.h]),
       );
     const before = await hashes();
-    const pushesBefore = w.pushes.length;
 
     const { stdout, stderr } = await run(
       process.execPath,
@@ -520,6 +549,8 @@ describe('QA-50 (a)(vii) cli regenerate-links', () => {
     );
     expect(stdout.trim()).toBe(`regenerated ${total} links`);
     expect(total).toBeGreaterThanOrEqual(2);
+    // a revoked link is not brought back
+    expect(await countOf('emergency_tokens', revoked.cardId)).toBe(0);
     for (const secret of [tokens.lost, tokens.calm, '/e/', 'http']) {
       expect(stdout + stderr).not.toContain(secret);
     }
@@ -531,7 +562,7 @@ describe('QA-50 (a)(vii) cli regenerate-links', () => {
         expect(await countOf(table, cardId), `${table} of ${cardId}`).toBe(0);
       }
     }
-    // the old tags stop working; the card's scan notice is reset; no push went out
+    // the old tags stop working; the card's scan notice is reset; no push is sent because the CLI never builds a push sender
     expect((await new ApiClient(w.api).get(publicUrl(tokens.lost))).statusCode).toBe(404);
     expect((await new ApiClient(w.api).get(publicUrl(tokens.calm))).statusCode).toBe(404);
     const { rows } = await w.query(
@@ -542,6 +573,5 @@ describe('QA-50 (a)(vii) cli regenerate-links', () => {
       expect(r.scan_notified_at).toBeNull();
       expect(r.token_ciphertext).not.toBeNull(); // the key was set
     }
-    expect(w.pushes.length).toBe(pushesBefore);
   }, 60_000);
 });

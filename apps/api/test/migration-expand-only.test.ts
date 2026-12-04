@@ -3,21 +3,43 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
-// CON-petcare-003 I-20: the v2 migration only adds.
+// CON-petcare-003 I-20: every migration from the v2 contract on (0002, 0003, 0004, ...) only adds.
 const dir = join(dirname(fileURLToPath(import.meta.url)), '../src/db/migrations');
-const file = readdirSync(dir).find((f) => /^0002_.*\.sql$/.test(f));
+const files = readdirSync(dir)
+  .filter((f) => /^\d{4}_.*\.sql$/.test(f) && f >= '0002')
+  .sort();
+const read = (prefix: string) => {
+  const name = files.find((f) => f.startsWith(prefix));
+  return name ? readFileSync(join(dir, name), 'utf8') : '';
+};
 
-describe('the v2 migration is expand-only (I-20)', () => {
-  const sql = file ? readFileSync(join(dir, file), 'utf8') : '';
-  it('exists', () => expect(file).toBeDefined());
-  it('has no DROP, ALTER ... TYPE, SET NOT NULL, UPDATE or DELETE', () => {
+describe('migrations from 0002 on are expand-only (I-20)', () => {
+  it('includes 0002, 0003 and 0004', () => {
+    for (const prefix of ['0002_', '0003_', '0004_']) {
+      expect(
+        files.some((f) => f.startsWith(prefix)),
+        prefix,
+      ).toBe(true);
+    }
+  });
+
+  it.each(files)('%s has no DROP, ALTER ... TYPE, SET NOT NULL, UPDATE, DELETE or INSERT', (f) => {
+    const sql = readFileSync(join(dir, f), 'utf8');
     expect(sql).not.toMatch(/\bDROP\b/i);
     expect(sql).not.toMatch(/ALTER\s+COLUMN[^;]*\bTYPE\b/i);
     expect(sql).not.toMatch(/SET\s+NOT\s+NULL/i);
     expect(sql).not.toMatch(/^\s*(UPDATE|DELETE|INSERT)\b/im);
   });
-  it('adds the two reminder columns as nullable, with no default', () => {
+
+  it('0002 adds the two reminder columns as nullable, with no default', () => {
+    const sql = read('0002_');
     expect(sql).toMatch(/ALTER TABLE "reminders" ADD COLUMN "category" text;/);
     expect(sql).toMatch(/ALTER TABLE "reminders" ADD COLUMN "audience_user_id" text;/);
+  });
+
+  it('0004 adds emergency_replies.hidden_at as nullable, with no default', () => {
+    expect(read('0004_')).toMatch(
+      /ALTER TABLE "emergency_replies" ADD COLUMN "hidden_at" timestamp with time zone;/,
+    );
   });
 });
