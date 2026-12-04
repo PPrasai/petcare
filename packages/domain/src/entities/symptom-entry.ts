@@ -15,7 +15,7 @@ export const symptomEntry = defineEntity({
   type: 'symptomEntry',
   kind: 'mergeable',
   schema: symptomEntryData,
-  refs: { petId: 'pet' },
+  refs: { petId: 'pet', conditionId: 'condition' },
   fileRefs: ['fileIds'],
   parent: 'petId',
   indexes: ['petId', 'observedAt'],

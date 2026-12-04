@@ -7,7 +7,7 @@ export const ROLES: Role[] = ['owner', 'caretaker', 'viewer'];
 export const OPERATIONS: Operation[] = ['create', 'update', 'delete'];
 
 /** Pet fields only an owner may change (archiving). */
-export const OWNER_ONLY_PET_FIELDS = ['archivedAt', 'archivedReason'];
+export const OWNER_ONLY_PET_FIELDS = ['archivedAt', 'archivedReason', 'passedOn'];
 
 export interface PermissionContext {
   actorId: string;
