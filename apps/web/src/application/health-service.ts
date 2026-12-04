@@ -83,11 +83,19 @@ export class HealthService {
    * Saves an edited record: `input` is the whole new data of the form (empty values leave a field
    * out), `petId` and other fields the form does not show are kept. Only changes are written.
    */
-  async edit(type: HealthType, id: string, input: Record<string, unknown>): Promise<StoredRecord> {
+  async edit(
+    type: HealthType,
+    id: string,
+    input: Record<string, unknown>,
+    /** Keys the form owns that it leaves out of `input` when empty (so clearing them is sent). */
+    alsoOwned: readonly string[] = [],
+  ): Promise<StoredRecord> {
     const current = await this.records.get(type, id);
     if (!current) throw new InvalidInput('id');
     const data = Object.fromEntries(Object.entries(input).filter(([, v]) => !isEmpty(v)));
-    return updateRecord(this.records, type, id, { petId: current.data.petId, ...data });
+    // Only the keys the form has are compared: a stored key it does not know is left alone.
+    const owned = ['petId', ...Object.keys(input), ...alsoOwned];
+    return updateRecord(this.records, type, id, { petId: current.data.petId, ...data }, owned);
   }
 
   remove(type: HealthType, id: string): Promise<void> {

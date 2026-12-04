@@ -12,6 +12,7 @@ import { useRemoval } from '../shared/removal';
 import { useSaveFailure } from '../shared/save-failure';
 import { useServices } from '../shared/services-context';
 import { useToastStore } from '../shared/toast';
+import { conditionKindLabel } from './condition-kind';
 import { errorsFor, useHealthList, useToday } from './hooks';
 import { RecordForm, RecordSheet } from './RecordForm';
 import type { FieldSpec } from './RecordForm';
@@ -220,7 +221,7 @@ export function ConditionsPanel({ petId }: { petId: string }) {
             const name = String(c.data.name);
             const resolved = typeof c.data.resolvedOn === 'string' ? c.data.resolvedOn : null;
             const sub = [
-              t(`condition.kind.${String(c.data.kind)}` as MessageKey) +
+              conditionKindLabel(c.data.kind) +
                 (c.data.severity
                   ? ` · ${t(`severity.${String(c.data.severity)}` as MessageKey)}`
                   : ''),
