@@ -95,3 +95,12 @@ jobs:
         run: |
           curl -fsS --retry 5 --retry-delay 3 --retry-all-errors https://petcare.pprasai.io/api/health
           curl -fsS -o /dev/null https://petcare.pprasai.io/
+          # AS-002 §6, DIS-petcare-012: the finder page may ask for a location, so no proxy in front of the
+          # app may send a Permissions-Policy that denies geolocation to the page's own origin.
+          policy=$(curl -fsS -D - -o /dev/null https://petcare.pprasai.io/e/smoke-check \
+            | tr -d '\r' | grep -i '^permissions-policy:' || true)
+          echo "public page: ${policy:-no Permissions-Policy}"
+          if [[ -n "$policy" ]] && ! grep -qiE 'geolocation=\(([^)]*\b)?self\b' <<<"$policy"; then
+            echo "::error::the public page's Permissions-Policy blocks geolocation: $policy"
+            exit 1
+          fi
