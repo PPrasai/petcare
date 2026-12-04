@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import type { BoardEntry } from '../../application/ports/emergency-api';
 import { t } from '../../i18n/t';
 import { useNow } from '../shared/use-now';
@@ -25,6 +25,7 @@ export function PublicBoard({
 }) {
   const now = useNow();
   const ref = useRef<HTMLDivElement>(null);
+  const titleId = useId();
   // From 860 px the panel scrolls: after a send, bring the newest message (the last) into view.
   useEffect(() => {
     const panel = ref.current;
@@ -32,9 +33,16 @@ export function PublicBoard({
   }, [scrollTick, wide]);
   if (board.length === 0) return null;
   return (
-    <div className="card pad" data-area="board" ref={ref}>
+    // From 860 px the panel scrolls and holds nothing focusable, so it is a named, focusable
+    // region: keyboard users can reach and scroll it (axe scrollable-region-focusable).
+    <div
+      className="card pad"
+      data-area="board"
+      ref={ref}
+      {...(wide ? { role: 'region', 'aria-labelledby': titleId, tabIndex: 0 } : {})}
+    >
       <div className="sech">
-        <h2>{t('public.boardTitle')}</h2>
+        <h2 id={titleId}>{t('public.boardTitle')}</h2>
       </div>
       <ul className="msgs">
         {board.map((entry, i) => (

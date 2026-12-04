@@ -87,6 +87,27 @@ describe('the Messages card', () => {
     expect(await screen.findByText('From the family')).toBeTruthy();
   });
 
+  it('on the desktop tier is a named, focusable region; on the phone it adds no tab stop', async () => {
+    // The panel scrolls from 860 px and holds nothing focusable (axe scrollable-region-focusable).
+    const board = [{ kind: 'household' as const, at: AT, message: 'Call us' }];
+    api.publicCard.mockResolvedValue(card({ board }));
+    const phone = mount();
+    await screen.findByText('Call us');
+    const narrow = phone.container.querySelector('[data-area="board"]') as HTMLElement;
+    expect(narrow.hasAttribute('tabindex')).toBe(false);
+    expect(screen.queryByRole('region', { name: 'Messages' })).toBeNull();
+    cleanup();
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('min-width: 860px'),
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+    mount();
+    const region = await screen.findByRole('region', { name: 'Messages' });
+    expect(region.getAttribute('data-area')).toBe('board');
+    expect(region.tabIndex).toBe(0);
+  });
+
   it('shows a message literally: no HTML, no links, no images', async () => {
     const message = '<a href="https://x.test">x</a> https://x.test +1 900 555 0100';
     api.publicCard.mockResolvedValue(card({ board: [{ kind: 'finder', at: AT, message }] }));
