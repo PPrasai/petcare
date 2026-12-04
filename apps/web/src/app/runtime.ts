@@ -253,6 +253,7 @@ export function createRuntime(deps: RuntimeDeps = {}): Runtime {
     get: (type, id) => current().records.get(type, id),
     create: (type, householdId, fields) => current().records.create(type, householdId, fields),
     createMany: (householdId, items) => current().records.createMany(householdId, items),
+    writeMany: (householdId, ops) => current().records.writeMany(householdId, ops),
     update: (type, id, fields) => current().records.update(type, id, fields),
     remove: (type, id) => current().records.remove(type, id),
     restore: (record) => current().records.restore(record),

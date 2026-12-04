@@ -45,6 +45,7 @@ function memoryStore() {
       rows.push(row);
       return Promise.resolve(row);
     },
+    writeMany: () => Promise.reject(new Error('unused')),
     createMany: (householdId, items) =>
       Promise.all(items.map((i) => store.create(i.type, householdId, i.data))),
     update: () => Promise.reject(new Error('unused')),

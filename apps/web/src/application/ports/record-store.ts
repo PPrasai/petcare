@@ -21,6 +21,12 @@ export interface NewRecord {
   data: Record<string, unknown>;
 }
 
+/** One step of `writeMany` (CON-petcare-003 2.5.2). */
+export type WriteOp =
+  | { op: 'create'; type: RecordType; id?: string; data: Record<string, unknown> }
+  | { op: 'update'; type: RecordType; id: string; fields: Record<string, unknown> }
+  | { op: 'delete'; type: RecordType; id: string };
+
 /** Local-first record access: reads come from the device, writes are queued for sync. */
 export interface RecordStore {
   list(type: RecordType, householdId: string): Promise<StoredRecord[]>;
@@ -35,6 +41,13 @@ export interface RecordStore {
    * Each record still gets its own outbox entry, in the order given.
    */
   createMany(householdId: string, items: NewRecord[]): Promise<StoredRecord[]>;
+  /**
+   * A mix of creates, updates and deletes in one local transaction: all are written, or none.
+   * Each op gets its own outbox entry, in order; an update is appended, never merged into an
+   * older unsent entry; a delete of an unsent create leaves no entry. Returns the ids of the
+   * records created, in order.
+   */
+  writeMany(householdId: string, ops: WriteOp[]): Promise<string[]>;
   update(type: RecordType, id: string, fields: Record<string, unknown>): Promise<StoredRecord>;
   remove(type: RecordType, id: string): Promise<void>;
   /**

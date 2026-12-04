@@ -54,6 +54,7 @@ beforeEach(async () => {
       return row ? present(row) : undefined;
     },
     create: async (type, householdId, data) => present(await store.create(type, householdId, data)),
+    writeMany: () => Promise.reject(new Error('unused')),
     createMany: () => Promise.reject(new Error('not used')),
     update: async (type, id, fields) => present(await store.update(type, id, fields)),
     remove: (type, id) => store.remove(type, id),

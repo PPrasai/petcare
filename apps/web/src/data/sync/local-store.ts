@@ -2,6 +2,7 @@ import { entities } from '@petcare/domain';
 import type { RecordType } from '@petcare/domain';
 import type { Clock, IdGenerator } from '../../application/ports/runtime';
 import type { LocalDb, LocalRecord } from '../local/local-db';
+import type { WriteOp } from '../../application/ports/record-store';
 import { enqueue, entriesFor } from './outbox';
 
 export interface LocalStoreDeps {
@@ -141,44 +142,128 @@ export class LocalStore {
 
   /** Deletes a record. A pet delete also hides its dependents (the server cascades). */
   async remove(type: RecordType, id: string): Promise<void> {
-    const { db, clock, actorId } = this.deps;
+    const { db, clock } = this.deps;
     const now = clock.now().toISOString();
     const touched: RecordType[] = [type];
     await db.transaction('rw', [db.outbox, ...db.recordTables()], async () => {
-      const current = await db.records(type).get(id);
-      if (!current) return;
-      const outcome = await enqueue(db, {
-        mutationId: this.deps.ids.next(),
-        type,
-        id,
-        householdId: current.householdId,
-        op: 'delete',
-        baseVersion: current.version,
-        fields: {},
-        clientTime: now,
-      });
-      if (outcome === 'eliminated') await db.records(type).delete(id);
-      else {
-        await db.records(type).put({
-          ...current,
-          deletedAt: now,
-          updatedAt: now,
-          updatedBy: actorId,
-          _pending: true,
-        });
-      }
-      if (type !== 'pet') return;
-      for (const dependent of dependentTypes) {
-        const rows = await db
-          .records(dependent)
-          .filter((r) => r.data.petId === id)
-          .toArray();
-        if (rows.length === 0) continue;
-        touched.push(dependent);
-        for (const row of rows) await this.dropWithPet(row, outcome === 'eliminated', now);
-      }
+      await this.removeIn(type, id, now, touched);
     });
     this.deps.onWrite?.(touched);
+  }
+
+  /**
+   * A mix of creates, updates and deletes in one local transaction: all are written, or none
+   * (CON-petcare-003 2.5.2). An update is appended to the outbox, never merged into an older
+   * unsent entry, so the server sees a create before any mutation that carries its id; a delete
+   * follows `remove`. Returns the ids of the records created, in order.
+   */
+  async writeMany(householdId: string, ops: WriteOp[]): Promise<string[]> {
+    const { db, clock, actorId } = this.deps;
+    const now = clock.now().toISOString();
+    const touched: RecordType[] = [];
+    const created: string[] = [];
+    await db.transaction('rw', [db.outbox, ...db.recordTables()], async () => {
+      for (const op of ops) {
+        if (!touched.includes(op.type)) touched.push(op.type);
+        if (op.op === 'create') {
+          const id = op.id ?? this.deps.ids.next();
+          await db.records(op.type).put({
+            id,
+            type: op.type,
+            householdId,
+            version: 0,
+            createdAt: now,
+            createdBy: actorId,
+            updatedAt: now,
+            updatedBy: actorId,
+            deletedAt: null,
+            data: op.data,
+            _pending: true,
+          });
+          await enqueue(db, {
+            mutationId: this.deps.ids.next(),
+            type: op.type,
+            id,
+            householdId,
+            op: 'create',
+            baseVersion: 0,
+            fields: op.data,
+            clientTime: now,
+          });
+          created.push(id);
+        } else if (op.op === 'update') {
+          const current = await db.records(op.type).get(op.id);
+          if (!current) throw new Error(`${op.type} ${op.id} not found`);
+          await db.records(op.type).put({
+            ...current,
+            data: { ...current.data, ...op.fields },
+            updatedAt: now,
+            updatedBy: actorId,
+            _pending: true,
+          });
+          await enqueue(
+            db,
+            {
+              mutationId: this.deps.ids.next(),
+              type: op.type,
+              id: op.id,
+              householdId: current.householdId,
+              op: 'update',
+              baseVersion: current.version,
+              fields: op.fields,
+              clientTime: now,
+            },
+            { append: true },
+          );
+        } else {
+          await this.removeIn(op.type, op.id, now, touched);
+        }
+      }
+    });
+    if (touched.length > 0) this.deps.onWrite?.(touched);
+    return created;
+  }
+
+  /** The body of `remove`; call inside a transaction over the outbox and every record table. */
+  private async removeIn(
+    type: RecordType,
+    id: string,
+    now: string,
+    touched: RecordType[],
+  ): Promise<void> {
+    const { db, actorId } = this.deps;
+    const current = await db.records(type).get(id);
+    if (!current) return;
+    const outcome = await enqueue(db, {
+      mutationId: this.deps.ids.next(),
+      type,
+      id,
+      householdId: current.householdId,
+      op: 'delete',
+      baseVersion: current.version,
+      fields: {},
+      clientTime: now,
+    });
+    if (outcome === 'eliminated') await db.records(type).delete(id);
+    else {
+      await db.records(type).put({
+        ...current,
+        deletedAt: now,
+        updatedAt: now,
+        updatedBy: actorId,
+        _pending: true,
+      });
+    }
+    if (type !== 'pet') return;
+    for (const dependent of dependentTypes) {
+      const rows = await db
+        .records(dependent)
+        .filter((r) => r.data.petId === id)
+        .toArray();
+      if (rows.length === 0) continue;
+      if (!touched.includes(dependent)) touched.push(dependent);
+      for (const row of rows) await this.dropWithPet(row, outcome === 'eliminated', now);
+    }
   }
 
   /**
