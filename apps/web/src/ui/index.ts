@@ -12,6 +12,7 @@ export { Icon } from './icons';
 export { Initials } from './Initials';
 export type { IconName } from './icons';
 export { Line } from './Line';
+export { MoreMenu, closeMenu } from './MoreMenu';
 export { PageHeader } from './PageHeader';
 export { Pill } from './Pill';
 export type { Tone } from './Pill';

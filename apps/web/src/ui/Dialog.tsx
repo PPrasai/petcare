@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef } from 'react';
 import type { ReactNode } from 'react';
+import { useBackdropClose } from './backdrop';
 
 interface DialogProps {
   open: boolean;
@@ -20,11 +21,14 @@ export function Dialog({ open, title, onClose, size, children }: DialogProps) {
     if (open && !dialog.open) dialog.showModal();
     if (!open && dialog.open) dialog.close();
   }, [open]);
+  const backdrop = useBackdropClose(onClose);
   return (
+    // The backdrop tap is a pointer convenience; Escape is the keyboard path.
     <dialog
       ref={ref}
       aria-labelledby={titleId}
       onClose={onClose}
+      {...backdrop}
       className="modal"
       data-size={size}
     >
