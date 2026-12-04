@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { addPet, signUp, waitSynced } from './support/app';
+import { revisit, serveChangedWorker, workerControls } from './support/sw-update';
 
 // QA-14: installable, and the shell plus cached data load offline.
 test('manifest is installable and the app opens offline', async ({ page, context }) => {
@@ -40,4 +41,45 @@ test('manifest is installable and the app opens offline', async ({ page, context
   await page.getByRole('link', { name: 'Home', exact: true }).first().click();
   await expect(page.getByTestId('pet-row').filter({ hasText: 'Momo' })).toBeVisible();
   await expect(page.getByTestId('connectivity')).toHaveText('Offline');
+});
+
+// QA-54 (c), SPEC-petcare-003 5.7.6: a new worker waits behind "A new version is ready. Reload".
+test('a changed worker shows the banner, and Reload switches to it with one navigation', async ({
+  page,
+}) => {
+  await signUp(page, 'update');
+  await workerControls(page);
+  const first = await page.evaluate(() => navigator.serviceWorker.controller?.scriptURL);
+  expect(first).toContain('/sw.js');
+  serveChangedWorker(page);
+  await revisit(page);
+  const banner = page.getByRole('status').filter({ hasText: 'A new version is ready.' });
+  await expect(banner).toBeVisible();
+  // Nothing reloaded by itself: the new worker waits.
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        navigator.serviceWorker.getRegistration().then((r) => r?.waiting !== null),
+      ),
+    )
+    .toBe(true);
+
+  let navigations = 0;
+  page.on('framenavigated', (frame) => {
+    if (frame === page.mainFrame()) navigations += 1;
+  });
+  await banner.getByRole('button', { name: 'Reload' }).click();
+  await expect(banner).toBeHidden();
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        navigator.serviceWorker
+          .getRegistration()
+          .then((r) => r?.waiting === null && r?.active !== null),
+      ),
+    )
+    .toBe(true);
+  await workerControls(page);
+  expect(navigations).toBe(1);
+  await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
 });

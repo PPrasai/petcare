@@ -10,6 +10,7 @@ import {
   signUp,
   waitSynced,
 } from './app';
+import { offerUpdate } from './sw-update';
 
 /**
  * The table of screen states that QA-39 (axe), QA-40 (layout) and QA-32 walk. One entry per
@@ -938,6 +939,32 @@ export const SCREENS: Screen[] = [
     },
   },
   {
+    // DIS-petcare-015 F1: Momo is lost, so the profile header carries the Lost pill (no news yet).
+    id: 'S-11 lost',
+    path: '/',
+    session: 'account',
+    two: true,
+    desk: { layout: 'overview' },
+    ready: async (page) => {
+      await withPet(page);
+      await page.goto('/emergency');
+      await expect(
+        markLost(page).or(page.getByRole('button', { name: 'Turn off lost mode' })),
+      ).toBeVisible();
+      if (await markLost(page).isVisible()) {
+        await markLost(page).click();
+        await page.getByLabel('Message for a finder').fill('Please call me');
+        await page.getByRole('button', { name: 'Mark as lost', exact: true }).click();
+        await expect(
+          page.getByRole('status').filter({ hasText: 'Lost mode is on.' }),
+        ).toBeVisible();
+      }
+      await page.goto('/');
+      await profile(page);
+      await expect(page.getByRole('link', { name: 'Lost: open the emergency card' })).toBeVisible();
+    },
+  },
+  {
     // DIS-petcare-013: the composer, a household note with Delete, a hidden finder reply.
     id: 'S-33 messages',
     desk: { layout: 'emergency' },
@@ -1279,5 +1306,17 @@ export const SCREENS: Screen[] = [
       await expect(page.locator('.toast')).toBeVisible();
     },
     desk: { layout: 'home' },
+  },
+  // DIS-petcare-015 F1: the update banner. Keep it last in its session: the waiting worker stays
+  // in the registration, so every state after it would load with the banner.
+  {
+    id: 'S-10 update ready',
+    path: '/',
+    session: 'demo',
+    desk: { layout: 'home' },
+    ready: async (page) => {
+      await expect(page.getByTestId('pet-row').first()).toBeVisible();
+    },
+    open: offerUpdate,
   },
 ];
