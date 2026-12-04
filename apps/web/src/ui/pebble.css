@@ -3000,8 +3000,13 @@
   }
 }
 @container content (min-width: 600px) {
-  .two[data-layout='public'] [data-area='board'] {
+  /* The board and the form share the last row: each fills it and scrolls inside, so a tall form
+     never runs under the footer. */
+  .two[data-layout='public'] [data-area='board'],
+  .two[data-layout='public'] [data-area='help'] {
+    align-self: stretch;
     min-height: 0;
+    max-height: none;
     overflow: auto;
   }
   .two[data-layout='settings'] [data-area],

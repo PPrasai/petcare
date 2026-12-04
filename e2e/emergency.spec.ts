@@ -56,6 +56,11 @@ test('an owner shares an emergency card, marks the pet lost, and revokes the lin
   await expect(guest.getByText('Please call me')).toBeVisible();
 
   await page.getByRole('button', { name: 'Turn off lost mode' }).click();
+  // A link exists, so the reunion dialog asks first (DIS-petcare-013): keep this link.
+  await page
+    .getByRole('dialog', { name: 'Momo is home!' })
+    .getByRole('button', { name: 'Keep this link' })
+    .click();
   await expect(page.getByRole('button', { name: 'Mark Momo as lost' })).toBeVisible();
   await waitSynced(page);
   await guest.reload();

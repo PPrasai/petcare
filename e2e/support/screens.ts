@@ -5,6 +5,7 @@ import {
   addReminder,
   createInvite,
   openDisclosure,
+  sendFinderMessage,
   shareEmergencyCard,
   signUp,
   waitSynced,
@@ -142,15 +143,17 @@ const INVITE_TOKEN = 'A'.repeat(43);
 
 // Public emergency pages need data: one account per variant, made the first time it is asked for.
 const publicCards = new Map<string, Promise<string>>();
-const publicCard = (lost: boolean) => (browser: Browser) => {
-  const key = lost ? 'lost' : 'normal';
-  let made = publicCards.get(key);
-  if (!made) {
-    made = shareEmergencyCard(browser, { lost });
-    publicCards.set(key, made);
-  }
-  return made;
-};
+const publicCard =
+  (lost: boolean, board = false) =>
+  (browser: Browser) => {
+    const key = `${lost ? 'lost' : 'normal'}${board ? '-board' : ''}`;
+    let made = publicCards.get(key);
+    if (!made) {
+      made = shareEmergencyCard(browser, { lost, board });
+      publicCards.set(key, made);
+    }
+    return made;
+  };
 
 // P1b-3: Settings, Sync activity and the Emergency hub. A pet and its card are made once per session.
 const pets = new WeakSet<Page>();
@@ -215,6 +218,33 @@ const emergencyReady = async (page: Page) => {
 };
 const markLost = (page: Page) => page.getByRole('button', { name: /^Mark .+ as lost$/ });
 
+/** On /emergency with a card: the link exists (made if not), and the page has loaded it. */
+const withLink = async (page: Page) => {
+  await withCard(page);
+  await page.goto('/emergency');
+  const create = page.getByRole('button', { name: 'Create link' });
+  const link = page.getByTestId('emergency-link');
+  await expect(link.or(create)).toBeVisible();
+  if (await create.isVisible()) await create.click();
+  await expect(link).toBeVisible();
+};
+
+// DIS-petcare-013: one household note and one hidden finder reply, made once per session.
+const boards = new WeakSet<Page>();
+const withBoard = async (page: Page, browser: Browser) => {
+  await withLink(page);
+  if (boards.has(page)) return;
+  const path = new URL((await page.getByTestId('emergency-link').textContent()) ?? '').pathname;
+  await page.getByLabel('Leave a message for finders').fill('Call us any time');
+  await page.getByRole('button', { name: 'Post', exact: true }).click();
+  await expect(page.getByText("Your household's message")).toBeVisible();
+  await sendFinderMessage(browser, path, 'Found near the park');
+  await page.goto('/emergency');
+  await page.getByRole('button', { name: 'Hide from the tag page' }).click();
+  await expect(page.getByText('Hidden', { exact: true })).toBeVisible();
+  boards.add(page);
+};
+
 export const SCREENS: Screen[] = [
   // P1b-1: account and public pages
   { id: 'S-01', path: '/sign-in', session: 'none', ready: heading('Sign in') },
@@ -253,6 +283,16 @@ export const SCREENS: Screen[] = [
     session: 'none',
     ready: async (page) => {
       await expect(page.getByRole('alert').filter({ hasText: 'This pet is lost' })).toBeVisible();
+    },
+  },
+  {
+    // DIS-petcare-013: a household note and a finder message on the public board.
+    id: 'S-04 with messages',
+    path: publicCard(false, true),
+    session: 'none',
+    ready: async (page) => {
+      await expect(page.getByRole('heading', { name: 'Messages' })).toBeVisible();
+      await expect(page.getByText('Found near the park')).toBeVisible();
     },
   },
   {
@@ -895,6 +935,37 @@ export const SCREENS: Screen[] = [
       await page.getByLabel('Message for a finder').fill('Please call me');
       await page.getByRole('button', { name: 'Mark as lost', exact: true }).click();
       await expect(page.getByRole('status').filter({ hasText: 'Lost mode is on.' })).toBeVisible();
+    },
+  },
+  {
+    // DIS-petcare-013: the composer, a household note with Delete, a hidden finder reply.
+    id: 'S-33 messages',
+    desk: { layout: 'emergency' },
+    path: '/emergency',
+    session: 'account',
+    two: true,
+    ready: heading('Emergency card'),
+    open: async (page, browser) => {
+      await withBoard(page, browser);
+      await expect(page.getByRole('button', { name: 'Show on the tag page' })).toBeVisible();
+    },
+  },
+  {
+    // DIS-petcare-013: "Turn off lost mode" while a link exists opens the reunion dialog.
+    id: 'S-33 reunion dialog',
+    path: '/emergency',
+    session: 'account',
+    kind: 'overlay',
+    ready: heading('Emergency card'),
+    open: async (page) => {
+      await withLink(page);
+      if (await markLost(page).isVisible()) {
+        await markLost(page).click();
+        await page.getByLabel('Message for a finder').fill('Please call me');
+        await page.getByRole('button', { name: 'Mark as lost', exact: true }).click();
+      }
+      await page.getByRole('button', { name: 'Turn off lost mode' }).click();
+      await expect(dialogNamed('Momo is home!')(page)).toBeVisible();
     },
   },
   // P1b-4: pet profile panels

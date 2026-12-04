@@ -175,13 +175,28 @@ export async function openDetails(page: Page) {
   await openDisclosure(page, 'Details');
 }
 
+/** A finder with no account opens the public page at `path` and sends a message. */
+export async function sendFinderMessage(browser: Browser, path: string, message: string) {
+  const context = await browser.newContext({ baseURL: 'http://localhost:4173' });
+  try {
+    const finder = await context.newPage();
+    await finder.goto(path);
+    await finder.getByLabel('Message (anyone with this tag can read it)').fill(message);
+    await finder.getByRole('button', { name: 'Send to the owner' }).click();
+    await expect(finder.getByText('Sent. Thank you for helping.')).toBeVisible();
+  } finally {
+    await context.close();
+  }
+}
+
 /**
  * Makes an account with a pet whose emergency card is shared, and returns the public path a
- * finder would open. With `lost` the pet is marked as lost with a message.
+ * finder would open. With `lost` the pet is marked as lost with a message. With `board` the owner
+ * posts a note and a finder sends a message, so the public page has a household and a finder entry.
  */
 export async function shareEmergencyCard(
   browser: Browser,
-  options: { lost?: boolean } = {},
+  options: { lost?: boolean; board?: boolean } = {},
 ): Promise<string> {
   const context = await browser.newContext({ baseURL: 'http://localhost:4173' });
   try {
@@ -201,6 +216,14 @@ export async function shareEmergencyCard(
     await waitSynced(page);
     await page.getByRole('button', { name: 'Create link' }).click();
     const link = (await page.getByTestId('emergency-link').textContent()) ?? '';
+    if (options.board) {
+      await page.getByLabel('Leave a message for finders').fill('Call us any time');
+      await page.getByRole('button', { name: 'Post', exact: true }).click();
+      await expect(
+        page.locator('.toast').filter({ hasText: 'Posted on the tag page' }),
+      ).toBeVisible();
+      await sendFinderMessage(browser, new URL(link).pathname, 'Found near the park');
+    }
     if (options.lost) {
       await page.getByRole('button', { name: 'Mark Momo as lost' }).click();
       await page.getByLabel('Message for a finder').fill('Please call me');
