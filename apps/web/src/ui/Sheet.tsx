@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
-import type { MouseEvent, ReactNode } from 'react';
+import type { ReactNode } from 'react';
+import { useBackdropClose } from './backdrop';
 
 interface SheetProps {
   open: boolean;
@@ -26,20 +27,17 @@ export function Sheet({ open, label, onClose, variant = 'drawer', children }: Sh
   }, [open]);
 
   // A click on the backdrop lands on the <dialog> itself, not on the sheet inside it.
-  const onClick = (event: MouseEvent<HTMLDialogElement>) => {
-    if (event.target === event.currentTarget) onClose();
-  };
+  const backdrop = useBackdropClose(onClose, true);
 
   return (
     // The backdrop click is a pointer convenience; Escape and the close button are the keyboard path.
-    // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions
     <dialog
       ref={ref}
       aria-label={label}
       className="sheetdlg"
       data-variant={variant}
       onClose={onClose}
-      onClick={onClick}
+      {...backdrop}
     >
       {open ? <div className="sheet">{children}</div> : null}
     </dialog>

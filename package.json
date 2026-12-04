@@ -46,6 +46,9 @@
     "yaml": "latest"
   },
   "pnpm": {
+    "overrides": {
+      "cross-spawn@>=7.0.0 <7.1.0": "^7.1.2"
+    },
     "auditConfig": {
       "ignoreGhsas": [
         "GHSA-fc5q-39xc-vjpf"

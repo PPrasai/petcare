@@ -98,7 +98,11 @@ export function PetProfile({ petId, tab, onTab, headingLevel, strip }: PetProfil
 
   const onTouchStart = (event: TouchEvent) => {
     const touch = event.touches[0];
-    start.current = touch ? { x: touch.clientX, y: touch.clientY } : null;
+    // Dialogs render inside the panel, so their touches bubble here. A swipe while one is open
+    // would change the tab and unmount the dialog with whatever was typed into it.
+    const inDialog = event.target instanceof Element && event.target.closest('dialog') !== null;
+    const swipeable = touch && !inDialog && !document.querySelector('dialog[open]');
+    start.current = swipeable ? { x: touch.clientX, y: touch.clientY } : null;
   };
   const onTouchEnd = (event: TouchEvent) => {
     const from = start.current;

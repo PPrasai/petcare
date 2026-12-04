@@ -41,8 +41,13 @@ test('a user changes preferences, links a calendar, exports data and deletes the
 
   // Change the password in its sheet: the new one works, the old one does not.
   await page.getByRole('button', { name: 'Change password' }).click();
-  await page.getByLabel('Current password').fill('correct-horse-battery');
-  await page.getByLabel('New password').fill('another-long-password');
+  await page.getByLabel('Current password', { exact: true }).fill('correct-horse-battery');
+  await page.getByLabel('New password', { exact: true }).fill('another-long-password');
+  // A repeat that does not match is refused before anything is sent.
+  await page.getByLabel('Repeat new password', { exact: true }).fill('another-long-passwurd');
+  await page.getByRole('button', { name: 'Save password' }).click();
+  await expect(page.getByText('The passwords do not match.')).toBeVisible();
+  await page.getByLabel('Repeat new password', { exact: true }).fill('another-long-password');
   await page.getByRole('button', { name: 'Save password' }).click();
   await expect(page.getByText('Password saved.')).toBeVisible();
 

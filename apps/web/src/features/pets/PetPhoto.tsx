@@ -4,7 +4,7 @@ import { FileStorageUnavailable } from '../../application/ports/file-gateway';
 import { PhotoUnusable } from '../../application/ports/image-reducer';
 import type { StoredRecord } from '../../application/ports/record-store';
 import { t } from '../../i18n/t';
-import { Icon } from '../../ui';
+import { Icon, MoreMenu, closeMenu } from '../../ui';
 import { useCan, useHouseholdId } from '../shared/permissions';
 import { useServices } from '../shared/services-context';
 import { useToastStore } from '../shared/toast';
@@ -68,31 +68,30 @@ export function usePetPhoto(pet: StoredRecord | undefined) {
   const badge = editable ? (
     <span className="camslot">
       {hasPhoto ? (
-        <details className="moremenu">
-          <summary className="camb" aria-label={t('photo.change', { name })}>
-            <Icon name="camera" />
-          </summary>
-          <div className="menu">
-            <button
-              type="button"
-              onClick={(event) => {
-                event.currentTarget.closest('details')?.removeAttribute('open');
-                pick();
-              }}
-            >
-              {t('photo.choose')}
-            </button>
-            <button
-              type="button"
-              onClick={(event) => {
-                event.currentTarget.closest('details')?.removeAttribute('open');
-                void remove();
-              }}
-            >
-              {t('photo.remove')}
-            </button>
-          </div>
-        </details>
+        <MoreMenu
+          label={t('photo.change', { name })}
+          trigger={<Icon name="camera" />}
+          triggerClassName="camb"
+        >
+          <button
+            type="button"
+            onClick={(event) => {
+              closeMenu(event.currentTarget);
+              pick();
+            }}
+          >
+            {t('photo.choose')}
+          </button>
+          <button
+            type="button"
+            onClick={(event) => {
+              closeMenu(event.currentTarget);
+              void remove();
+            }}
+          >
+            {t('photo.remove')}
+          </button>
+        </MoreMenu>
       ) : (
         <button
           type="button"

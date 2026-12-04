@@ -3,7 +3,7 @@ import type { TodayItem } from '../../application/today';
 import type { ItemStatus } from '../../application/ranking';
 import { t } from '../../i18n/t';
 import type { SyntheticEvent } from 'react';
-import { Icon, Pill } from '../../ui';
+import { Icon, MoreMenu, Pill, closeMenu } from '../../ui';
 import { useCan } from '../shared/permissions';
 import { useWideScreen } from '../shared/use-wide-screen';
 import { timeText, whenText } from '../shared/when';
@@ -38,8 +38,7 @@ export function TaskRow({ item, status, now, tz, onAction }: TaskRowProps) {
 
   const act = (action: TaskAction) => (event: { currentTarget: HTMLElement }) => {
     onAction?.(action);
-    const menu = event.currentTarget.closest('details');
-    if (menu) menu.open = false;
+    closeMenu(event.currentTarget);
   };
 
   // From 860 px the menu is fixed to the viewport, below its button or above it when less than 200 px
@@ -67,29 +66,28 @@ export function TaskRow({ item, status, now, tz, onAction }: TaskRowProps) {
       </div>
       {tag}
       {!done && onAction ? (
-        <details className="moremenu" onToggle={place}>
-          <summary aria-label={t('task.moreActions', { name: `${item.title}${pet}` })}>
-            <Icon name="more" />
-          </summary>
-          <div className="menu">
-            {completable(item.sourceType) && canLog ? (
-              <button type="button" onClick={act('done')}>
-                {t('task.done')}
-              </button>
-            ) : null}
-            {skippable(item.sourceType) && canLog ? (
-              <button type="button" onClick={act('skip')}>
-                {t('task.skip')}
-              </button>
-            ) : null}
-            <button type="button" onClick={act('snoozeHour')}>
-              {t('task.snoozeHour')}
+        <MoreMenu
+          label={t('task.moreActions', { name: `${item.title}${pet}` })}
+          trigger={<Icon name="more" />}
+          onToggle={place}
+        >
+          {completable(item.sourceType) && canLog ? (
+            <button type="button" onClick={act('done')}>
+              {t('task.done')}
             </button>
-            <button type="button" onClick={act('snoozeTomorrow')}>
-              {t('task.snoozeTomorrow')}
+          ) : null}
+          {skippable(item.sourceType) && canLog ? (
+            <button type="button" onClick={act('skip')}>
+              {t('task.skip')}
             </button>
-          </div>
-        </details>
+          ) : null}
+          <button type="button" onClick={act('snoozeHour')}>
+            {t('task.snoozeHour')}
+          </button>
+          <button type="button" onClick={act('snoozeTomorrow')}>
+            {t('task.snoozeTomorrow')}
+          </button>
+        </MoreMenu>
       ) : null}
     </div>
   );

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { addPet, signUp } from './support/app';
+import { addPet, addReminder, signUp } from './support/app';
 
 // QA-33: on a phone there is no horizontal overflow, no visible scrollbar, five bottom-bar items,
 // and the profile tabs change by swiping as well as by tapping.
@@ -11,7 +11,8 @@ const overflow = (page: Page) =>
 
 /**
  * WebKit has no CDP and no touch input in Playwright, so there the gesture is dispatched as the
- * same touchstart and touchend events at the panel; the page's handler reads only their points.
+ * same touchstart and touchend events at the element under the start point; the page's handler
+ * reads only their points and where they landed.
  */
 async function swipeByEvents(
   page: Page,
@@ -20,8 +21,9 @@ async function swipeByEvents(
 ) {
   await page.evaluate(
     ({ from, to }) => {
-      const panel = document.querySelector('[role="tabpanel"]');
-      if (!panel) throw new Error('no tab panel');
+      // The events go to whatever is under the finger: the panel, or an open dialog over it.
+      const panel = document.elementFromPoint(from.x, from.y);
+      if (!panel) throw new Error('nothing under the finger');
       const fire = (type: string, point: { x: number; y: number }) => {
         const event = new Event(type, { bubbles: true, cancelable: true });
         const touch = { clientX: point.x, clientY: point.y };
@@ -118,6 +120,68 @@ test('swiping the profile changes the tab, and the tabs work from the keyboard',
   await page.keyboard.press('End');
   await expect(tab('Files')).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('Home');
+  await expect(tab('Overview')).toHaveAttribute('aria-selected', 'true');
+});
+
+test('swiping inside an open dialog keeps the dialog and its input, and the tab', async ({
+  page,
+}) => {
+  await signUp(page, 'swipe-dialog');
+  await addPet(page, 'Momo');
+
+  const tab = (name: string) => page.getByRole('tab', { name, exact: true });
+  await tab('Health').click();
+  await page.getByRole('button', { name: 'Add a vaccination' }).click();
+  const vaccine = page.getByLabel('Vaccine', { exact: true });
+  await vaccine.fill('Rabies');
+
+  const dialog = page.locator('dialog[open]');
+  const box = await dialog.boundingBox();
+  if (!box) throw new Error('the dialog has no box');
+  const y = box.y + Math.min(80, box.height / 2);
+  await swipe(page, { x: 330, y }, { x: 60, y });
+  await swipe(page, { x: 60, y }, { x: 330, y });
+
+  await expect(tab('Health')).toHaveAttribute('aria-selected', 'true');
+  await expect(dialog).toBeVisible();
+  await expect(vaccine).toHaveValue('Rabies');
+
+  // The page behind an open dialog does not scroll.
+  const pageOverflow = () =>
+    page.evaluate(() => getComputedStyle(document.documentElement).overflow);
+  expect(await pageOverflow()).toBe('hidden');
+
+  // A swipe on the backdrop does nothing either; a tap there closes the dialog.
+  await swipe(page, { x: 330, y: 20 }, { x: 60, y: 20 });
+  await expect(dialog).toBeVisible();
+  await expect(tab('Health')).toHaveAttribute('aria-selected', 'true');
+  await page.mouse.click(195, 20);
+  await expect(dialog).toHaveCount(0);
+  expect(await pageOverflow()).not.toBe('hidden');
+  await expect(tab('Health')).toHaveAttribute('aria-selected', 'true');
+});
+
+test('a tap outside an open task menu only closes it', async ({ page }) => {
+  await signUp(page, 'menu-outside');
+  await addPet(page, 'Momo');
+  const tab = (name: string) => page.getByRole('tab', { name, exact: true });
+  await tab('Care').click();
+  await addReminder(page, { title: 'Breakfast', repeat: 'Once', time: '00:01' });
+
+  const menu = page.locator('details.moremenu').first();
+  await page
+    .getByLabel(/^More actions: Breakfast/)
+    .first()
+    .click();
+  await expect(menu).toHaveAttribute('open', '');
+
+  // The tap lands on another tab: the menu closes and the tab stays.
+  await tab('Overview').click();
+  await expect(menu).not.toHaveAttribute('open', '');
+  await expect(tab('Care')).toHaveAttribute('aria-selected', 'true');
+
+  // With the menu closed, the same tap works.
+  await tab('Overview').click();
   await expect(tab('Overview')).toHaveAttribute('aria-selected', 'true');
 });
 

@@ -6,7 +6,7 @@ import { NetworkError } from '../../application/ports/remote-api';
 import { t } from '../../i18n/t';
 import type { MessageKey } from '../../i18n/en';
 import { useSessionStore } from '../../state/session';
-import { Banner, Button, TextField } from '../../ui';
+import { Banner, Button, PasswordField, TextField } from '../../ui';
 import { useServices } from '../shared/services-context';
 import { zodField } from '../shared/validators';
 import { AuthFrame } from './AuthSide';
@@ -38,7 +38,7 @@ export function AuthPage({ mode }: { mode: 'signIn' | 'signUp' }) {
   }, [problem]);
 
   const form = useForm({
-    defaultValues: { name: '', email: '', password: '' },
+    defaultValues: { name: '', email: '', password: '', repeat: '' },
     onSubmit: async ({ value }) => {
       setProblem(null);
       try {
@@ -109,9 +109,10 @@ export function AuthPage({ mode }: { mode: 'signIn' | 'signUp' }) {
             </form.Field>
             <form.Field name="password" validators={{ onBlur: zodField(passwordRule) }}>
               {(field) => (
-                <TextField
+                <PasswordField
                   label={t('auth.password')}
-                  type="password"
+                  showLabel={t('auth.showPassword')}
+                  hideLabel={t('auth.hidePassword')}
                   autoComplete={signUp ? 'new-password' : 'current-password'}
                   value={field.state.value}
                   onChange={(e) => field.handleChange(e.target.value)}
@@ -120,6 +121,38 @@ export function AuthPage({ mode }: { mode: 'signIn' | 'signUp' }) {
                 />
               )}
             </form.Field>
+            {signUp ? (
+              <form.Field
+                name="repeat"
+                validators={{
+                  // One check, so the message goes the moment the two match: a message left over
+                  // from blur would vanish on the button's press and move the button away.
+                  // It runs on submit too, and waits for a blur or a submit before it speaks.
+                  onChangeListenTo: ['password'],
+                  onChange: ({ value, fieldApi }) =>
+                    (fieldApi.state.meta.isBlurred || fieldApi.form.state.submissionAttempts > 0) &&
+                    value !== fieldApi.form.getFieldValue('password')
+                      ? t('auth.passwordMismatch')
+                      : undefined,
+                }}
+              >
+                {(field) => (
+                  <PasswordField
+                    label={t('auth.passwordRepeat')}
+                    showLabel={t('auth.showPassword')}
+                    hideLabel={t('auth.hidePassword')}
+                    autoComplete="new-password"
+                    value={field.state.value}
+                    onChange={(e) => field.handleChange(e.target.value)}
+                    onBlur={() => {
+                      field.handleBlur();
+                      void field.validate('change');
+                    }}
+                    error={field.state.meta.errors[0]}
+                  />
+                )}
+              </form.Field>
+            ) : null}
             {problem ? (
               <Banner tone="warn" ref={problemRef} tabIndex={-1}>
                 {t(problem)}

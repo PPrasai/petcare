@@ -23,7 +23,8 @@ async function signUpPlain(page: Page, label: string) {
   await page.goto('/sign-up');
   await page.getByLabel('Your name').fill(`${label} Person`);
   await page.getByLabel('Email').fill(uniqueEmail(label));
-  await page.getByLabel('Password').fill('correct-horse-battery');
+  await page.getByLabel('Password', { exact: true }).fill('correct-horse-battery');
+  await page.getByLabel('Repeat password', { exact: true }).fill('correct-horse-battery');
   await page.getByRole('button', { name: 'Create account' }).click();
 }
 
