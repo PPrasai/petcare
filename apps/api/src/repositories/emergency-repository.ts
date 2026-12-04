@@ -1,4 +1,4 @@
-import { and, count, desc, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import type { Db } from '../db/connection';
 import {
   conditions,
@@ -43,7 +43,7 @@ export interface NoteRow {
 /** A finder-facing board holds at most this many entries; a link holds at most this many notes. */
 export const BOARD_LIMIT = 50;
 
-/** At most this many scans and replies are listed (CON-petcare-001 EmergencyActivity). */
+/** At most this many scans and replies (and, at BOARD_LIMIT, notes) are listed (CON-petcare-001 EmergencyActivity). */
 export const ACTIVITY_LIMIT = 100;
 const HOUR_MS = 3_600_000;
 
@@ -58,7 +58,7 @@ export interface StoredLink {
  * a card, and the pet facts a public card may show (CON-petcare-003 section 2.7).
  */
 export function createEmergencyRepository(db: Db) {
-  /** Scans and replies belong to one link: they go when it is replaced or revoked (2.7.5). */
+  /** Scans, replies and notes belong to one link: they go when it is replaced or revoked (2.7.5). */
   async function deleteActivity(cardIds: string[]): Promise<void> {
     if (cardIds.length === 0) return;
     await db.delete(emergencyScans).where(inArray(emergencyScans.cardId, cardIds));
@@ -70,8 +70,28 @@ export function createEmergencyRepository(db: Db) {
     deleteActivity,
 
     /**
+     * Like replaceToken, but only for a card that still has a link (cli regenerate-links): a
+     * revoked or tombstoned link is not recreated. Null when there is none.
+     */
+    async replaceExistingToken(
+      cardId: string,
+      tokenHash: Buffer,
+      tokenCiphertext: Buffer | null,
+    ): Promise<Date | null> {
+      const createdAt = new Date();
+      const rows = await db
+        .update(emergencyTokens)
+        .set({ tokenHash, tokenCiphertext, scanNotifiedAt: null, createdAt })
+        .where(eq(emergencyTokens.cardId, cardId))
+        .returning({ createdAt: emergencyTokens.createdAt });
+      if (rows.length === 0) return null;
+      await deleteActivity([cardId]);
+      return rows[0]?.createdAt ?? createdAt;
+    },
+
+    /**
      * Stores a new token for the card, replacing the old one, and deletes the old link's
-     * scans and replies. Run it in a unit of work so both happen or neither.
+     * scans, replies and notes. Run it in a unit of work so both happen or neither.
      */
     async replaceToken(
       cardId: string,
@@ -88,7 +108,7 @@ export function createEmergencyRepository(db: Db) {
       return row?.createdAt ?? values.createdAt;
     },
 
-    /** Revokes the link with its scans and replies. Returns false when there was none. */
+    /** Revokes the link with its scans, replies and notes. Returns false when there was none. */
     async deleteToken(cardId: string): Promise<boolean> {
       const gone = await db
         .delete(emergencyTokens)
@@ -121,21 +141,21 @@ export function createEmergencyRepository(db: Db) {
         .select({
           id: emergencyReplies.id,
           at: emergencyReplies.at,
-          message: emergencyReplies.message,
+          message: sql<string>`${emergencyReplies.message}`,
         })
         .from(emergencyReplies)
         .where(
           and(
             eq(emergencyReplies.cardId, cardId),
             isNull(emergencyReplies.hiddenAt),
-            sql`${emergencyReplies.message} IS NOT NULL`,
+            isNotNull(emergencyReplies.message),
           ),
         )
         .orderBy(desc(emergencyReplies.at), desc(emergencyReplies.id))
         .limit(BOARD_LIMIT);
       const entries = [
         ...notes.map((n) => ({ kind: 'household' as const, ...n })),
-        ...replies.map((r) => ({ kind: 'finder' as const, ...r, message: r.message ?? '' })),
+        ...replies.map((r) => ({ kind: 'finder' as const, ...r })),
       ];
       entries.sort((a, b) => b.at.getTime() - a.at.getTime() || (a.id < b.id ? 1 : -1));
       return entries.slice(0, BOARD_LIMIT).reverse();

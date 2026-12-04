@@ -22,7 +22,7 @@ export interface EmergencyServiceDeps {
   newId: () => string;
 }
 
-/** Scans and finder replies of the active link (CON-petcare-001 EmergencyActivity). */
+/** Scans, finder replies and notes of the active link (CON-petcare-001 EmergencyActivity). */
 export interface Activity {
   scanCount: number;
   scans: { at: Date; device: DeviceClass }[];
@@ -54,10 +54,13 @@ const trimmed = (max: number) =>
     .max(max)
     .transform((v) => v.trim() || null);
 const noteInput = z.strictObject({
+  // The contract caps the raw message at 500 code points (JSON Schema maxLength and Postgres
+  // char_length both count code points, not UTF-16 units); empty after trimming is also invalid.
   message: z
     .string()
-    .max(5000)
-    .transform((v) => v.trim()),
+    .refine((v) => [...v].length <= 500)
+    .transform((v) => v.trim())
+    .refine((v) => v.length > 0),
 });
 const finderReply = z.strictObject({
   message: trimmed(500).optional(),
@@ -128,18 +131,23 @@ const text = (value: unknown): string | null => (typeof value === 'string' ? val
 /**
  * A new token for the card (hash, ciphertext when keyed, scan notice reset); its scans, replies
  * and notes go in the same transaction. Shared by createEmergencyLink and cli regenerate-links.
+ * With `existingOnly` (the CLI) a card whose link is gone is skipped and null is returned, so a
+ * revoked link is never resurrected.
  */
 export async function regenerateLink(
   unitOfWork: UnitOfWork,
   cipher: LinkCipher | null,
   cardId: string,
-): Promise<{ token: string; createdAt: Date }> {
+  existingOnly = false,
+): Promise<{ token: string; createdAt: Date } | null> {
   const token = newLinkToken();
   const sealed = cipher ? cipher.seal(cardId, token) : null;
   const createdAt = await unitOfWork.run((repos) =>
-    repos.emergency.replaceToken(cardId, hashToken(token), sealed),
+    existingOnly
+      ? repos.emergency.replaceExistingToken(cardId, hashToken(token), sealed)
+      : repos.emergency.replaceToken(cardId, hashToken(token), sealed),
   );
-  return { token, createdAt };
+  return createdAt ? { token, createdAt } : null;
 }
 
 /**
@@ -151,8 +159,11 @@ export async function regenerateAllLinks(
   cipher: LinkCipher | null,
 ): Promise<number> {
   const cardIds = await unitOfWork.repositories.emergency.cardsWithLink();
-  for (const cardId of cardIds) await regenerateLink(unitOfWork, cipher, cardId);
-  return cardIds.length;
+  let regenerated = 0;
+  for (const cardId of cardIds) {
+    if (await regenerateLink(unitOfWork, cipher, cardId, true)) regenerated++;
+  }
+  return regenerated;
 }
 
 /** The emergency card's public link and the minimal page behind it (CAP-14, AS I-08). */
@@ -180,7 +191,10 @@ export function createEmergencyService(deps: EmergencyServiceDeps) {
   }
 
   async function regenerate(cardId: string): Promise<{ url: string; createdAt: Date }> {
-    const { token, createdAt } = await regenerateLink(unitOfWork, cipher, cardId);
+    const { token, createdAt } = (await regenerateLink(unitOfWork, cipher, cardId)) as {
+      token: string;
+      createdAt: Date;
+    };
     return { url: urlOf(token), createdAt };
   }
 
@@ -263,7 +277,7 @@ export function createEmergencyService(deps: EmergencyServiceDeps) {
       }));
     },
 
-    /** Scans and replies of the active link, newest first, for every member who can read it. */
+    /** Scans, replies and notes of the active link, newest first, for every member who can read it. */
     async listActivity(userId: string, cardId: string): Promise<Activity> {
       await readableCard(userId, cardId);
       const { scanCount, scans, replies, notes } =
@@ -328,7 +342,7 @@ export function createEmergencyService(deps: EmergencyServiceDeps) {
       }));
     },
 
-    /** A new token; the old one stops working and its scans and replies are deleted. */
+    /** A new token; the old one stops working and its scans, replies and notes are deleted. */
     async createLink(userId: string, cardId: string): Promise<{ url: string; createdAt: Date }> {
       await ownedCard(userId, cardId);
       return regenerate(cardId);
@@ -344,7 +358,6 @@ export function createEmergencyService(deps: EmergencyServiceDeps) {
       const parsed = noteInput.safeParse(body);
       if (!parsed.success) throw invalid('not a valid note');
       const message = parsed.data.message;
-      if (message.length < 1 || message.length > 500) throw invalid('1 to 500 characters');
       const row = { id: newId(), cardId, authorUserId: userId, message, at: clock() };
       const outcome = await unitOfWork.run((repos) => repos.emergency.insertNote(row));
       if (outcome === 'noLink') throw notFound();
