@@ -14,8 +14,8 @@ const read = (prefix: string) => {
 };
 
 describe('migrations from 0002 on are expand-only (I-20)', () => {
-  it('includes 0002, 0003 and 0004', () => {
-    for (const prefix of ['0002_', '0003_', '0004_']) {
+  it('includes 0002 to 0006', () => {
+    for (const prefix of ['0002_', '0003_', '0004_', '0005_', '0006_']) {
       expect(
         files.some((f) => f.startsWith(prefix)),
         prefix,
@@ -41,5 +41,20 @@ describe('migrations from 0002 on are expand-only (I-20)', () => {
     expect(read('0004_')).toMatch(
       /ALTER TABLE "emergency_replies" ADD COLUMN "hidden_at" timestamp with time zone;/,
     );
+  });
+
+  it('0005 only creates emergency_seen', () => {
+    const sql = read('0005_');
+    expect(sql).toMatch(/CREATE TABLE "emergency_seen"/);
+    expect(sql).not.toMatch(/ALTER TABLE "(?!emergency_seen")/);
+    expect(sql.match(/CREATE TABLE/g)).toHaveLength(1);
+  });
+
+  it('0006 adds the three nullable columns with no default', () => {
+    const sql = read('0006_');
+    expect(sql).toMatch(/ALTER TABLE "pets" ADD COLUMN "passed_on" date;/);
+    expect(sql).toMatch(/ALTER TABLE "medications" ADD COLUMN "condition_id" uuid;/);
+    expect(sql).toMatch(/ALTER TABLE "symptom_entries" ADD COLUMN "condition_id" uuid;/);
+    expect(sql.match(/ADD COLUMN/g)).toHaveLength(3);
   });
 });

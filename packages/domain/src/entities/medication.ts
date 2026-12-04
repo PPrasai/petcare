@@ -14,6 +14,7 @@ export const medicationData = z.strictObject({
   schedule: scheduleSchema,
   prescribedByContactId: nullableUuid.optional(),
   note: note.optional(),
+  conditionId: nullableUuid.optional(),
 });
 
 export const medication = defineEntity({

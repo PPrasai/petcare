@@ -242,5 +242,43 @@
   "EmergencyNoteCreated": {
     "id": "9d3e4c5a-6f7b-4c8d-8e9f-1a2b3c4d5e6f",
     "at": "2026-12-04T17:20:00Z"
+  },
+  "EmergencySeenInput": {
+    "upTo": "2026-12-04T17:05:00Z"
+  },
+  "EmergencySummary": {
+    "cards": [
+      {
+        "cardId": "01930f6e-7c2a-7b3e-8a11-2f4c5d6e7fa0",
+        "petId": "01930f6e-7c2a-7b3e-8a11-2f4c5d6e7f80",
+        "seenAt": "2026-12-04T16:00:00Z",
+        "newScans": 2,
+        "newMessages": 1,
+        "newLocations": 1
+      },
+      {
+        "cardId": "01930f6e-7c2a-7b3e-8a11-2f4c5d6e7fa1",
+        "petId": "01930f6e-7c2a-7b3e-8a11-2f4c5d6e7f81",
+        "seenAt": null,
+        "newScans": 0,
+        "newMessages": 0,
+        "newLocations": 0
+      }
+    ]
+  },
+  "PublicEmergencyBoard": {
+    "isLost": true,
+    "board": [
+      {
+        "kind": "finder",
+        "at": "2026-12-04T17:05:00Z",
+        "message": "I have the dog!"
+      },
+      {
+        "kind": "household",
+        "at": "2026-12-04T17:20:00Z",
+        "message": "Thank you! Please call me, I'm on my way."
+      }
+    ]
   }
 }

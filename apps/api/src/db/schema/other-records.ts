@@ -9,6 +9,7 @@ import {
   integer,
   numeric,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -185,4 +186,17 @@ export const emergencyNotes = pgTable(
     index('emergency_notes_card_idx').on(t.cardId, t.at.desc().nullsFirst()),
     check('emergency_notes_message_check', sql`char_length(${t.message}) BETWEEN 1 AND 500`),
   ],
+);
+
+/** What each member has seen of a card's link activity; server-only, never synced. */
+export const emergencySeen = pgTable(
+  'emergency_seen',
+  {
+    cardId: uuid('card_id')
+      .notNull()
+      .references(() => emergencyCards.id, { onDelete: 'cascade' }),
+    userId: text('user_id').notNull(),
+    seenAt: timestamp('seen_at', tz).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.cardId, t.userId] })],
 );

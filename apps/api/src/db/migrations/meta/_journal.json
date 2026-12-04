@@ -36,6 +36,20 @@
       "when": 1796391063234,
       "tag": "0004_emergency_message_board",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796407639843,
+      "tag": "0005_emergency_seen",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796407642954,
+      "tag": "0006_health_links_passed_on",
+      "breakpoints": true
     }
   ]
 }
