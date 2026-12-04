@@ -395,9 +395,20 @@
   .hrow > .passed-label {
     margin-left: 0;
   }
+  /* Both home lists (Archived pets, Remembered): a 44 px hit area (AS-002 6); 32 px under a fine pointer below. */
+  .plist > .line > .rowmain {
+    min-height: 44px;
+  }
   .rowmain.remembered {
     gap: 10px;
-    min-height: 44px;
+  }
+  /* The archived banner: the emergency link and Restore sit apart, on one even text line each. */
+  .banner > .acts {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+    margin-top: 4px;
   }
   .news {
     display: block;
@@ -2891,6 +2902,10 @@
     position: sticky;
     bottom: 0;
   }
+  /* Room above the hero inside the card's scroll box, so the passed-away halo (4 px over) is not clipped. */
+  .two[data-layout='emergency'] [data-area='card'] > .emhero {
+    padding-top: 12px;
+  }
   .two[data-layout='emergency'] [data-area='card'] .qr {
     width: 150px;
     height: 150px;
@@ -3292,7 +3307,8 @@
     .chk,
     .iconbtn,
     .linkbtn,
-    .toast button {
+    .toast button,
+    .plist > .line > .rowmain {
       min-height: 32px;
     }
     a.pill.lost::after {

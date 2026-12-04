@@ -121,6 +121,20 @@ describe('HomeDashboard', () => {
     expect(screen.getAllByRole('link', { name: 'Add a pet' })).toHaveLength(2);
   });
 
+  it('lists Remembered after Archived pets, when both exist', async () => {
+    const both: HomePet[] = [
+      ...pets,
+      { id: 'p3', name: 'Rex', archived: true, record: record('p3', 'Rex') },
+      { id: 'p4', name: 'Luna', archived: true, passed: true, record: record('p4', 'Luna') },
+    ];
+    await mount(<HomeDashboard {...props()} pets={both} />);
+    const archived = await screen.findByText('Archived pets');
+    const remembered = screen.getByText('Remembered');
+    expect(
+      archived.compareDocumentPosition(remembered) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
   it('ticks a Today row through the shared check, and shows a held tick as pressed', async () => {
     const onCheck = vi.fn();
     await mount(<HomeDashboard {...props(onCheck, ['t1'])} />);

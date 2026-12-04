@@ -17,6 +17,7 @@ import { PetService } from '../../../application/pet-service';
 import type { EmergencyApi } from '../../../application/ports/emergency-api';
 import type { Services } from '../../../application/services';
 import { formatDate } from '../../../lib/format';
+import { useConnectivityStore } from '../../../state/connectivity';
 import { useSessionStore } from '../../../state/session';
 import { EmergencyPage } from '../../emergency/EmergencyPage';
 import { MedicationsPanel } from '../../health/MedicationsPanel';
@@ -24,6 +25,7 @@ import { VaccinationsPanel } from '../../health/VaccinationsPanel';
 import { memoryStore } from '../../health/__tests__/memory-store';
 import { ServicesProvider } from '../../shared/services-context';
 import { useToastStore } from '../../shared/toast';
+import { HealthPane } from '../HealthPane';
 import { PetOverview } from '../PetOverview';
 
 // Passing away (SPEC-petcare-003 5.8.3, 5.8.5; QA-57 b). The pages run over an in-memory store
@@ -35,11 +37,15 @@ vi.mock('../../emergency/EmergencyPanel', () => ({
 }));
 
 beforeAll(() => {
+  // Like a browser: a modal remembers the opener, and close() (not removal) gives focus back to it.
+  const openers = new WeakMap<HTMLDialogElement, Element | null>();
   HTMLDialogElement.prototype.showModal = function showModal() {
+    openers.set(this, document.activeElement);
     this.setAttribute('open', '');
   };
   HTMLDialogElement.prototype.close = function close() {
     this.removeAttribute('open');
+    (openers.get(this) as HTMLElement | null | undefined)?.focus();
   };
 });
 afterEach(cleanup);
@@ -52,6 +58,8 @@ let mem: ReturnType<typeof memoryStore>;
 let client: QueryClient;
 let api: { getLink: ReturnType<typeof vi.fn>; revokeLink: ReturnType<typeof vi.fn> };
 let services: Services;
+let idn = 0;
+const uid = (n: number) => `0197c8a0-0000-7000-8000-${String(n).padStart(12, '0')}`;
 
 beforeEach(() => {
   vi.stubGlobal('matchMedia', () => ({
@@ -68,12 +76,13 @@ beforeEach(() => {
   services = {
     pets: new PetService(mem.store),
     emergency: new EmergencyService(mem.store, api as unknown as EmergencyApi),
-    health: new HealthService(mem.store),
+    health: new HealthService(mem.store, { next: () => uid(++idn) }),
     contacts: { list: () => Promise.resolve([]) },
     removal: {},
     files: { open: () => Promise.resolve(null) },
   } as unknown as Services;
   useToastStore.getState().dismiss();
+  useConnectivityStore.getState().reset();
   useSessionStore
     .getState()
     .setSignedIn(
@@ -236,6 +245,39 @@ describe('the archive dialog', () => {
     expect(within(dialog()).queryByRole('checkbox', { hidden: true })).toBeNull();
   });
 
+  it('offline: no checkbox even with a cached link, the note shows, and confirm never revokes', async () => {
+    const id = newPet();
+    const cardId = card(id);
+    client.setQueryData(['emergency-link', cardId], {
+      url: 'https://x.test/e/t',
+      createdAt: '2026-05-01',
+    });
+    useConnectivityStore.getState().update({ online: false });
+    await mountOverview(id);
+    await openDialog();
+    choose('deceased');
+    expect(
+      within(dialog()).getByText("You can turn off the tag link later from Momo's emergency card."),
+    ).toBeTruthy();
+    expect(within(dialog()).queryByRole('checkbox', { hidden: true })).toBeNull();
+    confirm();
+    await waitFor(() => expect(mem.writes).toHaveLength(1));
+    expect(api.revokeLink).not.toHaveBeenCalled();
+    expect(api.getLink).not.toHaveBeenCalled();
+  });
+
+  it('Cancel gives focus back to Archive pet (the dialog closes, it is not removed)', async () => {
+    const id = newPet();
+    await mountOverview(id);
+    const opener = screen.getByRole('button', { name: 'Archive pet' });
+    opener.focus();
+    await openDialog();
+    const cancel = within(dialog()).getByRole('button', { name: 'Cancel', hidden: true });
+    cancel.focus(); // a real click focuses the button inside the modal
+    fireEvent.click(cancel);
+    await waitFor(() => expect(document.activeElement).toBe(opener));
+  });
+
   it('never shows the checkbox in the demo', async () => {
     useSessionStore
       .getState()
@@ -374,6 +416,26 @@ describe('confirming', () => {
   });
 });
 
+describe('after confirming', () => {
+  it('a failed archive write shows the save-failed toast', async () => {
+    const id = newPet();
+    await mountOverview(id);
+    vi.spyOn(services.pets, 'archive').mockRejectedValue(new Error('store'));
+    await openDialog();
+    confirm();
+    await waitFor(() => expect(useToastStore.getState().message).toBe("Couldn't save. Try again."));
+  });
+
+  it('focus lands on the archived banner', async () => {
+    const id = newPet();
+    await mountOverview(id);
+    await openDialog();
+    confirm();
+    const banner = await screen.findByText('This pet is archived.', { exact: false });
+    await waitFor(() => expect(document.activeElement).toBe(banner.closest('[role="status"]')));
+  });
+});
+
 describe('restore and the banners', () => {
   it('restore clears archivedAt, archivedReason and passedOn', async () => {
     const id = newPet({
@@ -501,6 +563,39 @@ describe('the emergency card of an archived pet (S-33 by ?pet=)', () => {
     window.history.replaceState({}, '', '/emergency');
     await mountEmergency('');
     expect((await screen.findByTestId('panel')).textContent).toBe('Rex');
+  });
+});
+
+describe('HealthPane wiring', () => {
+  it('an archived pet record gives its panels no dose slots and no pills', async () => {
+    const id = newPet({ archivedAt: '2026-06-01T00:00:00.000Z', archivedReason: 'deceased' });
+    mem.seed('medication', HOUSEHOLD, {
+      petId: id,
+      name: 'Pill',
+      schedule: { tz: 'UTC', kind: 'daily', startOn: '2020-01-01', times: ['00:00', '12:00'] },
+    });
+    mem.seed('vaccination', HOUSEHOLD, {
+      petId: id,
+      vaccineName: 'Rabies',
+      givenOn: '2019-01-01',
+      nextDueOn: '2020-01-01',
+    });
+    const record = await services.pets.get(id);
+    if (!record) throw new Error('no pet');
+    render(
+      <QueryClientProvider client={client}>
+        <ServicesProvider value={services}>
+          <HealthPane pet={record} />
+        </ServicesProvider>
+      </QueryClientProvider>,
+    );
+    await screen.findAllByText('Pill');
+    await screen.findAllByText('Rabies');
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole('list', { name: 'Doses of Pill' })).toBeNull();
+    expect(screen.queryByText('Overdue')).toBeNull();
   });
 });
 

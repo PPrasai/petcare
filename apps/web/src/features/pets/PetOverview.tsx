@@ -1,12 +1,13 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ARCHIVE_REASONS } from '../../application/pet-form';
 import type { ArchiveReason } from '../../application/pet-form';
 import type { StoredRecord } from '../../application/ports/record-store';
 import { t } from '../../i18n/t';
 import type { MessageKey } from '../../i18n/en';
 import { formatDate } from '../../lib/format';
+import { useConnectivityStore } from '../../state/connectivity';
 import { useSessionStore } from '../../state/session';
 import { Banner, Button, Dialog, SelectField, Sheet, SheetHead, TextField } from '../../ui';
 import { useDemo } from '../shared/demo';
@@ -63,21 +64,6 @@ export function PetEditSheet({
   );
 }
 
-const subscribeOnline = (notify: () => void) => {
-  window.addEventListener('online', notify);
-  window.addEventListener('offline', notify);
-  return () => {
-    window.removeEventListener('online', notify);
-    window.removeEventListener('offline', notify);
-  };
-};
-const useOnline = () =>
-  useSyncExternalStore(
-    subscribeOnline,
-    () => navigator.onLine,
-    () => true,
-  );
-
 /**
  * The archive dialog (SPEC-petcare-003 5.8.3). "Passed away" asks for a date, says that lost mode
  * goes off, and offers to turn off the tag link: a checkbox when an active link is known
@@ -88,17 +74,20 @@ function ArchiveDialog({
   card,
   open,
   onClose,
+  onArchived,
 }: {
   pet: StoredRecord;
   card: StoredRecord | null;
   open: boolean;
   onClose: () => void;
+  /** After the write succeeded; the opener is gone by then, so the page moves focus. */
+  onArchived: () => void;
 }) {
   const { pets, emergency } = useServices();
   const queries = useQueryClient();
   const show = useToastStore((s) => s.show);
   const demo = useDemo();
-  const online = useOnline();
+  const online = useConnectivityStore((s) => s.online);
   const today = useToday();
   const name = String(pet.data.name);
   const [reason, setReason] = useState<ArchiveReason>('other');
@@ -112,7 +101,7 @@ function ArchiveDialog({
     queryFn: () => emergency.getLink(cardId),
     enabled: open && passing && cardId !== '' && !demo && online,
   });
-  const hasLink = link.data != null;
+  const hasLink = online && !demo && link.data != null;
   const offlineNote = cardId !== '' && !demo && (!online || link.isError);
   const lostNow = card?.data.isLost === true;
 
@@ -121,9 +110,15 @@ function ArchiveDialog({
       setInvalid(true);
       return;
     }
-    const revokeLink = passing && hasLink && revoke;
+    const revokeLink = passing && online && hasLink && revoke;
     onClose();
-    await pets.archive(pet.id, reason, passing ? passedOn : undefined);
+    try {
+      await pets.archive(pet.id, reason, passing ? passedOn : undefined);
+    } catch {
+      show(t('form.saveFailed'));
+      return;
+    }
+    onArchived();
     if (!revokeLink) return;
     try {
       await emergency.revokeLink(cardId);
@@ -198,6 +193,10 @@ export function PetOverview({ pet, onEdit }: { pet: StoredRecord; onEdit?: () =>
   const canArchive = useCan('update', 'pet', ['archivedAt']);
   const [editing, setEditing] = useState(false);
   const [archiving, setArchiving] = useState(false);
+  // The dialog is re-created each time it opens, never when it closes, so close() returns focus.
+  const [openCount, setOpenCount] = useState(0);
+  const bannerRef = useRef<HTMLDivElement>(null);
+  const focusBanner = useRef(false);
   const householdId = useHouseholdId();
   const { emergency } = useServices();
   const card = useQuery({
@@ -211,6 +210,12 @@ export function PetOverview({ pet, onEdit }: { pet: StoredRecord; onEdit?: () =>
   const date = (key: string) => (text(key) ? formatDate(text(key), prefs) : '');
   const archived = Boolean(d.archivedAt);
   const passed = archived && d.archivedReason === 'deceased';
+  useEffect(() => {
+    if (archived && focusBanner.current) {
+      focusBanner.current = false;
+      bannerRef.current?.focus();
+    }
+  }, [archived]);
   const insurance = (d.insurance ?? {}) as Record<string, string | undefined>;
   const species =
     d.species === 'other' && text('speciesOther')
@@ -256,34 +261,32 @@ export function PetOverview({ pet, onEdit }: { pet: StoredRecord; onEdit?: () =>
   return (
     <>
       {archived ? (
-        <Banner tone="warn">
+        <Banner tone="warn" ref={bannerRef} tabIndex={-1}>
           {passed
             ? text('passedOn')
               ? t('pet.passedBanner', { name, date: date('passedOn') })
               : t('pet.passedBannerNoDate', { name })
             : t('pet.archivedBanner')}
-          {card.data ? (
-            <>
-              {' '}
-              <Link to="/emergency" search={{ pet: pet.id }} className="linkbtn">
-                {t('pet.openEmergency')}
-              </Link>
-            </>
-          ) : null}
-          {canArchive ? (
-            <>
-              {' '}
-              <button
-                type="button"
-                className="btn"
-                onClick={() => {
-                  void pets.archive(pet.id, null);
-                  show(t('pet.restored', { name }));
-                }}
-              >
-                {t('pet.restore')}
-              </button>
-            </>
+          {card.data || canArchive ? (
+            <div className="acts">
+              {card.data ? (
+                <Link to="/emergency" search={{ pet: pet.id }} className="linkbtn">
+                  {t('pet.openEmergency')}
+                </Link>
+              ) : null}
+              {canArchive ? (
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => {
+                    void pets.archive(pet.id, null);
+                    show(t('pet.restored', { name }));
+                  }}
+                >
+                  {t('pet.restore')}
+                </button>
+              ) : null}
+            </div>
           ) : null}
         </Banner>
       ) : null}
@@ -315,7 +318,13 @@ export function PetOverview({ pet, onEdit }: { pet: StoredRecord; onEdit?: () =>
             </Button>
           ) : null}
           {canArchive && !archived ? (
-            <Button variant="secondary" onClick={() => setArchiving(true)}>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setOpenCount((n) => n + 1);
+                setArchiving(true);
+              }}
+            >
               {t('pet.archive')}
             </Button>
           ) : null}
@@ -323,11 +332,15 @@ export function PetOverview({ pet, onEdit }: { pet: StoredRecord; onEdit?: () =>
       ) : null}
       {onEdit ? null : <PetEditSheet pet={pet} open={editing} onClose={() => setEditing(false)} />}
       <ArchiveDialog
-        key={archiving ? 'open' : 'closed'}
+        key={openCount}
         pet={pet}
         card={card.data ?? null}
         open={archiving}
         onClose={() => setArchiving(false)}
+        onArchived={() => {
+          if (bannerRef.current) bannerRef.current.focus();
+          else focusBanner.current = true;
+        }}
       />
     </>
   );
