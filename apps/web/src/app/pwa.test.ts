@@ -5,9 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 type Listener = (event: Record<string, unknown>) => void;
 
 class FakeWorkbox {
-  static last: FakeWorkbox;
+  static last: FakeWorkbox | undefined;
+  /** What register() resolves to: a registration, with or without a waiting worker. */
+  static registration: { waiting: object | null } = { waiting: {} };
   listeners = new Map<string, Listener[]>();
-  register = vi.fn(async () => undefined);
+  register = vi.fn(async () => FakeWorkbox.registration);
   update = vi.fn(async () => undefined);
   messageSkipWaiting = vi.fn();
   constructor(public url: string) {
@@ -38,6 +40,8 @@ const becomeVisible = () => {
 };
 
 beforeEach(() => {
+  FakeWorkbox.last = undefined;
+  FakeWorkbox.registration = { waiting: {} };
   vi.useFakeTimers();
   vi.stubEnv('PROD', true);
   visibility = 'visible';
@@ -118,12 +122,42 @@ describe('applyUpdate', () => {
     registerServiceWorker();
     const wb = FakeWorkbox.last;
     wb?.emit('waiting', { isUpdate: true });
+    await vi.advanceTimersByTimeAsync(0);
     applyUpdate();
     expect(wb?.messageSkipWaiting).toHaveBeenCalledTimes(1);
     expect(reload).not.toHaveBeenCalled();
     wb?.emit('controlling', { isUpdate: true, isExternal: false });
     wb?.emit('controlling', { isUpdate: true, isExternal: false });
     expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('reloads at once, and arms nothing, when no worker is waiting any more', async () => {
+    const { registerServiceWorker, applyUpdate } = await load();
+    FakeWorkbox.registration = { waiting: null };
+    registerServiceWorker();
+    const wb = FakeWorkbox.last;
+    wb?.emit('waiting', { isUpdate: true });
+    await vi.advanceTimersByTimeAsync(0);
+    applyUpdate();
+    expect(wb?.messageSkipWaiting).not.toHaveBeenCalled();
+    expect(reload).toHaveBeenCalledTimes(1);
+    // A takeover caused by another tab later does not reload this tab again.
+    wb?.emit('controlling', { isUpdate: true, isExternal: true });
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('if the worker never takes over after a tap, a later takeover by another tab does not reload', async () => {
+    const { registerServiceWorker, applyUpdate, store } = await load();
+    registerServiceWorker();
+    const wb = FakeWorkbox.last;
+    wb?.emit('waiting', { isUpdate: true });
+    await vi.advanceTimersByTimeAsync(0);
+    applyUpdate();
+    expect(wb?.messageSkipWaiting).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(6000);
+    wb?.emit('controlling', { isUpdate: true, isExternal: true });
+    expect(reload).not.toHaveBeenCalled();
+    expect(store.getState().updateReady).toBe(true);
   });
 
   it('controlling without a tap in this tab does not reload, and the banner shows', async () => {
