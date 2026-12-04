@@ -89,4 +89,15 @@ describe('EmergencyService', () => {
     ]);
     expect(await service.get('h1', PET)).toBeNull();
   });
+
+  it('lists the pets whose live card is lost', async () => {
+    const other = '0190e5a0-0000-7000-8000-000000000002';
+    const third = '0190e5a0-0000-7000-8000-000000000003';
+    const { service } = setup([
+      card({ isLost: true }),
+      { ...card({ petId: other, isLost: true }), deletedAt: '2026-06-01T00:00:00Z' },
+      card({ petId: third, isLost: false }),
+    ]);
+    expect(await service.lostPetIds('h1')).toEqual([PET]);
+  });
 });

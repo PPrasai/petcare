@@ -6,6 +6,7 @@ import { Icon, Initials } from '../../ui';
 import { useRankedPets } from '../home/use-home-data';
 import { useLogSheet } from '../log/log-sheet';
 import { PetAvatar } from '../shared/PetAvatar';
+import { LostPill } from '../shared/PetFlags';
 import { useCan } from '../shared/permissions';
 import { useDemo } from '../shared/demo';
 import { SyncIndicator } from '../sync/SyncIndicator';
@@ -145,6 +146,7 @@ export function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle:
                     {r.top ? r.top.title : t('home.label.allCaughtUp')}
                   </span>
                 </span>
+                <LostPill petId={r.pet.id} mode="hidden" />
               </Link>
             </li>
           ))}

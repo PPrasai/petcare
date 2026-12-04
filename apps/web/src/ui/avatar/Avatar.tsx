@@ -1,4 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react';
+import { t } from '../../i18n/t';
 import { Illustration, artFor, swatchFor } from './illustrations';
 
 interface AvatarProps {
@@ -14,14 +15,28 @@ interface AvatarProps {
   dot?: 'overdue' | 'today' | 'soon' | 'ok';
   /** A control laid over the lower right corner, such as the camera badge. */
   badge?: ReactNode;
+  /** The pet is lost: a red ring, and from 44 px a LOST tag (SPEC-petcare-003 5.7.1). */
+  lost?: boolean;
 }
 
+/** The smallest avatar that has room for the LOST tag. */
+const TAG_FROM = 44;
+
 /** The pet's photo, or the species illustration when there is none. */
-export function Avatar({ petId, species, size, photoUrl, photoAlt = '', dot, badge }: AvatarProps) {
+export function Avatar({
+  petId,
+  species,
+  size,
+  photoUrl,
+  photoAlt = '',
+  dot,
+  badge,
+  lost,
+}: AvatarProps) {
   const swatch = swatchFor(petId);
   const style = { '--s': `${size}px`, '--pc': swatch.fill } as CSSProperties;
   return (
-    <span className="avwrap">
+    <span className={`avwrap${lost ? ' lost' : ''}`}>
       <span className="av" style={style}>
         {photoUrl ? (
           <img
@@ -35,6 +50,12 @@ export function Avatar({ petId, species, size, photoUrl, photoAlt = '', dot, bad
         ) : (
           <Illustration art={artFor(species)} fill={swatch.fill} ink={swatch.ink} />
         )}
+        {lost && size >= TAG_FROM ? (
+          <b className="avtag" aria-hidden="true">
+            {t('pet.lostTag')}
+          </b>
+        ) : null}
+        {lost ? <span className="vh">{t('pet.lostA11y')}</span> : null}
       </span>
       {dot ? <i className={`sdot ${dot}`} /> : null}
       {badge}

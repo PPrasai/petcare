@@ -10,6 +10,7 @@ import { EmptyState, Icon, Pill, Tabs, panelId, tabId } from '../../ui';
 import type { TabItem } from '../../ui';
 import { useHealthList } from '../health/hooks';
 import { PetAvatar } from '../shared/PetAvatar';
+import { LostPill } from '../shared/PetFlags';
 import { useCan, useHouseholdId } from '../shared/permissions';
 import { useServices } from '../shared/services-context';
 import { useWideScreen } from '../shared/use-wide-screen';
@@ -166,6 +167,7 @@ export function PetProfile({ petId, tab, onTab, headingLevel, strip }: PetProfil
           {wide ? (
             <div className="hrow">
               {title}
+              <LostPill petId={petId} mode="link" />
               {dot === 'overdue' || dot === 'today' ? (
                 <Pill tone={dot}>
                   {t(dot === 'overdue' ? 'task.tag.overdue' : 'task.tag.today')}
@@ -173,7 +175,10 @@ export function PetProfile({ petId, tab, onTab, headingLevel, strip }: PetProfil
               ) : null}
             </div>
           ) : (
-            title
+            <>
+              {title}
+              <LostPill petId={petId} mode="link" />
+            </>
           )}
           <p className="muted">{facts.join(' · ')}</p>
           {active.length > 0 ? (

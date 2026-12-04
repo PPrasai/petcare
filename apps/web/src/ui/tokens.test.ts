@@ -64,6 +64,9 @@ for (const [name, tokens] of [
       ['warn', 'surface', 4.5],
       ['bad', 'surface', 4.5],
       ['bad', 'bg', 4.5],
+      // DIS-petcare-015 (SPEC-petcare-004 5.7.1): the LOST tag (surface on bad, measured against the
+      // solid token although the tag is 88% over the photo) and p.news (accent on surface, above).
+      ['surface', 'bad', 4.5],
     ];
     for (const [fg, bg, min] of text) {
       it(`${fg} on ${bg} is at least ${min}:1`, () => {
@@ -88,6 +91,9 @@ for (const [name, tokens] of [
     });
     it('the sign-in side panel (muted on a 5% accent tint over bg) is at least 4.5:1', () => {
       expect(ratio(c('muted'), mix(c('accent'), c('bg'), 0.05))).toBeGreaterThanOrEqual(4.5);
+    });
+    it('the Lost pill (bad on its 14% bad tint, as .pill.overdue) is at least 4.5:1', () => {
+      expect(ratio(c('bad'), mix(c('bad'), c('surface'), 0.14))).toBeGreaterThanOrEqual(4.5);
     });
     it('ink on the alert tint is at least 4.5:1', () => {
       expect(ratio(c('ink'), mix(c('bad'), c('surface'), 0.12))).toBeGreaterThanOrEqual(4.5);

@@ -310,6 +310,7 @@
     overflow: hidden;
     background: color-mix(in srgb, var(--pc) 38%, var(--surface));
     display: block;
+    position: relative;
   }
   .av svg,
   .av img {
@@ -332,6 +333,36 @@
     border-radius: 50%;
     background: var(--c);
     border: 3px solid var(--surface);
+  }
+  /* Pet flags, at every width (SPEC-petcare-004 5.7.1). The ring is a shadow: no layout moves. */
+  .avwrap.lost .av {
+    box-shadow:
+      0 0 0 2px var(--surface),
+      0 0 0 4px var(--bad);
+  }
+  .avtag {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: color-mix(in srgb, var(--bad) 88%, transparent);
+    color: var(--surface);
+    font: 800 10px/1.6 var(--fb);
+    letter-spacing: 0.08em;
+    text-align: center;
+    text-transform: uppercase;
+  }
+  .pill.lost {
+    --c: var(--bad);
+  }
+  a.pill {
+    text-decoration: none;
+  }
+  .prow > .pill.lost {
+    flex: none;
+  }
+  .ph .meta > .pill.lost {
+    align-self: flex-start;
   }
   .btn {
     display: inline-flex;
@@ -2200,6 +2231,10 @@
   min-width: 0;
   line-height: 1.25;
 }
+.spet .pill {
+  flex: none;
+  margin-left: auto;
+}
 .spet .tx b {
   font-weight: 700;
 }
@@ -2261,6 +2296,9 @@
 .app[data-sidebar='collapsed'] .me {
   justify-content: center;
   padding-inline: 0;
+}
+.app[data-sidebar='collapsed'] .spet .pill {
+  display: none;
 }
 .app[data-sidebar='collapsed'] .side .lnk {
   position: relative;

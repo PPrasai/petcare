@@ -36,7 +36,7 @@ export function FinderPreview({
         </div>
       ) : null}
       <div className="who">
-        <PetAvatar pet={pet} size={44} />
+        <PetAvatar pet={pet} size={44} flags={false} />
         <div>
           <b>{on('name') ? String(pet.data.name) : t('public.title')}</b>
           <div className="muted">{subtitle}</div>

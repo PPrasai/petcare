@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { t } from '../../i18n/t';
 import { Avatar } from '../../ui';
+import { usePetFlags } from './pet-flags';
 import { useServices } from './services-context';
 
 interface PetAvatarProps {
@@ -9,10 +10,12 @@ interface PetAvatarProps {
   size: number;
   dot?: 'overdue' | 'today' | 'soon' | 'ok';
   badge?: ReactNode;
+  /** Draw the pet's flags (lost). The finder preview turns them off: the public page has its own banner. */
+  flags?: boolean;
 }
 
 /** A pet's photo when it has one on this device or on the server, else its species illustration. */
-export function PetAvatar({ pet, size, dot, badge }: PetAvatarProps) {
+export function PetAvatar({ pet, size, dot, badge, flags = true }: PetAvatarProps) {
   const { files } = useServices();
   const fileId = typeof pet.data.photoFileId === 'string' ? pet.data.photoFileId : '';
   const photo = useQuery({
@@ -22,6 +25,7 @@ export function PetAvatar({ pet, size, dot, badge }: PetAvatarProps) {
     staleTime: Infinity,
     gcTime: 5 * 60_000,
   });
+  const { lost } = usePetFlags(pet.id);
   const name = String(pet.data.name ?? '');
   return (
     <Avatar
@@ -32,6 +36,7 @@ export function PetAvatar({ pet, size, dot, badge }: PetAvatarProps) {
       photoAlt={t('pet.photoAlt', { name })}
       {...(dot ? { dot } : {})}
       badge={badge}
+      lost={flags && lost}
     />
   );
 }

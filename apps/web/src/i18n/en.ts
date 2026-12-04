@@ -787,6 +787,11 @@ export const en = {
   'profile.switchPet': 'Switch pet',
   'profile.emergencyCard': 'Emergency card',
   'pet.photoAlt': 'Photo of {name}',
+  // DIS-petcare-015: the lost flag everywhere a pet is shown (SPEC-petcare-003 5.7.1).
+  'pet.lostTag': 'LOST',
+  'pet.lostA11y': 'Lost',
+  'pet.lostPill': 'Lost',
+  'pet.lostPillLink': 'Lost: open the emergency card',
   'pet.details': 'Details',
   'pet.detailsHint': 'Sex, birthday, microchip',
   'pet.age.years': '{count} yrs',

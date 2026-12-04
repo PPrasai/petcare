@@ -36,6 +36,14 @@ export class EmergencyService {
     return cards.find((c) => c.deletedAt === null && c.data.petId === petId) ?? null;
   }
 
+  /** The ids of the pets whose live card is in lost mode, from the cards synced to this device. */
+  async lostPetIds(householdId: string): Promise<string[]> {
+    const cards = await this.records.list('emergencyCard', householdId);
+    return cards
+      .filter((c) => c.deletedAt === null && c.data.isLost === true)
+      .map((c) => String(c.data.petId));
+  }
+
   /** Creates the card on first save, then updates it. Empty text clears the field. */
   async save(householdId: string, petId: string, form: EmergencyForm): Promise<StoredRecord> {
     const existing = await this.get(householdId, petId);
