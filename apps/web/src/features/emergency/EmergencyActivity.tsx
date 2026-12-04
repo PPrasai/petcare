@@ -249,6 +249,9 @@ export function EmergencyActivity({ cardId, wide }: { cardId: string; wide: bool
   const activity = useQuery({
     queryKey: ['emergency-activity', cardId],
     queryFn: () => emergency.listActivity(cardId),
+    // The app's staleTime is Infinity: without this, opening S-33 would show (and mark seen) the
+    // list as it was when it was last open, not what a finder did since.
+    refetchOnMount: 'always',
     refetchOnWindowFocus: 'always',
     refetchInterval: 60_000,
   });

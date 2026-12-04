@@ -11,6 +11,9 @@ const tidy = (message: string) => message.replace(/(?:\r?\n){3,}/g, '\n\n');
 const NEAR_END = 24;
 /** How long the "new message" announcement stays in the live region. */
 const ANNOUNCE_MS = 5000;
+const ANNOUNCE_DELAY_MS = 100;
+/** An entry this soon after a send's refresh is the finder's own message. */
+const OWN_MS = 2000;
 
 /** The newest entry's time: the board is oldest first, and its count stays at 50 at the cap. */
 const newestAt = (board: BoardEntry[]) =>
@@ -40,6 +43,9 @@ export function PublicBoard({
   const lastNewest = useRef(newest);
   // Whether the panel was at its end before the last change; read when a newer entry arrives.
   const nearEnd = useRef(true);
+  // When the last send's refresh came back: a newer entry within OWN_MS of it is the finder's own.
+  const sentAt = useRef(-Infinity);
+  const showTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const measure = () => {
     const panel = ref.current;
     if (panel)
@@ -47,8 +53,13 @@ export function PublicBoard({
   };
   // From 860 px the panel scrolls: after a send, bring the newest message (the last) into view.
   useEffect(() => {
+    if (scrollTick === 0) return;
+    // The refresh after the finder's own send brings their own message: the Sent line says it, so
+    // the "new message" text, still waiting its 100 ms, is dropped.
+    sentAt.current = Date.now();
+    clearTimeout(showTimer.current);
     const panel = ref.current;
-    if (wide && scrollTick > 0 && panel) {
+    if (wide && panel) {
       panel.scrollTop = panel.scrollHeight;
       measure();
     }
@@ -58,23 +69,29 @@ export function PublicBoard({
   useEffect(() => {
     if (newest <= lastNewest.current) return;
     lastNewest.current = newest;
-    setAnnounce(t('public.boardNew'));
+    // The Sent line already says the finder's own message is there: no "new message" for it.
+    const own = Date.now() - sentAt.current < OWN_MS;
     const panel = ref.current;
     if (wide && panel && nearEnd.current) {
       panel.scrollTop = panel.scrollHeight;
       measure();
     }
-    const timer = setTimeout(() => setAnnounce(''), ANNOUNCE_MS);
-    return () => clearTimeout(timer);
+    // The text goes in a moment after the render, so a live region that has just appeared (the
+    // first message of an empty board) already exists when its text changes and is read out.
+    if (own) return;
+    const show = (showTimer.current = setTimeout(
+      () => setAnnounce(t('public.boardNew')),
+      ANNOUNCE_DELAY_MS,
+    ));
+    const clear = setTimeout(() => setAnnounce(''), ANNOUNCE_DELAY_MS + ANNOUNCE_MS);
+    return () => {
+      clearTimeout(show);
+      clearTimeout(clear);
+    };
   }, [newest, wide]);
   // After every render (and after the effects above have read the old value): where the panel is.
   useEffect(measure);
-  const live = (
-    <p className="vh" role="status">
-      {announce}
-    </p>
-  );
-  if (board.length === 0) return live;
+  if (board.length === 0) return null;
   return (
     // From 860 px the panel scrolls and holds nothing focusable, so it is a named, focusable
     // region: keyboard users can reach and scroll it (axe scrollable-region-focusable).
@@ -85,7 +102,9 @@ export function PublicBoard({
       onScroll={wide ? measure : undefined}
       {...(wide ? { role: 'region', 'aria-labelledby': titleId, tabIndex: 0 } : {})}
     >
-      {live}
+      <p className="vh" role="status">
+        {announce}
+      </p>
       <div className="sech">
         <h2 id={titleId}>{t('public.boardTitle')}</h2>
       </div>

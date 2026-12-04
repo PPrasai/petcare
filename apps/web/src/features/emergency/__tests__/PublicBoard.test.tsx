@@ -252,6 +252,24 @@ describe('after sending, the finder can send again', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Send to the owner' }));
     expect(await screen.findByRole('alert')).toBeTruthy();
   });
+
+  it("does not announce 'new message' for the finder's own message", async () => {
+    api.publicCard.mockResolvedValue(card({ board: [] }));
+    api.sendReply.mockResolvedValue(undefined);
+    mount();
+    await screen.findByRole('heading', { name: 'Momo' });
+    api.publicBoard.mockResolvedValue({
+      isLost: false,
+      board: [{ kind: 'finder', at: new Date().toISOString(), message: 'I have your dog' }],
+    });
+    type('I have your dog');
+    fireEvent.click(screen.getByRole('button', { name: 'Send to the owner' }));
+    expect((await screen.findAllByText('I have your dog')).length).toBeGreaterThan(0);
+    await new Promise((r) => setTimeout(r, 400));
+    expect(
+      screen.getAllByRole('status').some((e) => e.textContent === 'New message on the board'),
+    ).toBe(false);
+  });
 });
 
 describe('the board refreshes while the page is open (QA-53 b)', () => {
@@ -331,6 +349,23 @@ describe('the board refreshes while the page is open (QA-53 b)', () => {
     api.publicBoard.mockResolvedValue({ isLost: false, board: fifty(1) });
     await advance(31_000);
     expect(await screen.findByText('m50')).toBeTruthy();
+    await waitFor(() =>
+      expect(
+        screen.getAllByRole('status').some((e) => e.textContent === 'New message on the board'),
+      ).toBe(true),
+    );
+  });
+
+  it('announces the first message of an empty board, where the Messages card appears with it', async () => {
+    api.publicCard.mockResolvedValue(card({ board: [] }));
+    mount();
+    await screen.findByRole('heading', { name: 'Momo' });
+    api.publicBoard.mockResolvedValue({
+      isLost: false,
+      board: [{ kind: 'household', at: AT, message: 'Call us' }],
+    });
+    await advance(31_000);
+    expect(await screen.findByText('Call us')).toBeTruthy();
     await waitFor(() =>
       expect(
         screen.getAllByRole('status').some((e) => e.textContent === 'New message on the board'),

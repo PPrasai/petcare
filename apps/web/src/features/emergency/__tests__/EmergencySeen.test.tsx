@@ -41,7 +41,7 @@ let client: QueryClient;
 let invalidate: MockInstance<QueryClient['invalidateQueries']>;
 
 function mount(cardId = 'c1') {
-  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   invalidate = vi.spyOn(client, 'invalidateQueries');
   const ui = (id: string) => (
     <QueryClientProvider client={client}>
@@ -51,7 +51,11 @@ function mount(cardId = 'c1') {
     </QueryClientProvider>
   );
   const view = render(ui(cardId));
-  return { rerenderFor: (id: string) => view.rerender(ui(id)) };
+  return {
+    rerenderFor: (id: string) => view.rerender(ui(id)),
+    unmount: () => view.unmount(),
+    remount: () => render(ui(cardId)),
+  };
 }
 
 function signIn(role: 'owner' | 'caretaker' | 'viewer', demo = false) {
@@ -137,6 +141,25 @@ describe('marking seen', () => {
     rerenderFor('c2');
     await waitFor(() => expect(api.markSeen).toHaveBeenCalledWith('c2', T1));
     expect(api.markSeen).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads the list again when S-33 is opened again, so a scan since then is marked', async () => {
+    api.listActivity.mockResolvedValue(activity({ scans: [{ at: T1, device: 'iphone' }] }));
+    const first = mount();
+    await waitFor(() => expect(api.markSeen).toHaveBeenCalledWith('c1', T1));
+    first.unmount();
+    api.listActivity.mockResolvedValue(
+      activity({
+        scans: [
+          { at: T2, device: 'iphone' },
+          { at: T1, device: 'iphone' },
+        ],
+      }),
+    );
+    // Same client: the cached list is there, and still gets read again on mount.
+    first.remount();
+    await waitFor(() => expect(api.markSeen).toHaveBeenCalledWith('c1', T2));
+    expect(api.listActivity).toHaveBeenCalledTimes(2);
   });
 
   it('invalidates the summary on 204', async () => {
