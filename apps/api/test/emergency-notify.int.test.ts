@@ -79,5 +79,18 @@ describe('emergency notifications (I-23)', () => {
       tag: `emergency-reply-${petId}`,
     });
     expect(w.pushes[3]?.payload.body).toBe('Location shared');
+
+    // DIS-petcare-011: without a message, the body says what was sent.
+    w.pushes.length = 0;
+    expect((await reply({ contact: '+1 555 0199' })).statusCode).toBe(204);
+    expect(
+      (await reply({ contact: 'a@b.co', location: { lat: 27.7, lng: 85.3 } })).statusCode,
+    ).toBe(204);
+    expect(w.pushes.map((p) => p.payload.body)).toEqual([
+      'Contact shared',
+      'Contact shared',
+      'Location and contact shared',
+      'Location and contact shared',
+    ]);
   });
 });
