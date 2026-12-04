@@ -57,12 +57,13 @@ beforeEach(() => {
 });
 
 describe('S-33 medical preview', () => {
-  it('lists open allergies and chronic or other conditions, never an issue', async () => {
+  it('lists open allergies and chronic or other conditions, never an issue or a kind it does not know', async () => {
     const conditions = [
       rec('condition', { kind: 'allergy', name: 'Chicken' }),
       rec('condition', { kind: 'chronic', name: 'Asthma' }),
       rec('condition', { kind: 'other', name: 'Heart murmur' }),
       rec('condition', { kind: 'issue', name: 'Ear itch' }),
+      rec('condition', { kind: 'somethingNew', name: 'Mystery' }),
     ];
     render(
       <QueryClientProvider client={new QueryClient()}>
@@ -92,5 +93,6 @@ describe('S-33 medical preview', () => {
     expect(tags.join('|')).toContain('Heart murmur');
     expect(tags.join('|')).toContain('Chicken');
     expect(tags.join('|')).not.toContain('Ear itch');
+    expect(tags.join('|')).not.toContain('Mystery');
   });
 });

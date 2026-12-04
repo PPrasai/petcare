@@ -124,7 +124,7 @@ describe('the symptoms journal', () => {
     symptom('Shaking head', '05T08:00', { conditionId: ear });
     symptom('Limping', '04T08:00');
     symptom('Red patch', '02T08:00', { conditionId: skin });
-    stubScreen(false);
+    // A desktop width: the Resolved group is still closed (it does not follow the screen rule).
     mount('sym');
     await screen.findByRole('heading', { level: 3, name: 'Ear itch' });
     expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual([
@@ -208,6 +208,10 @@ describe('the symptom form: Part of', () => {
     const rash = condition('Old rash', { resolvedOn: '2026-06-03' });
     symptom('Red patch', '01T08:00', { conditionId: rash });
     mount('sym');
+    // The symptom is in the closed Resolved group: open it first.
+    const resolved = (await screen.findByText('Resolved')).closest('details') as HTMLDetailsElement;
+    resolved.open = true;
+    fireEvent(resolved, new Event('toggle'));
     fireEvent.click(await screen.findByRole('button', { name: /^Edit / }));
     const dialog = await screen.findByRole('dialog', { name: 'Edit symptom' });
     const select = within(dialog).getByLabelText('Part of') as HTMLSelectElement;
@@ -226,6 +230,30 @@ describe('the symptom form: Part of', () => {
     await waitFor(() => expect(dataOf(id)?.conditionId).toBeNull());
     expect(mem.writes).toEqual([
       { call: 'update', type: 'symptomEntry', id, fields: { conditionId: null } },
+    ]);
+  });
+});
+
+describe('the link is not wiped while conditions load', () => {
+  it('does not send conditionId when the conditions query has not resolved', async () => {
+    const ear = condition('Ear itch');
+    const id = symptom('Scratching', '01T08:00', { conditionId: ear });
+    const list = services.health.list.bind(services.health);
+    vi.spyOn(services.health, 'list').mockImplementation((type, householdId, petId) =>
+      type === 'condition' ? new Promise(() => undefined) : list(type, householdId, petId),
+    );
+    mem.writes.length = 0;
+    mount('sym');
+    fireEvent.click(await screen.findByRole('button', { name: /^Edit / }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit symptom' });
+    fireEvent.change(within(dialog).getByLabelText('What you noticed'), {
+      target: { value: 'Scratching more' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(dataOf(id)?.description).toBe('Scratching more'));
+    expect(dataOf(id)?.conditionId).toBe(ear);
+    expect(mem.writes).toEqual([
+      { call: 'update', type: 'symptomEntry', id, fields: { description: 'Scratching more' } },
     ]);
   });
 });
@@ -332,6 +360,45 @@ describe('Mark resolved', () => {
     expect(screen.queryByRole('dialog', { name: /is resolved/ })).toBeNull();
   });
 
+  it('puts focus on the first button of the dialog, and Done closes it', async () => {
+    const ear = condition('Ear itch');
+    medication('Ear drops', { conditionId: ear });
+    mount('cond');
+    fireEvent.click(await area('cond').findByRole('button', { name: 'Mark Ear itch resolved' }));
+    const dialog = await endDialog();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        within(dialog).getByRole('button', { name: 'End Ear drops today' }),
+      ),
+    );
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /is resolved/ })).toBeNull());
+  });
+
+  it('a failed resolve shows the save-failed toast and opens no dialog', async () => {
+    const ear = condition('Ear itch');
+    medication('Ear drops', { conditionId: ear });
+    vi.spyOn(services.health, 'update').mockRejectedValueOnce(new Error('boom'));
+    mount('cond');
+    fireEvent.click(await area('cond').findByRole('button', { name: 'Mark Ear itch resolved' }));
+    await waitFor(() => expect(useToastStore.getState().message).toBe("Couldn't save. Try again."));
+    expect(dataOf(ear)?.resolvedOn).toBeUndefined();
+    expect(screen.queryByRole('dialog', { name: /is resolved/ })).toBeNull();
+  });
+
+  it('a failed End today shows the toast and keeps the row', async () => {
+    const ear = condition('Ear itch');
+    const med = medication('Ear drops', { conditionId: ear });
+    mount('cond');
+    fireEvent.click(await area('cond').findByRole('button', { name: 'Mark Ear itch resolved' }));
+    const dialog = await endDialog();
+    vi.spyOn(services.health, 'update').mockRejectedValueOnce(new Error('boom'));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'End Ear drops today' }));
+    await waitFor(() => expect(useToastStore.getState().message).toBe("Couldn't save. Try again."));
+    expect(within(dialog).getByRole('button', { name: 'End Ear drops today' })).toBeTruthy();
+    expect((dataOf(med)?.schedule as { endOn?: string }).endOn).toBeUndefined();
+  });
+
   it("the journal heading's button does the same", async () => {
     const ear = condition('Ear itch');
     const med = medication('Ear drops', { conditionId: ear });
@@ -367,6 +434,20 @@ describe('deleting a condition', () => {
     useToastStore.getState().undo?.();
     await screen.findByRole('heading', { level: 3, name: 'Ear itch' });
     expect(await screen.findByText('For: Ear itch')).toBeTruthy();
+  });
+});
+
+describe('deleting the only linked condition', () => {
+  it('leaves a flat journal (no group headings) and Undo brings the group back', async () => {
+    const ear = condition('Ear itch');
+    symptom('Scratching', '01T08:00', { conditionId: ear });
+    mount('cond', 'sym');
+    await screen.findByRole('heading', { level: 3, name: 'Ear itch' });
+    fireEvent.click(await area('cond').findByRole('button', { name: 'Delete Ear itch' }));
+    await waitFor(() => expect(screen.queryAllByRole('heading', { level: 3 })).toHaveLength(0));
+    expect(screen.getByText('Scratching')).toBeTruthy();
+    useToastStore.getState().undo?.();
+    await screen.findByRole('heading', { level: 3, name: 'Ear itch' });
   });
 });
 

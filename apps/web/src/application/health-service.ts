@@ -33,7 +33,7 @@ const isEmpty = (v: unknown): boolean => v === undefined || v === null || v === 
 export class HealthService {
   constructor(
     private readonly records: RecordStore,
-    private readonly ids: IdGenerator = { next: () => crypto.randomUUID() },
+    private readonly ids: IdGenerator,
   ) {}
 
   /** A pet's records of one type; dated types newest first, named types alphabetical. */

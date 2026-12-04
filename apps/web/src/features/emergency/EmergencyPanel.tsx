@@ -94,7 +94,7 @@ function useMedicalTags(petId: string, visible: readonly string[]): string[] {
   if (visible.includes('conditions')) {
     tags.push(
       ...open
-        .filter((c) => c.data.kind !== 'allergy' && c.data.kind !== 'issue')
+        .filter((c) => c.data.kind === 'chronic' || c.data.kind === 'other')
         .map((c) => String(c.data.name)),
     );
   }

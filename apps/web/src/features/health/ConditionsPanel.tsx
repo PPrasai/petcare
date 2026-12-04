@@ -180,7 +180,10 @@ function SymptomForm({
     text(record?.data.conditionId),
     t('symptom.conditionNone'),
   );
-  const link = shownLink(options, values.conditionId ?? '');
+  // Until the conditions are loaded the stored link stands: "no match" must not wipe it.
+  const link = conditions.isSuccess
+    ? shownLink(options, values.conditionId ?? '')
+    : (values.conditionId ?? '');
   const fields: FieldSpec[] = [
     ...SYMPTOM_FIELDS,
     { name: 'conditionId', label: t('symptom.condition'), type: 'select', options },
@@ -459,6 +462,7 @@ export function SymptomsPanel({ petId }: { petId: string }) {
             <Disclosure
               title={t('symptom.resolvedGroup')}
               hint={t('symptom.resolvedHint', { count: resolvedCount })}
+              defaultOpen={false}
             >
               {journal.resolved.map((g) => group(g, false))}
             </Disclosure>

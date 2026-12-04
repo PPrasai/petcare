@@ -42,10 +42,17 @@ export function changedFields(
   return fields;
 }
 
+/** The keys the entity schema of this bundle declares (undefined when it is not an object schema). */
+function declaredKeys(type: RecordType): string[] | undefined {
+  const shape = (getEntity(type).schema as { shape?: Record<string, unknown> }).shape;
+  return shape ? Object.keys(shape) : undefined;
+}
+
 /**
  * Saves an edited record: validates the whole new data, then writes only what changed (so the
  * outbox sends a small update). Nothing is written when nothing changed. `owned` is as in
- * `changedFields`.
+ * `changedFields`; without it only the keys this bundle's schema declares are compared, so a key
+ * from a newer bundle is never nulled.
  */
 export async function updateRecord(
   records: RecordStore,
@@ -57,7 +64,7 @@ export async function updateRecord(
   const current = await records.get(type, id);
   if (!current || current.deletedAt !== null) throw new InvalidInput('id');
   checkRecord(type, next);
-  const fields = changedFields(current.data, next, owned);
+  const fields = changedFields(current.data, next, owned ?? declaredKeys(type));
   // A cleared field is sent as null where the schema allows it, else as an empty string (notes).
   const schema = getEntity(type).schema;
   for (const [key, value] of Object.entries(fields)) {

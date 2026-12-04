@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { RecordStore, StoredRecord } from './ports/record-store';
 import { HealthService } from './health-service';
-import { changedFields } from './record-checks';
+import { changedFields, updateRecord } from './record-checks';
 
 describe('changedFields with the keys a form owns (CON-003 4)', () => {
   const stored = { petId: 'p', description: 'Itch', conditionId: 'c1', note: 'x' };
@@ -60,7 +60,7 @@ describe('editing a linked symptom from a form without "Part of"', () => {
         return Promise.resolve(symptom);
       },
     } as unknown as RecordStore;
-    await new HealthService(records).edit('symptomEntry', symptom.id, {
+    await new HealthService(records, { next: () => 'id' }).edit('symptomEntry', symptom.id, {
       observedAt: '2026-06-01T08:00:00.000Z',
       description: 'Itch, left ear',
       severity: '',
@@ -77,11 +77,37 @@ describe('editing a linked symptom from a form without "Part of"', () => {
         return Promise.resolve(symptom);
       },
     } as unknown as RecordStore;
-    await new HealthService(records).edit('symptomEntry', symptom.id, {
+    await new HealthService(records, { next: () => 'id' }).edit('symptomEntry', symptom.id, {
       observedAt: '2026-06-01T08:00:00.000Z',
       description: 'Itch',
       conditionId: '',
     });
     expect(updates).toEqual([{ conditionId: null }]);
+  });
+});
+
+describe('updateRecord without owned keys (G2-04)', () => {
+  it('never nulls a stored key this bundle does not declare, but still nulls a declared one', async () => {
+    const stored = {
+      id: 'c1',
+      type: 'contact',
+      householdId: 'h',
+      version: 2,
+      createdBy: 'u',
+      updatedAt: '2026-06-01T00:00:00Z',
+      deletedAt: null,
+      pending: false,
+      data: { name: 'Dr Vet', role: 'vet', phone: '123', fromNewerBundle: 'keep' },
+    } as unknown as StoredRecord;
+    const updates: Record<string, unknown>[] = [];
+    const records = {
+      get: () => Promise.resolve(stored),
+      update: (_t: string, _i: string, fields: Record<string, unknown>) => {
+        updates.push(fields);
+        return Promise.resolve(stored);
+      },
+    } as unknown as RecordStore;
+    await updateRecord(records, 'contact', 'c1', { name: 'Dr Vet', role: 'vet' });
+    expect(updates).toEqual([{ phone: null }]);
   });
 });

@@ -73,7 +73,10 @@ function MedicationForm({
     text(record?.data.conditionId),
     t('med.forNone'),
   );
-  const link = shownLink(options, values.conditionId ?? '');
+  // Until the conditions are loaded the stored link stands: "no match" must not wipe it.
+  const link = conditions.isSuccess
+    ? shownLink(options, values.conditionId ?? '')
+    : (values.conditionId ?? '');
   const fields: FieldSpec[] = [
     ...FIELDS,
     { name: 'conditionId', label: t('med.for'), type: 'select', options },

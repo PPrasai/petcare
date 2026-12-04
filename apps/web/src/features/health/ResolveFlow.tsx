@@ -5,6 +5,7 @@ import type { StoredRecord } from '../../application/ports/record-store';
 import { t } from '../../i18n/t';
 import { Button, Dialog, Line } from '../../ui';
 import { useCan, useHouseholdId } from '../shared/permissions';
+import { useToastStore } from '../shared/toast';
 import { useServices } from '../shared/services-context';
 import { useToday } from './hooks';
 import { linkOf } from './health-links';
@@ -28,6 +29,7 @@ export function useResolveCondition(petId: string): {
   const householdId = useHouseholdId();
   const today = useToday();
   const canEndMeds = useCan('update', 'medication');
+  const show = useToastStore((st) => st.show);
   const [open, setOpen] = useState<{ name: string; meds: StoredRecord[] } | null>(null);
   const body = useRef<HTMLDivElement>(null);
   const count = open?.meds.length ?? 0;
@@ -37,20 +39,26 @@ export function useResolveCondition(petId: string): {
     if (open) body.current?.querySelector('button')?.focus();
   }, [open, count]);
 
+  // A failed write shows the toast the app uses for it and leaves the screen as it was.
   const resolve = async (condition: StoredRecord) => {
-    await health.update('condition', condition.id, { resolvedOn: today });
-    if (!canEndMeds) return;
-    const meds = (await health.list('medication', householdId, petId)).filter(
-      (m) => linkOf(m) === condition.id && isCurrent(m, today),
-    );
-    if (meds.length > 0) setOpen({ name: String(condition.data.name), meds });
+    try {
+      await health.update('condition', condition.id, { resolvedOn: today });
+      if (!canEndMeds) return;
+      const meds = (await health.list('medication', householdId, petId)).filter(
+        (m) => linkOf(m) === condition.id && isCurrent(m, today),
+      );
+      if (meds.length > 0) setOpen({ name: String(condition.data.name), meds });
+    } catch {
+      show(t('form.saveFailed'));
+    }
   };
 
   const endToday = (med: StoredRecord) => {
     const schedule = med.data.schedule as Schedule;
     void health
       .update('medication', med.id, { schedule: { ...schedule, endOn: today } })
-      .then(() => setOpen((o) => (o ? { ...o, meds: o.meds.filter((m) => m.id !== med.id) } : o)));
+      .then(() => setOpen((o) => (o ? { ...o, meds: o.meds.filter((m) => m.id !== med.id) } : o)))
+      .catch(() => show(t('form.saveFailed')));
   };
 
   const dialog = (

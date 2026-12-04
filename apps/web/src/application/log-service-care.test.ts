@@ -68,7 +68,7 @@ function setup() {
   };
   const service = new LogService(
     new MeasurementService(store),
-    new HealthService(store),
+    new HealthService(store, { next: () => 'id' }),
     new ExpenseService(store),
     new DocumentService(store),
     files,

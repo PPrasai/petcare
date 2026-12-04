@@ -13,14 +13,18 @@ const WIDE = '(min-width: 860px)';
 export function Disclosure({
   title,
   hint,
+  defaultOpen,
   children,
 }: {
   title: string;
   hint?: string;
+  /** Overrides the screen-width rule for the first render (for example a section that stays closed). */
+  defaultOpen?: boolean;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(
-    () => typeof window.matchMedia === 'function' && window.matchMedia(WIDE).matches,
+    () =>
+      defaultOpen ?? (typeof window.matchMedia === 'function' && window.matchMedia(WIDE).matches),
   );
   return (
     <details
