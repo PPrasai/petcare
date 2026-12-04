@@ -128,7 +128,16 @@ function VaccinationForm({
 }
 
 /** Vaccinations of one pet: a status pill per record, and an add sheet with species suggestions. */
-export function VaccinationsPanel({ petId, species }: { petId: string; species: string }) {
+export function VaccinationsPanel({
+  petId,
+  species,
+  archived = false,
+}: {
+  petId: string;
+  species: string;
+  /** An archived pet has no due state: no Overdue or Due-soon pills (SPEC-petcare-003 5.8.5). */
+  archived?: boolean;
+}) {
   const prefs = useSessionStore((s) => s.preferences);
   const canCreate = useCan('create', 'vaccination');
   const canDelete = useCanDelete('vaccination');
@@ -158,7 +167,7 @@ export function VaccinationsPanel({ petId, species }: { petId: string; species: 
       {rows.length > 0 ? (
         <ul aria-label={t('vaccine.title')}>
           {rows.map((v) => {
-            const badge = vaccinationBadge(v, rows, today);
+            const badge = archived ? 'none' : vaccinationBadge(v, rows, today);
             const name = String(v.data.vaccineName);
             return (
               <Line

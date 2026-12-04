@@ -52,4 +52,24 @@ describe('changedFields', () => {
     const pet = stored({ name: 'Momo', species: 'dog' });
     expect(changedFields(pet.data, formToPetData(petToForm(pet)))).toEqual({});
   });
+
+  it('never sends a stored key the form does not own (passedOn, the lost fields, a link)', () => {
+    const pet = stored({
+      name: 'Momo',
+      species: 'dog',
+      archivedAt: '2026-06-01T00:00:00Z',
+      archivedReason: 'deceased',
+      passedOn: '2026-05-30',
+      isLost: true,
+      lostSince: '2026-05-01T00:00:00Z',
+      lostMessage: 'Please call',
+      conditionId: 'c1',
+    });
+    const form = petToForm(pet);
+    expect(changedFields(pet.data, formToPetData(form))).toEqual({});
+    const edited = changedFields(pet.data, formToPetData({ ...form, breed: 'Beagle' }));
+    expect(edited).toEqual({ breed: 'Beagle' });
+    for (const key of ['passedOn', 'archivedAt', 'archivedReason', 'isLost', 'lostSince'])
+      expect(edited).not.toHaveProperty(key);
+  });
 });

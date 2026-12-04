@@ -12,10 +12,12 @@ interface PetAvatarProps {
   badge?: ReactNode;
   /** Draw the pet's flags (lost). The finder preview turns them off: the public page has its own banner. */
   flags?: boolean;
+  /** A visible "Passed away" label follows (the profile header), so the hidden text is left out. */
+  labelled?: boolean;
 }
 
 /** A pet's photo when it has one on this device or on the server, else its species illustration. */
-export function PetAvatar({ pet, size, dot, badge, flags = true }: PetAvatarProps) {
+export function PetAvatar({ pet, size, dot, badge, flags = true, labelled }: PetAvatarProps) {
   const { files } = useServices();
   const fileId = typeof pet.data.photoFileId === 'string' ? pet.data.photoFileId : '';
   const photo = useQuery({
@@ -25,7 +27,7 @@ export function PetAvatar({ pet, size, dot, badge, flags = true }: PetAvatarProp
     staleTime: Infinity,
     gcTime: 5 * 60_000,
   });
-  const { lost, news } = usePetFlags(pet.id);
+  const { lost, news, passed } = usePetFlags(pet.id, pet);
   const name = String(pet.data.name ?? '');
   return (
     <Avatar
@@ -34,10 +36,12 @@ export function PetAvatar({ pet, size, dot, badge, flags = true }: PetAvatarProp
       size={size}
       photoUrl={photo.data ?? null}
       photoAlt={t('pet.photoAlt', { name })}
-      {...(dot ? { dot } : {})}
+      {...(dot && !(flags && passed) ? { dot } : {})}
       badge={badge}
       lost={flags && lost}
       fresh={flags && news !== null}
+      passed={flags && passed}
+      {...(labelled ? { labelled } : {})}
     />
   );
 }

@@ -133,7 +133,14 @@ function MedicationForm({
 }
 
 /** Medications of one pet: courses, a dose list to tick off, and an add sheet. */
-export function MedicationsPanel({ petId }: { petId: string }) {
+export function MedicationsPanel({
+  petId,
+  archived = false,
+}: {
+  petId: string;
+  /** An archived pet has no dose slots to tick off (SPEC-petcare-003 5.8.5). */
+  archived?: boolean;
+}) {
   const { health } = useServices();
   const householdId = useHouseholdId();
   const tz = useSessionStore((s) => s.preferences.timeZone);
@@ -173,7 +180,7 @@ export function MedicationsPanel({ petId }: { petId: string }) {
           {rows.map((m) => {
             const name = String(m.data.name);
             const ended = courseEnded(m, today);
-            const slots = ended ? [] : doseSlots(m, doses.data ?? [], new Date());
+            const slots = ended || archived ? [] : doseSlots(m, doses.data ?? [], new Date());
             const dose = m.data.dose
               ? `${String(m.data.dose)} ${String(m.data.doseUnit ?? '')}`.trim()
               : '';

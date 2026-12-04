@@ -12,6 +12,8 @@ export interface HomePet {
   id: string;
   name: string;
   archived: boolean;
+  /** Archived as "Passed away": listed under Remembered, not Archived pets. */
+  passed?: boolean;
   record: StoredRecord;
 }
 
@@ -46,6 +48,7 @@ export function useHomeData() {
         id: record.id,
         name: String(record.data.name),
         archived: Boolean(record.data.archivedAt),
+        passed: Boolean(record.data.archivedAt) && record.data.archivedReason === 'deceased',
         record,
       })),
     [list.data],

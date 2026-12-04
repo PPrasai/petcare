@@ -357,6 +357,47 @@
     height: 10px;
     border-width: 2px;
   }
+  /* A pet that passed away (SPEC-petcare-004 5.7.2): the photo fades and a halo sits over its top
+     edge. The halo is a child of .avwrap, not .av, so .av's overflow does not clip it. */
+  .avwrap.passed .av {
+    opacity: 0.55;
+    filter: grayscale(0.7);
+  }
+  .halo {
+    position: absolute;
+    left: 20%;
+    right: 20%;
+    top: max(-8%, -4px);
+    height: 16%;
+    border: 2px solid var(--warn);
+    border-radius: 50%;
+    opacity: 0.9;
+    pointer-events: none;
+  }
+  .halo.small {
+    border-width: 1.5px;
+  }
+  .passed-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+    margin-left: 6px;
+    white-space: nowrap;
+  }
+  /* The header row also exists on a phone for a pet that passed away, so the label stays beside
+     the name (the desktop block repeats this rule). */
+  .hrow {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 10px;
+  }
+  .hrow > .passed-label {
+    margin-left: 0;
+  }
+  .rowmain.remembered {
+    gap: 10px;
+  }
   .news {
     display: block;
     font-size: 13px;

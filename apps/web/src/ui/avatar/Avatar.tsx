@@ -19,6 +19,10 @@ interface AvatarProps {
   lost?: boolean;
   /** New tag activity: a dot at the top right (SPEC-petcare-003 5.7.1). */
   fresh?: boolean;
+  /** The pet passed away: a faded photo and a halo (SPEC-petcare-003 5.8.4). */
+  passed?: boolean;
+  /** A visible "Passed away" label follows, so the hidden text is left out. */
+  labelled?: boolean;
 }
 
 /** The smallest avatar that has room for the LOST tag. */
@@ -35,12 +39,14 @@ export function Avatar({
   badge,
   lost,
   fresh,
+  passed,
+  labelled,
 }: AvatarProps) {
   const swatch = swatchFor(petId);
   const style = { '--s': `${size}px`, '--pc': swatch.fill } as CSSProperties;
   return (
     <span
-      className={`avwrap${lost ? ' lost' : ''}${badge ? ' hasbadge' : ''}${dot ? ' hasdot' : ''}`}
+      className={`avwrap${lost ? ' lost' : ''}${passed ? ' passed' : ''}${badge ? ' hasbadge' : ''}${dot ? ' hasdot' : ''}`}
     >
       <span className="av" style={style}>
         {photoUrl ? (
@@ -62,7 +68,9 @@ export function Avatar({
         ) : null}
         {lost ? <span className="vh">{t('pet.lostA11y')}</span> : null}
         {fresh ? <span className="vh">{t('pet.newA11y')}</span> : null}
+        {passed && !labelled ? <span className="vh">{t('pet.passedA11y')}</span> : null}
       </span>
+      {passed ? <i className={`halo${size < 32 ? ' small' : ''}`} aria-hidden="true" /> : null}
       {dot ? <i className={`sdot ${dot}`} /> : null}
       {fresh ? <i className={`ndot${size < 32 ? ' small' : ''}`} aria-hidden="true" /> : null}
       {badge}

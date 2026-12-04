@@ -70,3 +70,36 @@ describe('Avatar fresh flag', () => {
     expect(both.querySelector('.ndot')).not.toBeNull();
   });
 });
+
+// QA-57 (b), SPEC-petcare-003 5.8.4: a pet that passed away.
+describe('Avatar passed', () => {
+  it('draws no halo by default', () => {
+    const { container } = render(<Avatar {...base} size={56} />);
+    expect(container.querySelector('.avwrap.passed')).toBeNull();
+    expect(container.querySelector('.halo')).toBeNull();
+  });
+
+  it('adds the class, a decorative halo outside .av, and the hidden text', () => {
+    const { container } = render(<Avatar {...base} size={56} passed />);
+    expect(container.querySelector('.avwrap')?.classList.contains('passed')).toBe(true);
+    const halo = container.querySelector('.avwrap > i.halo');
+    expect(halo).not.toBeNull();
+    expect(halo?.getAttribute('aria-hidden')).toBe('true');
+    expect(container.querySelector('.av .halo')).toBeNull();
+    expect(container.querySelector('.av > span.vh')?.textContent).toBe('Passed away');
+  });
+
+  it('leaves the hidden text out when a visible label follows (labelled)', () => {
+    const { container } = render(<Avatar {...base} size={96} passed labelled />);
+    expect(container.querySelector('.halo')).not.toBeNull();
+    expect(container.querySelector('span.vh')).toBeNull();
+  });
+
+  it('uses a thinner halo under 32 px', () => {
+    const small = render(<Avatar {...base} size={28} passed />).container;
+    expect(small.querySelector('.halo.small')).not.toBeNull();
+    cleanup();
+    const big = render(<Avatar {...base} size={44} passed />).container;
+    expect(big.querySelector('.halo.small')).toBeNull();
+  });
+});

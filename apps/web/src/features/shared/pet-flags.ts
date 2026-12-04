@@ -15,6 +15,8 @@ export interface PetFlags {
   lost: boolean;
   /** New tag activity since the member last opened S-33; null when there is none. */
   news: PetNews | null;
+  /** The pet is archived as "Passed away". It wins over `lost` and `news` (SPEC-petcare-003 5.8.4). */
+  passed: boolean;
 }
 
 /** The summary query. Every caller shares one cache entry; only `poll` adds the 60 s timer. */
@@ -53,9 +55,18 @@ export function useEmergencySummaryPoll(): void {
  * the server's summary (account sessions only): a failed or missing read leaves it as it was, or
  * null, never an error.
  */
-export function usePetFlags(petId: string): PetFlags {
-  const { emergency } = useServices();
+export function usePetFlags(petId: string, record?: { data: Record<string, unknown> }): PetFlags {
+  const { emergency, pets } = useServices();
   const householdId = useHouseholdId();
+  // The pet itself: handed in by a caller that has it, else read from the household's pet list
+  // (one shared cache entry).
+  const petList = useQuery({
+    queryKey: ['pet', householdId],
+    queryFn: () => pets.list(householdId),
+    enabled: householdId !== '' && record === undefined,
+  });
+  const data = record?.data ?? petList.data?.find((p) => p.id === petId)?.data;
+  const passed = Boolean(data?.archivedAt) && data?.archivedReason === 'deceased';
   const lostIds = useQuery({
     queryKey: ['emergencyCard', householdId, 'lost'],
     queryFn: () => emergency.lostPetIds(householdId),
@@ -69,5 +80,6 @@ export function usePetFlags(petId: string): PetFlags {
     entry && entry.newScans + entry.newMessages + entry.newLocations > 0
       ? { scans: entry.newScans, messages: entry.newMessages, locations: entry.newLocations }
       : null;
-  return { lost: lostIds.data?.includes(petId) ?? false, news };
+  if (passed) return { lost: false, news: null, passed: true };
+  return { lost: lostIds.data?.includes(petId) ?? false, news, passed: false };
 }
