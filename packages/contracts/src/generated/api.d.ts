@@ -652,9 +652,9 @@ export interface paths {
         /** The card's active link, for any member who can read the card; 404 when there is none */
         get: operations["getEmergencyLink"];
         put?: never;
-        /** Create or regenerate the public link for an emergency card (owner); regenerating deletes the card's scans and replies */
+        /** Create or regenerate the public link for an emergency card (owner); regenerating deletes the card's scans, replies and notes */
         post: operations["createEmergencyLink"];
-        /** Revoke the link (owner); deletes the card's scans and replies */
+        /** Revoke the link (owner); deletes the card's scans, replies and notes */
         delete: operations["revokeEmergencyLink"];
         options?: never;
         head?: never;
@@ -670,11 +670,71 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Scans and finder replies since the link was made, newest first, at most 100 of each (any member who can read the card) */
+        /** Scans, finder replies and household notes since the link was made, newest first, at most 100 scans, 100 replies and 50 notes (any member who can read the card) */
         get: operations["listEmergencyActivity"];
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/emergency/{cardId}/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cardId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Leave a message for finders on the active link's public board (owner or caretaker; viewer 403). The message is trimmed; empty after trimming is 400. 404 when the card has no active link. 409 boardFull when the link already has 50 household notes */
+        post: operations["createEmergencyNote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/emergency/{cardId}/notes/{noteId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cardId: string;
+                noteId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a household note, whoever wrote it (owner or caretaker; viewer 403); 404 when the note is not on this card */
+        delete: operations["deleteEmergencyNote"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/emergency/{cardId}/replies/{replyId}/hidden": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cardId: string;
+                replyId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Hide a finder's message from the public board (owner or caretaker; viewer 403). Idempotent; hiding a hidden reply keeps its first hidden time. 404 when the reply is not on this card */
+        put: operations["hideEmergencyReply"];
+        post?: never;
+        /** Show a hidden finder message on the public board again (owner or caretaker; viewer 403). Idempotent. 404 when the reply is not on this card */
+        delete: operations["showEmergencyReply"];
         options?: never;
         head?: never;
         patch?: never;
@@ -689,7 +749,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Only fields in visibleFields; 60 requests/min per IP; Cache-Control no-store */
+        /** Only fields in visibleFields, plus the link's message board; 60 requests/min per IP; Cache-Control no-store */
         get: operations["getPublicEmergencyCard"];
         put?: never;
         post?: never;
@@ -764,7 +824,7 @@ export interface components {
             title: string;
             status: number;
             /** @enum {unknown} */
-            code: "invalid" | "unauthenticated" | "forbidden" | "badOrigin" | "notFound" | "conflict" | "soleOwner" | "lastOwner" | "quotaExceeded" | "unsupportedType" | "tooLarge" | "rateLimited" | "cursorExpired" | "internal";
+            code: "invalid" | "unauthenticated" | "forbidden" | "badOrigin" | "notFound" | "conflict" | "soleOwner" | "lastOwner" | "quotaExceeded" | "unsupportedType" | "tooLarge" | "rateLimited" | "cursorExpired" | "boardFull" | "internal";
             detail?: string;
             traceId?: string;
             errors?: {
@@ -1003,7 +1063,35 @@ export interface components {
                 message: string | null;
                 contact: string | null;
                 location: null | components["schemas"]["FinderLocation"];
+                /** @description true: the message is not on the public board (v0.3.0) */
+                hidden: boolean;
             }[];
+            /** @description (v0.3.0) Household notes on the public board, newest first. No author is returned */
+            notes: {
+                /** Format: uuid */
+                id: string;
+                /** Format: date-time */
+                at: string;
+                message: string;
+            }[];
+        };
+        EmergencyNoteInput: {
+            /** @description Trimmed by the server; empty after trimming is 400 invalid */
+            message: string;
+        };
+        EmergencyNoteCreated: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            at: string;
+        };
+        /** @description One message on the public board. Carries no author, contact, location, device or id */
+        BoardEntry: {
+            /** @enum {unknown} */
+            kind: "household" | "finder";
+            /** Format: date-time */
+            at: string;
+            message: string;
         };
         FinderLocation: {
             /** @description Rounded to 4 decimals when stored */
@@ -1020,9 +1108,11 @@ export interface components {
             contact?: string;
             location?: components["schemas"]["FinderLocation"];
         };
-        /** @description Each optional property is present only if its field is in visibleFields */
+        /** @description Each optional property is present only if its field is in visibleFields. board is always present */
         PublicEmergencyCard: {
             isLost: boolean;
+            /** @description (v0.3.0) The link's message board, oldest first: the 50 newest of household notes and finder replies that have a message and are not hidden. Empty when there are none */
+            board: components["schemas"]["BoardEntry"][];
             /** Format: date-time */
             lostSince?: string | null;
             lostMessage?: string | null;
@@ -2766,6 +2856,117 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    createEmergencyNote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cardId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmergencyNoteInput"];
+            };
+        };
+        responses: {
+            /** @description Note stored; it is on the public board from now on */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmergencyNoteCreated"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description The link already has 50 household notes (code boardFull) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteEmergencyNote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cardId: string;
+                noteId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    hideEmergencyReply: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cardId: string;
+                replyId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Hidden */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    showEmergencyReply: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cardId: string;
+                replyId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Shown */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
         };
     };
