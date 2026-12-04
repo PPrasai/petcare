@@ -253,6 +253,7 @@ export function createRuntime(deps: RuntimeDeps = {}): Runtime {
     get: (type, id) => current().records.get(type, id),
     create: (type, householdId, fields) => current().records.create(type, householdId, fields),
     createMany: (householdId, items) => current().records.createMany(householdId, items),
+    writeMany: (householdId, ops) => current().records.writeMany(householdId, ops),
     update: (type, id, fields) => current().records.update(type, id, fields),
     remove: (type, id) => current().records.remove(type, id),
     restore: (record) => current().records.restore(record),
@@ -304,7 +305,7 @@ export function createRuntime(deps: RuntimeDeps = {}): Runtime {
 
   // The services read `data` lazily, so they keep working across sign-out and sign-in.
   const measurements = new MeasurementService(records);
-  const health = new HealthService(records);
+  const health = new HealthService(records, { next: () => uuidv7() });
   const documents = new DocumentService(records);
   const expenses = new ExpenseService(records);
   const today = new TodayService(records);

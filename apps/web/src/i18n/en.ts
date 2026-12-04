@@ -1169,6 +1169,25 @@ export const en = {
     "Make a new link so the old tag stops working and its messages are cleared. You'll need to print the new tag.",
   'emergency.reunionKeep': 'Keep this link',
   'emergency.reunionError': "Couldn't make a new link. Try again, or keep this link.",
+  // G2: health issues and links
+  'condition.kind.issue': 'Short-term issue',
+  'condition.symptomCount': '1 symptom',
+  'condition.symptomCounts': '{count} symptoms',
+  'condition.medCount': '1 medication',
+  'condition.medCounts': '{count} medications',
+  'condition.endMedsTitle': '{name} is resolved',
+  'condition.endMed': 'End today',
+  'condition.endMedLabel': 'End {med} today',
+  'symptom.otherGroup': 'Other symptoms',
+  'symptom.resolvedGroup': 'Resolved',
+  'symptom.resolvedHint': '{count} symptoms',
+  'symptom.condition': 'Part of',
+  'symptom.conditionNone': 'Not linked',
+  'symptom.startIssue': 'Start an issue',
+  'symptom.startIssueLabel': 'Start an issue from {description}',
+  'med.for': 'For',
+  'med.forNone': 'Not linked',
+  'med.forLine': 'For: {name}',
 } as const;
 
 export type MessageKey = keyof typeof en;

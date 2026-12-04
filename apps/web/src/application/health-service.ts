@@ -2,6 +2,7 @@ import { getEntity } from '@petcare/domain';
 import type { RecordType } from '@petcare/domain';
 import { InvalidInput } from './pet-service';
 import type { RecordStore, StoredRecord } from './ports/record-store';
+import type { IdGenerator } from './ports/runtime';
 import { updateRecord } from './record-checks';
 
 export type HealthType =
@@ -30,7 +31,10 @@ const isEmpty = (v: unknown): boolean => v === undefined || v === null || v === 
 
 /** Use cases for a pet's health records: vaccinations, medications and doses, visits, conditions, symptoms. */
 export class HealthService {
-  constructor(private readonly records: RecordStore) {}
+  constructor(
+    private readonly records: RecordStore,
+    private readonly ids: IdGenerator = { next: () => crypto.randomUUID() },
+  ) {}
 
   /** A pet's records of one type; dated types newest first, named types alphabetical. */
   async list(type: HealthType, householdId: string, petId: string): Promise<StoredRecord[]> {
@@ -83,11 +87,43 @@ export class HealthService {
    * Saves an edited record: `input` is the whole new data of the form (empty values leave a field
    * out), `petId` and other fields the form does not show are kept. Only changes are written.
    */
-  async edit(type: HealthType, id: string, input: Record<string, unknown>): Promise<StoredRecord> {
+  async edit(
+    type: HealthType,
+    id: string,
+    input: Record<string, unknown>,
+    /** Keys the form owns that it leaves out of `input` when empty (so clearing them is sent). */
+    alsoOwned: readonly string[] = [],
+  ): Promise<StoredRecord> {
     const current = await this.records.get(type, id);
     if (!current) throw new InvalidInput('id');
     const data = Object.fromEntries(Object.entries(input).filter(([, v]) => !isEmpty(v)));
-    return updateRecord(this.records, type, id, { petId: current.data.petId, ...data });
+    // Only the keys the form has are compared: a stored key it does not know is left alone.
+    const owned = ['petId', ...Object.keys(input), ...alsoOwned];
+    return updateRecord(this.records, type, id, { petId: current.data.petId, ...data }, owned);
+  }
+
+  /**
+   * Starts an issue from a symptom: creates the condition and links the symptom to it in one
+   * `writeMany` (CON-003 2.5.2), so the condition's create always goes first. Empty values are
+   * left out. Throws InvalidInput naming the bad field.
+   */
+  async startIssue(
+    householdId: string,
+    petId: string,
+    symptomId: string,
+    input: Record<string, unknown>,
+  ): Promise<string> {
+    const data = {
+      petId,
+      ...Object.fromEntries(Object.entries(input).filter(([, v]) => !isEmpty(v))),
+    };
+    this.check('condition', data);
+    const id = this.ids.next();
+    await this.records.writeMany(householdId, [
+      { op: 'create', type: 'condition', id, data },
+      { op: 'update', type: 'symptomEntry', id: symptomId, fields: { conditionId: id } },
+    ]);
+    return id;
   }
 
   remove(type: HealthType, id: string): Promise<void> {

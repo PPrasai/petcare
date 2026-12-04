@@ -41,6 +41,7 @@ function setup() {
       rows.push(row);
       return Promise.resolve(row);
     },
+    writeMany: () => Promise.reject(new Error('unused')),
     createMany: async (householdId, items) => {
       const out: StoredRecord[] = [];
       for (const i of items) out.push(await store.create(i.type, householdId, i.data));

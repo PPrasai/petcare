@@ -93,6 +93,7 @@ export function openUserData(
     async createMany(householdId, items) {
       return (await store.createMany(householdId, items)).map(present);
     },
+    writeMany: (householdId, ops) => store.writeMany(householdId, ops),
     async update(type, id, fields) {
       return present(await store.update(type, id, fields));
     },
