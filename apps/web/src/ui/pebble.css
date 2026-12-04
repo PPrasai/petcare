@@ -340,6 +340,37 @@
       0 0 0 2px var(--surface),
       0 0 0 4px var(--bad);
   }
+  /* New tag activity: the mirror of .sdot at the top right, above the LOST tag. */
+  .ndot {
+    position: absolute;
+    right: -4px;
+    top: -4px;
+    z-index: 2;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(--accent);
+    border: 3px solid var(--surface);
+  }
+  .ndot.small {
+    width: 10px;
+    height: 10px;
+    border-width: 2px;
+  }
+  .news {
+    display: block;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--accent);
+    margin: 2px 0 0;
+  }
+  a.news {
+    text-decoration: none;
+  }
+  a.news:hover,
+  a.news:focus-visible {
+    text-decoration: underline;
+  }
   .avtag {
     position: absolute;
     left: 0;

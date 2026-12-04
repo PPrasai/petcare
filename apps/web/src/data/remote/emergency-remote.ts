@@ -5,6 +5,8 @@ import type {
   EmergencyLink,
   EmergencyLinkState,
   FinderReply,
+  EmergencySummary,
+  PublicEmergencyBoard,
   PublicEmergencyCard,
 } from '../../application/ports/emergency-api';
 import { NetworkError } from '../../application/ports/remote-api';
@@ -76,6 +78,22 @@ export function createEmergencyRemote(): EmergencyApi {
     },
     async sendReply(token, reply: FinderReply) {
       await call('POST', `/api/public/emergency/${token}/reply`, [204], reply);
+    },
+    async summary(householdId) {
+      const { body } = await call('GET', `/api/households/${householdId}/emergency-summary`, [200]);
+      return body as EmergencySummary;
+    },
+    async markSeen(cardId, upTo) {
+      await call('PUT', `/api/emergency/${cardId}/seen`, [204], { upTo });
+    },
+    async publicBoard(token) {
+      try {
+        const { body } = await call('GET', `/api/public/emergency/${token}/board`, [200]);
+        return body as PublicEmergencyBoard;
+      } catch (error) {
+        if (error instanceof EmergencyError && error.kind === 'notFound') return null;
+        throw error;
+      }
     },
     async publicCard(token) {
       try {

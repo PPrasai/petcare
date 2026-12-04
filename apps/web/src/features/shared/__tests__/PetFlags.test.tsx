@@ -13,12 +13,14 @@ import { cleanup, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_PREFERENCES } from '@petcare/domain';
+import { EmergencyError } from '../../../application/ports/emergency-api';
+import type { EmergencySummary } from '../../../application/ports/emergency-api';
 import type { StoredRecord } from '../../../application/ports/record-store';
 import type { Services } from '../../../application/services';
 import { useSessionStore } from '../../../state/session';
 import { FinderPreview } from '../../emergency/FinderPreview';
 import { PetRow } from '../../home/PetRow';
-import { LostPill } from '../PetFlags';
+import { LostPill, NewsLine } from '../PetFlags';
 import { PetAvatar } from '../PetAvatar';
 import { usePetFlags } from '../pet-flags';
 import { ServicesProvider } from '../services-context';
@@ -30,10 +32,21 @@ const pet = (id: string): StoredRecord =>
   ({ id, data: { name: `Pet ${id}`, species: 'dog' } }) as unknown as StoredRecord;
 
 const lostPetIds = vi.fn<(householdId: string) => Promise<string[]>>();
+const summary = vi.fn<(householdId: string) => Promise<EmergencySummary>>();
+const entry = (petId: string, newScans: number, newMessages: number, newLocations: number) => ({
+  cardId: `c-${petId}`,
+  petId,
+  seenAt: null,
+  newScans,
+  newMessages,
+  newLocations,
+});
 
 beforeEach(() => {
   lostPetIds.mockReset();
   lostPetIds.mockResolvedValue(['p1']);
+  summary.mockReset();
+  summary.mockResolvedValue({ cards: [] });
   useSessionStore
     .getState()
     .setSignedIn(
@@ -46,7 +59,7 @@ beforeEach(() => {
 
 let client: QueryClient;
 
-async function mount(ui: ReactNode) {
+async function mount(ui: ReactNode, defaults: Record<string, unknown> = {}) {
   const root = createRootRoute({ component: () => <>{ui}</> });
   const emergency = createRoute({ getParentRoute: () => root, path: '/emergency' });
   const profile = createRoute({ getParentRoute: () => root, path: '/pets/$petId' });
@@ -54,12 +67,15 @@ async function mount(ui: ReactNode) {
     routeTree: root.addChildren([emergency, profile]),
     history: createMemoryHistory({ initialEntries: ['/'] }),
   });
-  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client = new QueryClient({ defaultOptions: { queries: { retry: false, ...defaults } } });
   render(
     <QueryClientProvider client={client}>
       <ServicesProvider
         value={
-          { emergency: { lostPetIds }, files: { open: async () => null } } as unknown as Services
+          {
+            emergency: { lostPetIds, summary },
+            files: { open: async () => null },
+          } as unknown as Services
         }
       >
         <RouterProvider router={router} />
@@ -72,7 +88,11 @@ async function mount(ui: ReactNode) {
 function Probe({ id }: { id: string }) {
   const flags = usePetFlags(id);
   return (
-    <p data-testid="probe" data-lost={String(flags.lost)} data-news={String(flags.news)}>
+    <p
+      data-testid="probe"
+      data-lost={String(flags.lost)}
+      data-news={flags.news ? JSON.stringify(flags.news) : 'null'}
+    >
       {id}
     </p>
   );
@@ -276,5 +296,137 @@ describe('PetAvatar flags', () => {
     await settled();
     expect(document.querySelector('.avwrap.lost')).toBeNull();
     expect(document.querySelector('.avtag')).toBeNull();
+  });
+});
+
+// QA-53 (b), SPEC-petcare-003 5.7.1 (news part).
+describe('usePetFlags news', () => {
+  const news = () => screen.getAllByTestId('probe').map((p) => p.dataset.news);
+
+  it('comes from the summary of the household, per pet', async () => {
+    summary.mockResolvedValue({ cards: [entry('p1', 2, 1, 1), entry('p2', 0, 0, 0)] });
+    await mount(
+      <>
+        <Probe id="p1" />
+        <Probe id="p2" />
+        <Probe id="p3" />
+      </>,
+    );
+    await vi.waitFor(() => expect(news()[0]).toBe('{"scans":2,"messages":1,"locations":1}'));
+    expect(news()).toEqual(['{"scans":2,"messages":1,"locations":1}', 'null', 'null']);
+    expect(summary).toHaveBeenCalledTimes(1);
+    expect(summary).toHaveBeenCalledWith('h1');
+  });
+
+  it('is null while loading, after an error, and for a 404 (no dot)', async () => {
+    summary.mockRejectedValue(new EmergencyError('offline'));
+    await mount(<Probe id="p1" />);
+    expect(news()).toEqual(['null']);
+    await vi.waitFor(() =>
+      expect(client.getQueryState(['emergency-summary', 'h1'])?.status).toBe('error'),
+    );
+    expect(news()).toEqual(['null']);
+    cleanup();
+    summary.mockRejectedValue(new EmergencyError('notFound'));
+    await mount(<Probe id="p1" />);
+    await vi.waitFor(() =>
+      expect(client.getQueryState(['emergency-summary', 'h1'])?.status).toBe('success'),
+    );
+    expect(news()).toEqual(['null']);
+  });
+
+  it('keeps the last data when a refetch fails (no flicker offline)', async () => {
+    summary.mockResolvedValue({ cards: [entry('p1', 1, 0, 0)] });
+    await mount(<Probe id="p1" />);
+    await vi.waitFor(() => expect(news()).toEqual(['{"scans":1,"messages":0,"locations":0}']));
+    summary.mockRejectedValue(new EmergencyError('offline'));
+    await client.invalidateQueries({ queryKey: ['emergency-summary'] });
+    expect(news()).toEqual(['{"scans":1,"messages":0,"locations":0}']);
+  });
+
+  it('is not read in demo mode', async () => {
+    useSessionStore
+      .getState()
+      .setSignedIn(
+        { id: 'u1', name: 'Alex', email: 'a@example.test' },
+        [{ id: 'h1', name: 'Home', role: 'owner' }],
+        DEFAULT_PREFERENCES,
+        true,
+      );
+    useSessionStore.getState().setActiveHousehold('h1');
+    await mount(<Probe id="p1" />);
+    await vi.waitFor(() => expect(lostPetIds).toHaveBeenCalled());
+    expect(summary).not.toHaveBeenCalled();
+    expect(news()).toEqual(['null']);
+  });
+
+  it('is configured to refetch on focus and every 60 s, stale after 30 s, with no retry', async () => {
+    summary.mockResolvedValue({ cards: [] });
+    await mount(<Probe id="p1" />);
+    await vi.waitFor(() => expect(summary).toHaveBeenCalled());
+    const options = client.getQueryCache().find({ queryKey: ['emergency-summary', 'h1'] })
+      ?.observers[0]?.options;
+    expect(options?.refetchOnWindowFocus).toBe(true);
+    expect(options?.refetchInterval).toBe(60_000);
+    expect(options?.staleTime).toBe(30_000);
+    expect(options?.retry).toBe(false);
+  });
+});
+
+describe('NewsLine', () => {
+  const line = async (cards: EmergencySummary['cards'], mode?: 'link') => {
+    summary.mockResolvedValue({ cards });
+    await mount(
+      <>
+        <Probe id="p9" />
+        <NewsLine petId="p1" {...(mode ? { mode } : {})} />
+      </>,
+    );
+    await vi.waitFor(() => expect(summary).toHaveBeenCalled());
+  };
+
+  it('joins the non-zero parts: singular forms', async () => {
+    await line([entry('p1', 1, 1, 1)]);
+    const el = await vi.waitFor(() => {
+      const found = document.querySelector('span.news');
+      if (!found) throw new Error('no line yet');
+      return found;
+    });
+    expect(el.textContent).toBe('Tag opened · 1 new message · Location shared');
+  });
+
+  it('uses the plural forms and leaves out zero parts', async () => {
+    await line([entry('p1', 3, 2, 0)]);
+    await screen.findByText('Tag opened 3 times · 2 new messages');
+    cleanup();
+    await line([entry('p1', 0, 4, 2)]);
+    await screen.findByText('4 new messages · Location shared');
+  });
+
+  it('is a link to the emergency card in the profile header', async () => {
+    await line([entry('p1', 1, 0, 0)], 'link');
+    const link = await screen.findByRole('link', { name: 'Tag opened' });
+    expect(link.classList.contains('news')).toBe(true);
+    expect(link.getAttribute('href')).toBe('/emergency?pet=p1');
+  });
+
+  it('shows nothing when nothing is new', async () => {
+    await line([entry('p1', 0, 0, 0)]);
+    expect(document.querySelector('.news')).toBeNull();
+  });
+});
+
+describe('PetAvatar news', () => {
+  it('draws the dot and its hidden text when something is new, and not with flags={false}', async () => {
+    summary.mockResolvedValue({ cards: [entry('p1', 1, 0, 0)] });
+    await mount(
+      <>
+        <Probe id="p9" />
+        <PetAvatar pet={pet('p1')} size={56} />
+        <PetAvatar pet={pet('p1')} size={56} flags={false} />
+      </>,
+    );
+    await vi.waitFor(() => expect(document.querySelectorAll('.ndot')).toHaveLength(1));
+    expect(screen.getByText('New tag activity')).toBeTruthy();
   });
 });

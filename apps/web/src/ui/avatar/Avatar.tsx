@@ -17,6 +17,8 @@ interface AvatarProps {
   badge?: ReactNode;
   /** The pet is lost: a red ring, and from 44 px a LOST tag (SPEC-petcare-003 5.7.1). */
   lost?: boolean;
+  /** New tag activity: a dot at the top right (SPEC-petcare-003 5.7.1). */
+  fresh?: boolean;
 }
 
 /** The smallest avatar that has room for the LOST tag. */
@@ -32,6 +34,7 @@ export function Avatar({
   dot,
   badge,
   lost,
+  fresh,
 }: AvatarProps) {
   const swatch = swatchFor(petId);
   const style = { '--s': `${size}px`, '--pc': swatch.fill } as CSSProperties;
@@ -58,8 +61,10 @@ export function Avatar({
           </b>
         ) : null}
         {lost ? <span className="vh">{t('pet.lostA11y')}</span> : null}
+        {fresh ? <span className="vh">{t('pet.newA11y')}</span> : null}
       </span>
       {dot ? <i className={`sdot ${dot}`} /> : null}
+      {fresh ? <i className={`ndot${size < 32 ? ' small' : ''}`} aria-hidden="true" /> : null}
       {badge}
     </span>
   );

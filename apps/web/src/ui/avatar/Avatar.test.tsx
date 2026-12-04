@@ -43,3 +43,30 @@ describe('Avatar lost flag', () => {
     expect(withDot.querySelector('.avwrap.hasdot')).not.toBeNull();
   });
 });
+
+// QA-52 (b), SPEC-petcare-003 5.7.1: the new-activity dot.
+describe('Avatar fresh flag', () => {
+  it('draws no dot by default', () => {
+    const { container } = render(<Avatar {...base} size={56} />);
+    expect(container.querySelector('.ndot')).toBeNull();
+  });
+
+  it('adds the dot (hidden from readers) and the hidden text', () => {
+    const { container } = render(<Avatar {...base} size={56} fresh />);
+    const dot = container.querySelector('.avwrap > i.ndot');
+    expect(dot?.getAttribute('aria-hidden')).toBe('true');
+    expect(dot?.classList.contains('small')).toBe(false);
+    expect(container.querySelector('.av > span.vh')?.textContent).toBe('New tag activity');
+    expect(container.querySelector('.avwrap.lost')).toBeNull();
+  });
+
+  it('is small under 32 px, and can sit with the lost flag and the care dot', () => {
+    const small = render(<Avatar {...base} size={30} fresh lost />).container;
+    expect(small.querySelector('.ndot.small')).not.toBeNull();
+    expect(small.querySelector('.avwrap.lost')).not.toBeNull();
+    cleanup();
+    const both = render(<Avatar {...base} size={56} fresh dot="ok" />).container;
+    expect(both.querySelector('.sdot')).not.toBeNull();
+    expect(both.querySelector('.ndot')).not.toBeNull();
+  });
+});

@@ -1,0 +1,222 @@
+// @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { MockInstance } from 'vitest';
+import { DEFAULT_PREFERENCES } from '@petcare/domain';
+import type { EmergencyActivity as Activity } from '../../../application/ports/emergency-api';
+import type { Services } from '../../../application/services';
+import { useSessionStore } from '../../../state/session';
+import { ServicesProvider } from '../../shared/services-context';
+import { EmergencyActivity } from '../EmergencyActivity';
+
+// QA-52 (b), SPEC-petcare-003 5.7.2 and 5.7.5: marking seen, and Reply.
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+const api = { listActivity: vi.fn(), markSeen: vi.fn() };
+
+const T1 = '2026-12-05T10:00:00.000Z';
+const T2 = '2026-12-05T10:05:00.000Z';
+const T3 = '2026-12-05T10:09:00.000Z';
+const reply = (id: string, at: string, message: string | null = 'Found it') => ({
+  id,
+  at,
+  message,
+  contact: null,
+  location: null,
+  hidden: false,
+});
+const activity = (over: Partial<Activity> = {}): Activity => ({
+  scanCount: 1,
+  scans: [],
+  replies: [],
+  notes: [],
+  ...over,
+});
+
+let client: QueryClient;
+let invalidate: MockInstance<QueryClient['invalidateQueries']>;
+
+function mount(cardId = 'c1') {
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  invalidate = vi.spyOn(client, 'invalidateQueries');
+  const ui = (id: string) => (
+    <QueryClientProvider client={client}>
+      <ServicesProvider value={{ emergency: api } as unknown as Services}>
+        <EmergencyActivity cardId={id} wide={false} />
+      </ServicesProvider>
+    </QueryClientProvider>
+  );
+  const view = render(ui(cardId));
+  return { rerenderFor: (id: string) => view.rerender(ui(id)) };
+}
+
+function signIn(role: 'owner' | 'caretaker' | 'viewer', demo = false) {
+  useSessionStore
+    .getState()
+    .setSignedIn(
+      { id: 'u1', name: 'Alex', email: 'a@example.test' },
+      [{ id: 'h1', name: 'Home', role }],
+      DEFAULT_PREFERENCES,
+      demo,
+    );
+  useSessionStore.getState().setActiveHousehold('h1');
+}
+
+function visibility(state: 'visible' | 'hidden') {
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state);
+}
+
+beforeEach(() => {
+  api.listActivity.mockReset();
+  api.markSeen.mockReset();
+  api.markSeen.mockResolvedValue(undefined);
+  api.listActivity.mockResolvedValue(activity());
+  visibility('visible');
+  signIn('owner');
+});
+
+describe('marking seen', () => {
+  it('sends the newest scan or reply time, and a note never counts', async () => {
+    api.listActivity.mockResolvedValue(
+      activity({
+        scans: [{ at: T1, device: 'iphone' }],
+        replies: [reply('r1', T2)],
+        notes: [{ id: 'n1', at: T3, message: 'We are coming' }],
+      }),
+    );
+    mount();
+    await waitFor(() => expect(api.markSeen).toHaveBeenCalledTimes(1));
+    expect(api.markSeen).toHaveBeenCalledWith('c1', T2);
+  });
+
+  it('is not called without scans or replies (notes only)', async () => {
+    api.listActivity.mockResolvedValue(
+      activity({ scanCount: 0, notes: [{ id: 'n1', at: T3, message: 'Hi' }] }),
+    );
+    mount();
+    await screen.findByText('We are coming', {}, { timeout: 200 }).catch(() => undefined);
+    await waitFor(() => expect(api.listActivity).toHaveBeenCalled());
+    await act(async () => undefined);
+    expect(api.markSeen).not.toHaveBeenCalled();
+  });
+
+  it('is not called while the page is hidden, and runs when it becomes visible', async () => {
+    visibility('hidden');
+    api.listActivity.mockResolvedValue(activity({ scans: [{ at: T1, device: 'iphone' }] }));
+    mount();
+    await screen.findByTestId('emergency-activity');
+    expect(api.markSeen).not.toHaveBeenCalled();
+    visibility('visible');
+    document.dispatchEvent(new Event('visibilitychange'));
+    await waitFor(() => expect(api.markSeen).toHaveBeenCalledWith('c1', T1));
+  });
+
+  it('is not called again for the same time, but is for a newer one', async () => {
+    api.listActivity.mockResolvedValue(activity({ scans: [{ at: T1, device: 'iphone' }] }));
+    mount();
+    await waitFor(() => expect(api.markSeen).toHaveBeenCalledTimes(1));
+    await client.invalidateQueries({ queryKey: ['emergency-activity', 'c1'] });
+    await act(async () => undefined);
+    expect(api.markSeen).toHaveBeenCalledTimes(1);
+    api.listActivity.mockResolvedValue(
+      activity({ scans: [{ at: T1, device: 'iphone' }], replies: [reply('r1', T2)] }),
+    );
+    await client.invalidateQueries({ queryKey: ['emergency-activity', 'c1'] });
+    await waitFor(() => expect(api.markSeen).toHaveBeenCalledTimes(2));
+    expect(api.markSeen).toHaveBeenLastCalledWith('c1', T2);
+  });
+
+  it('keeps the last value per card: switching cards without a remount marks the new card', async () => {
+    api.listActivity.mockResolvedValue(activity({ scans: [{ at: T1, device: 'iphone' }] }));
+    const { rerenderFor } = mount('c1');
+    await waitFor(() => expect(api.markSeen).toHaveBeenCalledWith('c1', T1));
+    rerenderFor('c2');
+    await waitFor(() => expect(api.markSeen).toHaveBeenCalledWith('c2', T1));
+    expect(api.markSeen).toHaveBeenCalledTimes(2);
+  });
+
+  it('invalidates the summary on 204', async () => {
+    api.listActivity.mockResolvedValue(activity({ scans: [{ at: T1, device: 'iphone' }] }));
+    mount();
+    await waitFor(() =>
+      expect(invalidate.mock.calls.map(([f]) => JSON.stringify(f?.queryKey))).toContain(
+        JSON.stringify(['emergency-summary']),
+      ),
+    );
+  });
+
+  it('is silent on an error, and tries again with the next read', async () => {
+    api.markSeen.mockRejectedValueOnce(new Error('offline'));
+    api.listActivity.mockResolvedValue(activity({ scans: [{ at: T1, device: 'iphone' }] }));
+    mount();
+    await waitFor(() => expect(api.markSeen).toHaveBeenCalledTimes(1));
+    await act(async () => undefined);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(invalidate.mock.calls.map(([f]) => JSON.stringify(f?.queryKey))).not.toContain(
+      JSON.stringify(['emergency-summary']),
+    );
+    await client.invalidateQueries({ queryKey: ['emergency-activity', 'c1'] });
+    await waitFor(() => expect(api.markSeen).toHaveBeenCalledTimes(2));
+  });
+
+  it('a viewer marks too, but demo mode never does', async () => {
+    signIn('viewer');
+    api.listActivity.mockResolvedValue(activity({ scans: [{ at: T1, device: 'iphone' }] }));
+    mount();
+    await waitFor(() => expect(api.markSeen).toHaveBeenCalledWith('c1', T1));
+    cleanup();
+    api.markSeen.mockClear();
+    signIn('owner', true);
+    mount();
+    await screen.findByTestId('emergency-activity');
+    expect(api.markSeen).not.toHaveBeenCalled();
+  });
+});
+
+describe('Reply', () => {
+  const scrollIntoView = vi.fn();
+  beforeEach(() => {
+    scrollIntoView.mockReset();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    api.listActivity.mockResolvedValue(
+      activity({ replies: [reply('r1', T1), reply('r2', T2, null)] }),
+    );
+  });
+
+  it('focuses the composer, scrolls it to the centre and fills nothing', async () => {
+    mount();
+    const buttons = await screen.findAllByRole('button', { name: 'Reply on the tag page' });
+    // A reply without a message gets Reply too, but no Hide.
+    expect(buttons).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: 'Hide from the tag page' })).toHaveLength(1);
+    fireEvent.click(buttons[0] as HTMLElement);
+    const box = screen.getByLabelText('Leave a message for finders') as HTMLTextAreaElement;
+    expect(document.activeElement).toBe(box);
+    expect(box.value).toBe('');
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' });
+  });
+
+  it('scrolls without animation under prefers-reduced-motion', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('reduce'),
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+    mount();
+    const [first] = await screen.findAllByRole('button', { name: 'Reply on the tag page' });
+    fireEvent.click(first as HTMLElement);
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center', behavior: 'auto' });
+    vi.unstubAllGlobals();
+  });
+
+  it('a viewer has no Reply', async () => {
+    signIn('viewer');
+    mount();
+    await screen.findByTestId('emergency-activity');
+    expect(screen.queryByRole('button', { name: 'Reply on the tag page' })).toBeNull();
+  });
+});

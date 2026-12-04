@@ -5,6 +5,8 @@ import type {
   EmergencyActivity,
   EmergencyLinkState,
   FinderReply,
+  EmergencySummary,
+  PublicEmergencyBoard,
   PublicEmergencyCard,
 } from './ports/emergency-api';
 import type { RecordStore, StoredRecord } from './ports/record-store';
@@ -131,5 +133,17 @@ export class EmergencyService {
 
   publicCard(token: string): Promise<PublicEmergencyCard | null> {
     return this.api.publicCard(token);
+  }
+
+  summary(householdId: string): Promise<EmergencySummary> {
+    return this.api.summary(householdId);
+  }
+
+  markSeen(cardId: string, upTo: string): Promise<void> {
+    return this.api.markSeen(cardId, upTo);
+  }
+
+  publicBoard(token: string): Promise<PublicEmergencyBoard | null> {
+    return this.api.publicBoard(token);
   }
 }

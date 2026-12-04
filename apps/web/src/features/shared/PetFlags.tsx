@@ -1,6 +1,45 @@
 import { Link } from '@tanstack/react-router';
 import { t } from '../../i18n/t';
+import type { PetNews } from './pet-flags';
 import { usePetFlags } from './pet-flags';
+
+/** The non-zero parts of the news, joined by " · " (SPEC-petcare-003 5.7.1). */
+function newsText(news: PetNews): string {
+  const parts: string[] = [];
+  if (news.scans > 0) {
+    parts.push(
+      news.scans === 1 ? t('pet.newScanOne') : t('pet.newScans', { count: String(news.scans) }),
+    );
+  }
+  if (news.messages > 0) {
+    parts.push(
+      news.messages === 1
+        ? t('pet.newMessageOne')
+        : t('pet.newMessages', { count: String(news.messages) }),
+    );
+  }
+  if (news.locations > 0) parts.push(t('pet.newLocation'));
+  return parts.join(' · ');
+}
+
+/**
+ * What is new on the tag, as a line of text. In the Home row it is plain text (the row is a link
+ * already); in the profile header it links to the emergency card.
+ */
+export function NewsLine({ petId, mode = 'text' }: { petId: string; mode?: 'text' | 'link' }) {
+  const { news } = usePetFlags(petId);
+  if (!news) return null;
+  const text = newsText(news);
+  if (!text) return null;
+  if (mode === 'link') {
+    return (
+      <Link to="/emergency" search={{ pet: petId }} className="news">
+        {text}
+      </Link>
+    );
+  }
+  return <span className="news">{text}</span>;
+}
 
 /**
  * The "Lost" pill of a lost pet, nothing otherwise. `link` is the Home row and profile header:

@@ -68,6 +68,26 @@ export interface EmergencyActivity {
   notes?: { id: string; at: string; message: string }[];
 }
 
+/** What is new for the caller on each card with an active link (CON-petcare-001 v0.4.0). */
+export interface EmergencySummary {
+  cards: {
+    cardId: string;
+    petId: string;
+    seenAt: string | null;
+    newScans: number;
+    newMessages: number;
+    newLocations: number;
+  }[];
+}
+
+/** What the open finder page refreshes: the board and the lost flag only. */
+export interface PublicEmergencyBoard {
+  isLost: boolean;
+  board: BoardEntry[];
+  lostSince?: string | null;
+  lostMessage?: string | null;
+}
+
 /** What a finder sends: at least one of the three. */
 export interface FinderReply {
   message?: string;
@@ -90,6 +110,12 @@ export interface EmergencyApi {
   showReply(cardId: string, replyId: string): Promise<void>;
   /** Throws EmergencyError: `notFound` when the link is gone, `rateLimited` after 5 an hour. */
   sendReply(token: string, reply: FinderReply): Promise<void>;
+  /** What is new for the caller on each card of the household; `notFound` for a non-member. */
+  summary(householdId: string): Promise<EmergencySummary>;
+  /** Records that the caller has seen the link's activity up to `upTo` (204). */
+  markSeen(cardId: string, upTo: string): Promise<void>;
+  /** The public board and lost flag only: no scan is recorded. Null when the link is gone. */
+  publicBoard(token: string): Promise<PublicEmergencyBoard | null>;
   /** The public card behind a token, or null when the link is unknown or revoked. */
   publicCard(token: string): Promise<PublicEmergencyCard | null>;
 }

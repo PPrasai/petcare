@@ -38,6 +38,7 @@ const api = {
   deleteNote: vi.fn(),
   hideReply: vi.fn(),
   showReply: vi.fn(),
+  markSeen: vi.fn().mockResolvedValue(undefined),
 };
 
 function mount(wide = false) {
@@ -67,6 +68,7 @@ function signIn(role: 'owner' | 'caretaker' | 'viewer', demo = false) {
 
 beforeEach(() => {
   for (const fn of Object.values(api)) fn.mockReset();
+  api.markSeen.mockResolvedValue(undefined);
   api.listActivity.mockResolvedValue(base());
   useToastStore.getState().dismiss();
   signIn('owner');
@@ -285,7 +287,7 @@ describe('Hide and Show', () => {
     expect(screen.queryByText('Hidden')).toBeNull();
   });
 
-  it('a reply without a message has no button and no pill, hidden or not', async () => {
+  it('a reply without a message has no Hide or Show and no pill, hidden or not (Reply stays)', async () => {
     api.listActivity.mockResolvedValue(
       base({
         replies: [
@@ -297,7 +299,8 @@ describe('Hide and Show', () => {
     mount();
     await screen.findByText('+1 555 0100');
     expect(screen.queryByText('Hidden')).toBeNull();
-    expect(screen.queryByRole('button', { name: /tag page/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /(Hide from|Show on) the tag page/ })).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Reply on the tag page' })).toHaveLength(2);
   });
 });
 

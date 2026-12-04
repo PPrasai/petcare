@@ -25,7 +25,7 @@ export function PetAvatar({ pet, size, dot, badge, flags = true }: PetAvatarProp
     staleTime: Infinity,
     gcTime: 5 * 60_000,
   });
-  const { lost } = usePetFlags(pet.id);
+  const { lost, news } = usePetFlags(pet.id);
   const name = String(pet.data.name ?? '');
   return (
     <Avatar
@@ -37,6 +37,7 @@ export function PetAvatar({ pet, size, dot, badge, flags = true }: PetAvatarProp
       {...(dot ? { dot } : {})}
       badge={badge}
       lost={flags && lost}
+      fresh={flags && news !== null}
     />
   );
 }

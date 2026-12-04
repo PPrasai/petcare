@@ -1,6 +1,10 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
-import type { PublicEmergencyCard } from '../../application/ports/emergency-api';
+import { useCallback, useRef, useState } from 'react';
+import { EmergencyError } from '../../application/ports/emergency-api';
+import type {
+  PublicEmergencyBoard,
+  PublicEmergencyCard,
+} from '../../application/ports/emergency-api';
 import { t } from '../../i18n/t';
 import { en } from '../../i18n/en';
 import type { MessageKey } from '../../i18n/en';
@@ -36,6 +40,8 @@ function CardView({
   wide,
   onGone,
   onSent,
+  onDirtyChange,
+  linkGone,
   scrollTick,
 }: {
   card: PublicEmergencyCard;
@@ -43,6 +49,9 @@ function CardView({
   wide: boolean;
   onGone: () => void;
   onSent: () => void;
+  onDirtyChange: (dirty: boolean) => void;
+  /** The board read found the link gone while the finder had typed text. */
+  linkGone: boolean;
   scrollTick: number;
 }) {
   const own = { dateFormat: 'iso', timeZone: 'UTC' } as const;
@@ -132,7 +141,14 @@ function CardView({
         </div>
       ) : null}
       <PublicBoard board={card.board ?? []} name={card.name} scrollTick={scrollTick} wide={wide} />
-      <FinderForm token={token} name={card.name} onGone={onGone} onSent={onSent} />
+      <FinderForm
+        token={token}
+        name={card.name}
+        onGone={onGone}
+        onSent={onSent}
+        onDirtyChange={onDirtyChange}
+        closed={linkGone}
+      />
     </>
   );
   return (
@@ -152,18 +168,101 @@ function CardView({
   );
 }
 
+/** How often the open page reads the board again (SPEC-petcare-003 5.7.3). */
+const BOARD_REFRESH_MS = 30_000;
+
+/**
+ * The page once the card is known. The board query lives here, not in the page above, because
+ * it is seeded from the card on its first render: it reads again 30 s later, not at once. It
+ * reads `/board`, which records no scan, and writes what it finds into the card's data.
+ */
+function LoadedPage({
+  card,
+  cardUpdatedAt,
+  token,
+  wide,
+}: {
+  card: PublicEmergencyCard;
+  cardUpdatedAt: number;
+  token: string;
+  wide: boolean;
+}) {
+  const { emergency } = useServices();
+  const queryClient = useQueryClient();
+  const [scrollTick, setScrollTick] = useState(0);
+  const [linkGone, setLinkGone] = useState(false);
+  const dirty = useRef(false);
+  const onDirtyChange = useCallback((value: boolean) => {
+    dirty.current = value;
+  }, []);
+  const setCardGone = () => queryClient.setQueryData(['publicEmergency', token], null);
+  const board = useQuery<PublicEmergencyBoard>({
+    queryKey: ['publicEmergencyBoard', token],
+    queryFn: async () => {
+      const fresh = await emergency.publicBoard(token);
+      if (fresh === null) {
+        // The link is gone (404). Unsent text keeps the form so the finder can copy it.
+        if (dirty.current) setLinkGone(true);
+        else setCardGone();
+        throw new EmergencyError('notFound');
+      }
+      queryClient.setQueryData<PublicEmergencyCard | null>(['publicEmergency', token], (old) => {
+        if (!old) return old;
+        // The two lost fields are present exactly when the card GET would send them.
+        const next: PublicEmergencyCard = { ...old, isLost: fresh.isLost, board: fresh.board };
+        if (fresh.lostSince !== undefined) next.lostSince = fresh.lostSince;
+        else delete next.lostSince;
+        if (fresh.lostMessage !== undefined) next.lostMessage = fresh.lostMessage;
+        else delete next.lostMessage;
+        return next;
+      });
+      return fresh;
+    },
+    initialData: () => ({
+      isLost: card.isLost,
+      board: card.board ?? [],
+      ...(card.lostSince !== undefined ? { lostSince: card.lostSince } : {}),
+      ...(card.lostMessage !== undefined ? { lostMessage: card.lostMessage } : {}),
+    }),
+    initialDataUpdatedAt: cardUpdatedAt,
+    // The app's global staleTime is Infinity, which would make a focus do nothing.
+    staleTime: 0,
+    refetchOnMount: false,
+    refetchInterval: BOARD_REFRESH_MS,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true,
+    retry: false,
+    gcTime: 0,
+    enabled: !linkGone,
+  });
+  return (
+    <CardView
+      card={card}
+      token={token}
+      wide={wide}
+      scrollTick={scrollTick}
+      linkGone={linkGone}
+      onDirtyChange={onDirtyChange}
+      // After a send the board is read again, not the card: a card GET after 10 minutes would
+      // record another scan (SPEC-petcare-003 5.7.3, CON-petcare-003 2.7.6). A failed read
+      // changes nothing.
+      onSent={() => void board.refetch().then((r) => r.isSuccess && setScrollTick((n) => n + 1))}
+      // A reply to a revoked link gets 404: the page shows Gone, as a fresh load would.
+      onGone={setCardGone}
+    />
+  );
+}
+
 /** The public page behind an emergency QR code: no account, only what the owner switched on. */
 export function PublicEmergencyPage({ token }: { token: string }) {
   const { emergency } = useServices();
   const wide = useWideScreen();
-  const queryClient = useQueryClient();
   const card = useQuery({
     queryKey: ['publicEmergency', token],
     queryFn: () => emergency.publicCard(token),
     retry: false,
     gcTime: 0,
   });
-  const [scrollTick, setScrollTick] = useState(0);
   // A failed refetch leaves the data in place: the error shows only when there is none.
   const body =
     card.data === undefined && card.isPending ? (
@@ -186,17 +285,7 @@ export function PublicEmergencyPage({ token }: { token: string }) {
         </EmptyState>
       </main>
     ) : (
-      <CardView
-        card={card.data}
-        token={token}
-        wide={wide}
-        scrollTick={scrollTick}
-        // After a send the board is read again, so the finder's own message shows; a failed
-        // fetch changes nothing (SPEC-petcare-003 5.6.6).
-        onSent={() => void card.refetch().then((r) => r.isSuccess && setScrollTick((n) => n + 1))}
-        // A reply to a revoked link gets 404: the page shows Gone, as a fresh load would.
-        onGone={() => queryClient.setQueryData(['publicEmergency', token], null)}
-      />
+      <LoadedPage card={card.data} cardUpdatedAt={card.dataUpdatedAt} token={token} wide={wide} />
     );
   // From 860 px a top bar sits above the page, which fills the window (S-04).
   return wide ? (
