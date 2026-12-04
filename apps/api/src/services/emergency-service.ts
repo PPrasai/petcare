@@ -247,8 +247,15 @@ export function createEmergencyService(deps: EmergencyServiceDeps) {
         accuracyM: location?.accuracyM ?? null,
       });
       const name = String(pet.name);
-      // SPEC-petcare-003 5.6.4: the message's first 80 characters, else "Location shared".
-      const body80 = message ? message.slice(0, 80) : 'Location shared';
+      // SPEC-petcare-003 5.6.4 (DIS-petcare-011): the message's first 80 characters; without a
+      // message, what the finder did send.
+      const body80 = message
+        ? message.slice(0, 80)
+        : location && contact
+          ? 'Location and contact shared'
+          : location
+            ? 'Location shared'
+            : 'Contact shared';
       await notifyHousehold(repos, householdId, () => ({
         title: `${name}'s finder sent a message`,
         body: body80,
