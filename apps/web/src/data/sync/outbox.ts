@@ -1,4 +1,4 @@
-import { getEntity } from '@petcare/domain';
+import { entities, getEntity } from '@petcare/domain';
 import type { RecordType } from '@petcare/domain';
 import type { LocalDb, OutboxEntry } from '../local/local-db';
 
@@ -30,6 +30,26 @@ async function namesLaterCreate(
 }
 
 /**
+ * Whether a queued entry (of another record) names this record in a reference field. Such an
+ * unsent create must not be eliminated: the entry would reach the server before the create
+ * comes back from an Undo (AS-petcare-002 4.3).
+ */
+async function isReferencedByQueued(db: LocalDb, type: RecordType, id: string): Promise<boolean> {
+  const fieldsByType = new Map<RecordType, string[]>();
+  for (const e of entities) {
+    const fields = Object.entries(e.refs)
+      .filter(([, target]) => target === type)
+      .map(([field]) => field);
+    if (fields.length > 0) fieldsByType.set(e.type, fields);
+  }
+  if (fieldsByType.size === 0) return false;
+  const hit = await db.outbox
+    .filter((e) => (fieldsByType.get(e.type) ?? []).some((f) => e.fields[f] === id))
+    .first();
+  return hit !== undefined;
+}
+
+/**
  * Adds a mutation to the outbox (CON-petcare-002 2.5.1). Call inside a Dexie transaction that
  * also covers the local record write.
  *
@@ -37,6 +57,8 @@ async function namesLaterCreate(
  *    the earliest baseVersion and the latest clientTime are kept.
  *  - A delete of a record whose create was never sent removes every entry for the record
  *    ("eliminated"): the server never needs to hear about it.
+ *    Not while another queued entry names the record: then the delete is queued, so an Undo can
+ *    withdraw it and the original order stays.
  *  - An entry that is part of a request in flight is never changed.
  *
  * With `append` an update is never merged: it becomes its own entry after the others. A
@@ -73,7 +95,8 @@ export async function enqueue(
   if (
     mutation.op === 'delete' &&
     first?.op === 'create' &&
-    existing.every((entry) => !entry.sending)
+    existing.every((entry) => !entry.sending) &&
+    !(await isReferencedByQueued(db, mutation.type, mutation.id))
   ) {
     await db.outbox.bulkDelete(
       existing.flatMap((entry) => (entry.seq === undefined ? [] : [entry.seq])),
@@ -85,9 +108,22 @@ export async function enqueue(
   return 'added';
 }
 
-/** The next batch to send, FIFO. */
-export function nextBatch(db: LocalDb, size: number): Promise<OutboxEntry[]> {
-  return db.outbox.orderBy('seq').limit(size).toArray();
+/**
+ * The next batch to send, FIFO. The batch stops before a second entry for a record already in
+ * it: that entry goes out in the next push, once the result of the first has given it the real
+ * baseVersion. Otherwise the server would see it as an edit on top of the create.
+ */
+export async function nextBatch(db: LocalDb, size: number): Promise<OutboxEntry[]> {
+  const rows = await db.outbox.orderBy('seq').limit(size).toArray();
+  const seen = new Set<string>();
+  const batch: OutboxEntry[] = [];
+  for (const row of rows) {
+    const key = `${row.type}:${row.id}`;
+    if (seen.has(key)) break;
+    seen.add(key);
+    batch.push(row);
+  }
+  return batch;
 }
 
 export function pendingCount(db: LocalDb): Promise<number> {

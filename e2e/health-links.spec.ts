@@ -89,6 +89,9 @@ test('an issue groups symptoms, a medication is for it, resolving ends it', asyn
   await expect(resolved.getByText('Shaking head')).toBeVisible();
 
   await waitSynced(page);
+  // The links went out after their records: nothing was merged against our own create (G2-01).
+  const pull = await (await page.request.get('/api/sync/pull')).json();
+  expect(pull.conflicts ?? []).toEqual([]);
   const symptoms = await pulled(page, 'symptomEntry');
   const conditions = await pulled(page, 'condition');
   expect(conditions).toHaveLength(1);

@@ -2,7 +2,9 @@ import 'fake-indexeddb/auto';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { LocalDb } from '../local/local-db';
+import { applyPushResults } from './apply';
 import { LocalStore } from './local-store';
+import { nextBatch } from './outbox';
 
 // RecordStore.createMany (CON-003 2.5.2, QA-29 atomicity part).
 let db: LocalDb;
@@ -193,5 +195,131 @@ describe('update after a queued create it refers to', () => {
       description: 'Shaking head',
       severity: 'mild',
     });
+  });
+});
+
+describe('unsent create that a queued entry references', () => {
+  it('delete then Undo keeps the condition create before the symptom update (no invalidReference)', async () => {
+    const symptom = await store.create('symptomEntry', 'h1', { description: 'Itch' });
+    await store.writeMany('h1', [
+      { op: 'create', type: 'condition', id: 'c1', data: { name: 'Itchy skin', kind: 'issue' } },
+      { op: 'update', type: 'symptomEntry', id: symptom.id, fields: { conditionId: 'c1' } },
+    ]);
+    await store.writeMany('h1', [{ op: 'delete', type: 'condition', id: 'c1' }]);
+    // Not eliminated: the delete is queued behind the symptom update.
+    expect((await db.outbox.orderBy('seq').toArray()).map((o) => [o.type, o.op])).toEqual([
+      ['symptomEntry', 'create'],
+      ['condition', 'create'],
+      ['symptomEntry', 'update'],
+      ['condition', 'delete'],
+    ]);
+    const restored = await store.restore('condition', 'c1', 'h1', {
+      name: 'Itchy skin',
+      kind: 'issue',
+    });
+    expect(restored.id).toBe('c1');
+    expect((await db.outbox.orderBy('seq').toArray()).map((o) => [o.type, o.op])).toEqual([
+      ['symptomEntry', 'create'],
+      ['condition', 'create'],
+      ['symptomEntry', 'update'],
+    ]);
+  });
+
+  it('still eliminates an unsent create nothing references', async () => {
+    await store.create('condition', 'h1', { name: 'Asthma' }, 'c2');
+    await store.writeMany('h1', [{ op: 'delete', type: 'condition', id: 'c2' }]);
+    expect(await db.outbox.count()).toBe(0);
+  });
+});
+
+describe('a delete after an appended update', () => {
+  it('eliminates the whole chain of an unsent create', async () => {
+    const rec = await store.create('symptomEntry', 'h1', { description: 'Itch' });
+    await store.writeMany('h1', [
+      { op: 'update', type: 'symptomEntry', id: rec.id, fields: { severity: 'mild' } },
+    ]);
+    await store.writeMany('h1', [{ op: 'delete', type: 'symptomEntry', id: rec.id }]);
+    expect(await db.outbox.count()).toBe(0);
+    expect(await db.records('symptomEntry').count()).toBe(0);
+  });
+
+  it('merges a later plain update into the appended entry', async () => {
+    const rec = await store.create('symptomEntry', 'h1', { description: 'Itch' });
+    await store.writeMany('h1', [
+      { op: 'update', type: 'symptomEntry', id: rec.id, fields: { conditionId: 'c1' } },
+    ]);
+    await store.update('symptomEntry', rec.id, { severity: 'mild' });
+    const outbox = await db.outbox.orderBy('seq').toArray();
+    expect(outbox.map((o) => [o.op, o.fields])).toEqual([
+      ['create', { description: 'Itch' }],
+      ['update', { conditionId: 'c1', severity: 'mild' }],
+    ]);
+  });
+
+  it('appends an update naming a later create after an unsent update of a sent record', async () => {
+    await db.records('symptomEntry').put({
+      id: 's9',
+      type: 'symptomEntry',
+      householdId: 'h1',
+      version: 3,
+      createdAt: 'x',
+      createdBy: 'u1',
+      updatedAt: 'x',
+      updatedBy: 'u1',
+      deletedAt: null,
+      data: { description: 'Itch' },
+      _pending: false,
+    });
+    await store.update('symptomEntry', 's9', { severity: 'mild' });
+    await store.create('condition', 'h1', { name: 'Ear' }, 'c3');
+    await store.update('symptomEntry', 's9', { conditionId: 'c3' });
+    const outbox = await db.outbox.orderBy('seq').toArray();
+    expect(outbox.map((o) => [o.type, o.op])).toEqual([
+      ['symptomEntry', 'update'],
+      ['condition', 'create'],
+      ['symptomEntry', 'update'],
+    ]);
+  });
+});
+
+describe('push boundary (G2-01)', () => {
+  it('[s create, c create, s update] goes out as two batches; the update gets baseVersion 1', async () => {
+    const symptom = await store.create('symptomEntry', 'h1', { description: 'Itch' });
+    await store.writeMany('h1', [
+      { op: 'create', type: 'condition', id: 'c1', data: { name: 'Itchy skin', kind: 'issue' } },
+      { op: 'update', type: 'symptomEntry', id: symptom.id, fields: { conditionId: 'c1' } },
+    ]);
+    const first = await nextBatch(db, 100);
+    expect(first.map((e) => [e.type, e.op])).toEqual([
+      ['symptomEntry', 'create'],
+      ['condition', 'create'],
+    ]);
+    await db.outbox.bulkUpdate(
+      first.flatMap((e) =>
+        e.seq === undefined ? [] : [{ key: e.seq, changes: { sending: true } }],
+      ),
+    );
+    const sRow = await db.records('symptomEntry').get(symptom.id);
+    const results = first.map((e) => ({
+      mutationId: e.mutationId,
+      status: 'applied' as const,
+      record: {
+        id: e.id,
+        type: e.type,
+        householdId: 'h1',
+        version: 1,
+        createdAt: 'x',
+        createdBy: 'u1',
+        updatedAt: 'x',
+        updatedBy: 'u1',
+        deletedAt: null,
+        data: e.type === 'symptomEntry' ? (sRow?.data ?? {}) : e.fields,
+      },
+    }));
+    await applyPushResults(db, first, results, '2026-06-01T10:00:00Z');
+    const second = await nextBatch(db, 100);
+    expect(second.map((e) => [e.type, e.op, e.baseVersion])).toEqual([
+      ['symptomEntry', 'update', 1],
+    ]);
   });
 });
