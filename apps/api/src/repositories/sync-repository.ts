@@ -1,6 +1,14 @@
 import { and, asc, desc, eq, gte, inArray, isNull, lte, min, sql } from 'drizzle-orm';
 import type { Db } from '../db/connection';
-import { changeLog, conflicts, emergencyTokens, fileObjects, syncMutations } from '../db/schema';
+import {
+  changeLog,
+  conflicts,
+  emergencyReplies,
+  emergencyScans,
+  emergencyTokens,
+  fileObjects,
+  syncMutations,
+} from '../db/schema';
 
 /** Serialises every transaction that writes the change log, so `seq` order is commit order. */
 export const CHANGE_LOG_LOCK_KEY = 7231002;
@@ -173,10 +181,12 @@ export function createSyncRepository(db: Db) {
         .where(and(eq(conflicts.id, id), isNull(conflicts.resolvedAt)));
     },
 
-    /** An emergency card's public link stops working at once. */
+    /** An emergency card's public link stops working at once; its scans and replies go too. */
     async removeEmergencyTokens(cardIds: string[]): Promise<void> {
       if (cardIds.length === 0) return;
       await db.delete(emergencyTokens).where(inArray(emergencyTokens.cardId, cardIds));
+      await db.delete(emergencyScans).where(inArray(emergencyScans.cardId, cardIds));
+      await db.delete(emergencyReplies).where(inArray(emergencyReplies.cardId, cardIds));
     },
 
     // ---- files ----

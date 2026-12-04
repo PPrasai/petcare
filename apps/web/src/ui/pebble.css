@@ -1235,6 +1235,36 @@
     margin-top: 10px;
     width: 100%;
   }
+  /* S-04 finder form (DIS-petcare-010) */
+  .finder form {
+    margin-top: 12px;
+  }
+  .finder .located {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+  }
+  .finder .count {
+    display: block;
+    text-align: right;
+    font-size: 12px;
+    margin-top: 4px;
+  }
+  .finder .sent {
+    margin-top: 12px;
+    font-weight: 600;
+  }
+  /* S-33 Scans and messages */
+  .line .reply {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .line .reply .msg {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
 
   /* home: ranked pet list and the profile beside it */
   .split {
@@ -2441,9 +2471,14 @@
   }
 }
 @container content (min-width: 600px) and (max-width: 959.98px) {
-  .two[data-layout='settings'],
-  .two[data-layout='emergency'] {
+  .two[data-layout='settings'] {
     grid-template-rows: minmax(150px, auto) minmax(150px, auto) minmax(150px, 1fr);
+  }
+  .two[data-layout='emergency'] {
+    grid-template-rows: minmax(150px, auto) minmax(150px, auto) minmax(150px, auto) minmax(
+        150px,
+        1fr
+      );
   }
   .two[data-layout='overview'],
   .two[data-layout='care'],
@@ -2777,8 +2812,8 @@
   }
   .two[data-layout='emergency'] {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-template-areas: 'card found' 'card lost' 'medical preview';
-    grid-template-rows: auto auto minmax(0, 1fr);
+    grid-template-areas: 'card found' 'card lost' 'medical preview' 'activity preview';
+    grid-template-rows: auto auto auto minmax(0, 1fr);
   }
   .two[data-layout='wizard'] {
     grid-template-areas: 'steps form';
@@ -2786,8 +2821,8 @@
   }
   .two[data-layout='public'] {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-template-areas: 'id found' 'id medical';
-    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas: 'id found' 'id medical' 'help help';
+    grid-template-rows: auto auto minmax(0, 1fr);
   }
   .two[data-layout='auth'] {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2832,6 +2867,12 @@
   }
   [data-area='preview'] {
     grid-area: preview;
+  }
+  [data-area='activity'] {
+    grid-area: activity;
+  }
+  [data-area='help'] {
+    grid-area: help;
   }
   [data-area='steps'] {
     grid-area: steps;
@@ -2911,16 +2952,16 @@
   }
   .two[data-layout='emergency'] {
     grid-template-columns: minmax(0, 1.2fr) repeat(2, minmax(0, 1fr));
-    grid-template-areas: 'card found lost' 'card medical preview';
-    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas: 'card found lost' 'card medical preview' 'card activity preview';
+    grid-template-rows: auto auto minmax(0, 1fr);
   }
   .two[data-layout='wizard'] {
     grid-template-columns: 300px minmax(0, 1fr);
   }
   .two[data-layout='public'] {
     grid-template-columns: minmax(0, 1.2fr) repeat(2, minmax(0, 1fr));
-    grid-template-areas: 'id found medical';
-    grid-template-rows: minmax(0, 1fr);
+    grid-template-areas: 'id found medical' 'id help help';
+    grid-template-rows: auto minmax(0, 1fr);
   }
   .two[data-layout='auth'] {
     grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);

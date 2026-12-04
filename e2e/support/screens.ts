@@ -849,15 +849,21 @@ export const SCREENS: Screen[] = [
     },
   },
   {
-    // DIS-petcare-010 E1: the link is stored, so this session's link is there after a load.
+    // DIS-petcare-010 E1: the link is stored, so a session that made one has it after a load;
+    // a walk that has not made one yet (the overlay walk) makes it first.
     id: 'S-33 link dialog',
     path: '/emergency',
     session: 'account',
     kind: 'overlay',
-    ready: async (page) => {
-      await expect(page.getByTestId('emergency-link')).toBeVisible();
-    },
+    ready: heading('Emergency card'),
     open: async (page) => {
+      await withCard(page);
+      await page.goto('/emergency');
+      const create = page.getByRole('button', { name: 'Create link' });
+      const link = page.getByTestId('emergency-link');
+      await expect(link.or(create)).toBeVisible();
+      if (await create.isVisible()) await create.click();
+      await expect(link).toBeVisible();
       await page.getByRole('button', { name: 'Make a new link' }).click();
       await expect(dialogNamed('Make a new link?')(page)).toBeVisible();
     },

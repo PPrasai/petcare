@@ -156,6 +156,8 @@ export function createPushProcessor(deps: SyncServiceDeps) {
       });
       pending.changes.push(change(m, row.version, 'delete', ['*'], actor));
       if (m.type === 'pet') await cascadeDelete(tx, m, actor, now, pending);
+      // CON-003 2.7.5: a tombstoned card's link, scans and replies go with it.
+      if (m.type === 'emergencyCard') await tx.sync.removeEmergencyTokens([m.id]);
       return { mutationId: m.mutationId, status: 'applied', record: await record(row) };
     }
 

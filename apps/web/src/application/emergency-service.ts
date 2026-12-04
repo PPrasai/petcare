@@ -2,7 +2,9 @@ import { EMERGENCY_FIELDS } from '@petcare/domain';
 import type {
   EmergencyApi,
   EmergencyLink,
+  EmergencyActivity,
   EmergencyLinkState,
+  FinderReply,
   PublicEmergencyCard,
 } from './ports/emergency-api';
 import type { RecordStore, StoredRecord } from './ports/record-store';
@@ -95,6 +97,14 @@ export class EmergencyService {
   }
 
   /** The public page for a token; null for an unknown or revoked link. */
+  listActivity(cardId: string): Promise<EmergencyActivity> {
+    return this.api.listActivity(cardId);
+  }
+
+  sendReply(token: string, reply: FinderReply): Promise<void> {
+    return this.api.sendReply(token, reply);
+  }
+
   publicCard(token: string): Promise<PublicEmergencyCard | null> {
     return this.api.publicCard(token);
   }

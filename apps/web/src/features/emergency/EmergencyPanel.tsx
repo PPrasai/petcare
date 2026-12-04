@@ -36,6 +36,7 @@ import { useSaveFailure } from '../shared/save-failure';
 import { useServices } from '../shared/services-context';
 import { useToastStore } from '../shared/toast';
 import { useWideScreen } from '../shared/use-wide-screen';
+import { EmergencyActivity } from './EmergencyActivity';
 import { FinderPreview } from './FinderPreview';
 
 const text = (value: unknown): string => (typeof value === 'string' ? value : '');
@@ -203,11 +204,11 @@ function useMedicalTags(petId: string, visible: readonly string[]): string[] {
 const PLAN: FlowPlan = {
   wide: [
     [1.2, 'card'],
-    [1, 'found', 'medical'],
+    [1, 'found', 'medical', 'activity'],
     [1, 'lost', 'preview'],
   ],
   mid: [
-    [1, 'card', 'medical'],
+    [1, 'card', 'medical', 'activity'],
     [1, 'found', 'lost', 'preview'],
   ],
 };
@@ -502,6 +503,9 @@ export function EmergencyPanel({ pet }: { pet: StoredRecord }) {
       {owner ? <div className="acts">{lostButton}</div> : null}
     </Card>
   );
+  // Shown while a link exists, to every member who can read the card (SPEC-petcare-003 5.6.4).
+  const activityPanel =
+    linkState && !demo ? <EmergencyActivity cardId={cardId} wide={wide} /> : null;
   const previewPanel = (
     <Card data-area="preview">
       <SectionHeader
@@ -544,6 +548,7 @@ export function EmergencyPanel({ pet }: { pet: StoredRecord }) {
                 card: cardPanel,
                 found: foundPanel,
                 medical: medicalPanel,
+                activity: activityPanel,
                 lost: lostPanel,
                 preview: previewPanel,
               }
@@ -555,6 +560,7 @@ export function EmergencyPanel({ pet }: { pet: StoredRecord }) {
         <div className="stack">
           {foundPanel}
           {medicalPanel}
+          {activityPanel}
           {wide ? (
             <>
               {lostPanel}
@@ -568,32 +574,35 @@ export function EmergencyPanel({ pet }: { pet: StoredRecord }) {
           ) : null}
         </div>
       </Flow>
-      <Dialog
-        open={confirming !== null}
-        title={
-          confirming === 'revoke'
-            ? t('emergency.confirmRevokeTitle')
-            : t('emergency.confirmNewTitle')
-        }
-        onClose={() => setConfirming(null)}
-      >
-        <p>{t('emergency.confirmBody')}</p>
-        <div className="acts">
-          <Button
-            variant="danger"
-            onClick={() => {
-              const action = confirming;
-              setConfirming(null);
-              void (action === 'revoke' ? revokeLink() : makeLink(t('emergency.newLinkToast')));
-            }}
-          >
-            {confirming === 'revoke' ? t('emergency.revokeLink') : t('emergency.newLink')}
-          </Button>
-          <Button variant="secondary" onClick={() => setConfirming(null)}>
-            {t('emergency.cancel')}
-          </Button>
-        </div>
-      </Dialog>
+      {/* Mounted only while asking: a closed <dialog> would be a stray block in main. */}
+      {confirming !== null ? (
+        <Dialog
+          open
+          title={
+            confirming === 'revoke'
+              ? t('emergency.confirmRevokeTitle')
+              : t('emergency.confirmNewTitle')
+          }
+          onClose={() => setConfirming(null)}
+        >
+          <p>{t('emergency.confirmBody')}</p>
+          <div className="acts">
+            <Button
+              variant="danger"
+              onClick={() => {
+                const action = confirming;
+                setConfirming(null);
+                void (action === 'revoke' ? revokeLink() : makeLink(t('emergency.newLinkToast')));
+              }}
+            >
+              {confirming === 'revoke' ? t('emergency.revokeLink') : t('emergency.newLink')}
+            </Button>
+            <Button variant="secondary" onClick={() => setConfirming(null)}>
+              {t('emergency.cancel')}
+            </Button>
+          </div>
+        </Dialog>
+      ) : null}
       <Sheet open={editing} label={t('emergency.editTitle')} onClose={() => setEditing(false)}>
         <CardSheet card={data} petId={petId} onClose={() => setEditing(false)} />
       </Sheet>

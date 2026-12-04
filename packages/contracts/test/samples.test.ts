@@ -45,7 +45,9 @@ describe('CON-petcare-001 samples', () => {
     $id: 'https://petcare.pprasai.io/contracts/openapi-components',
     components: openapi.components,
   });
-  for (const [name, samples] of Object.entries(con1) as [string, unknown[]][]) {
+  // A schema has a list of samples, or (from v0.2.0) a single sample object.
+  for (const [name, entry] of Object.entries(con1) as [string, unknown][]) {
+    const samples = Array.isArray(entry) ? entry : [entry];
     it(`${name} exists in components and all samples validate`, () => {
       expect(openapi.components.schemas[name]).toBeDefined();
       const v = ajv.compile({

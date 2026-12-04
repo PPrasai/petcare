@@ -233,6 +233,9 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
       clock,
       appOrigin: config.appOrigin,
       cipher: config.emergencyLinkKey ? createLinkCipher(config.emergencyLinkKey) : null,
+      limiter,
+      sender: pushSender,
+      newId,
     }),
   );
   app.decorate('notifications', {
