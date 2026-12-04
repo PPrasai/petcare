@@ -230,8 +230,15 @@ const withLink = async (page: Page) => {
   await expect(link).toBeVisible();
 };
 
+/** The response to the owner's "seen" mark for an emergency card. Start it before the page load. */
+const seenResponse = (page: Page) =>
+  page.waitForResponse(
+    (r) => /\/api\/emergency\/[^/]+\/seen$/.test(r.url()) && r.request().method() === 'PUT',
+  );
+
 // DIS-petcare-013: one household note and one hidden finder reply, made once per session.
 const boards = new WeakSet<Page>();
+const newsMade = new WeakSet<Page>();
 const withBoard = async (page: Page, browser: Browser) => {
   await withLink(page);
   if (boards.has(page)) return;
@@ -240,9 +247,14 @@ const withBoard = async (page: Page, browser: Browser) => {
   await page.getByRole('button', { name: 'Post', exact: true }).click();
   await expect(page.getByText("Your household's message")).toBeVisible();
   await sendFinderMessage(browser, path, 'Found near the park');
+  // Opening S-33 marks the scan and the message seen (PUT .../seen); wait for that and for the
+  // dot to go, so the state is the same on every run (SPEC-petcare-003 5.7.8).
+  const seen = seenResponse(page);
   await page.goto('/emergency');
+  await seen;
   await page.getByRole('button', { name: 'Hide from the tag page' }).click();
   await expect(page.getByText('Hidden', { exact: true })).toBeVisible();
+  await expect(page.locator('.ndot')).toHaveCount(0);
   boards.add(page);
 };
 
@@ -294,6 +306,24 @@ export const SCREENS: Screen[] = [
     ready: async (page) => {
       await expect(page.getByRole('heading', { name: 'Messages' })).toBeVisible();
       await expect(page.getByText('Found near the park')).toBeVisible();
+    },
+  },
+  {
+    // DIS-petcare-015 F3: after a finder sends (the page reads the board again, not the card):
+    // the sent line, the check-back line and "Send another message". A card made for the state
+    // each time (not the cached ones), because sending changes its board.
+    id: 'S-04 sent',
+    path: (browser) => shareEmergencyCard(browser, { board: true }),
+    session: 'none',
+    ready: async (page) => {
+      await expect(page.getByRole('heading', { name: 'Messages' })).toBeVisible();
+    },
+    open: async (page) => {
+      await page.getByLabel('Message (anyone with this tag can read it)').fill('I am on my way');
+      await page.getByRole('button', { name: 'Send to the owner' }).click();
+      await expect(page.getByRole('status').filter({ hasText: 'Sent.' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Send another message' })).toBeVisible();
+      await expect(page.locator('ul.msgs li').filter({ hasText: 'I am on my way' })).toBeVisible();
     },
   },
   {
@@ -1291,6 +1321,39 @@ export const SCREENS: Screen[] = [
       await page.getByRole('link', { name: 'Settings', exact: true }).first().click();
       await page.getByRole('button', { name: 'Sign out', exact: true }).click();
       await expect(dialogNamed('You have changes that are not synced')(page)).toBeVisible();
+    },
+  },
+  // DIS-petcare-015 F3: last in the account session, so the unseen activity it makes (the dot on
+  // Momo) is in no other state. It lost-marks Momo again if the reunion state turned it off.
+  {
+    id: 'S-10 lost and news',
+    path: '/',
+    session: 'account',
+    desk: { layout: 'home' },
+    ready: async (page) => {
+      await expect(page.getByTestId('pet-row').filter({ hasText: 'Momo' })).toBeVisible();
+    },
+    open: async (page, browser) => {
+      if (!newsMade.has(page)) {
+        await withLink(page);
+        // `S-33 reunion dialog` turned lost mode off; the news state is about a lost pet.
+        if (await markLost(page).isVisible()) {
+          await markLost(page).click();
+          await page.getByLabel('Message for a finder').fill('Please call me');
+          await page.getByRole('button', { name: 'Mark as lost', exact: true }).click();
+          await expect(page.getByRole('button', { name: 'Turn off lost mode' })).toBeVisible();
+          await waitSynced(page);
+        }
+        const path = new URL((await page.getByTestId('emergency-link').textContent()) ?? '')
+          .pathname;
+        await sendFinderMessage(browser, path, 'Still looking, any news?', { location: true });
+        newsMade.add(page);
+      }
+      await page.goto('/');
+      const row = page.getByTestId('pet-row').filter({ hasText: 'Momo' });
+      await expect(row.getByRole('link', { name: 'Lost: open the emergency card' })).toBeVisible();
+      await expect(row.locator('.ndot')).toBeVisible();
+      await expect(row.locator('.news')).toContainText('Location shared');
     },
   },
   // Last in the demo: ticking a task changes the order of the pets for the states after it.

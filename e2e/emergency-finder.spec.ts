@@ -107,7 +107,9 @@ test('a scan and a reply reach the owner, with one push each (QA-47)', async ({
       .getByLabel('Message (anyone with this tag can read it)')
       .fill('Found her by the park gate.');
     await finder.getByRole('button', { name: 'Send to the owner' }).click();
-    await expect(finder.getByRole('status')).toHaveText('Sent. Thank you for helping.');
+    await expect(finder.getByRole('status').filter({ hasText: 'Sent.' })).toHaveText(
+      'Sent. Thank you for helping.',
+    );
   } finally {
     await context.close();
   }

@@ -4,10 +4,13 @@ import { addPet, signUp, waitSynced } from './support/app';
 
 // QA-50 (c), DIS-petcare-013: the message board of an emergency link, end to end. The owner leaves
 // a note, a finder (another browser context, no account) reads it and sends a message, the owner
-// hides that message, and a new link after the pet is home clears the board.
+// hides that message, and a new link after the pet is home clears the board. QA-53 (c),
+// DIS-petcare-015: the open finder page picks up a note without a reload (the clock moves 31 s),
+// the finder can send again, and neither refreshing nor sending counts as a scan.
 
 const NOTE = 'Call us any time, she is shy';
 const FINDER = 'I saw her near the bridge';
+const SECOND = 'She went toward the river';
 
 async function ownerWithLink(page: Page) {
   await signUp(page, 'emboard');
@@ -45,6 +48,7 @@ test('the owner and a finder share a board, the owner hides a message, a new lin
   try {
     context.setDefaultTimeout(20_000);
     const finder = await context.newPage();
+    await finder.clock.install();
 
     // No board yet: the page has no Messages card, and `help` spans both columns at 1280.
     await finder.goto(path);
@@ -66,7 +70,8 @@ test('the owner and a finder share a board, the owner hides a message, a new lin
       page.locator('.toast').filter({ hasText: 'Posted on the tag page' }),
     ).toBeVisible();
     await expect(page.getByTestId('emergency-activity').getByText(NOTE)).toBeVisible();
-    await finder.reload();
+    // The finder page is still open: the board is read again after 30 s, no reload.
+    await finder.clock.fastForward(31_000);
     const board = finder.locator('[data-area="board"]');
     await expect(board.getByRole('heading', { name: 'Messages' })).toBeVisible();
     await expect(board.getByText("From Momo's family")).toBeVisible();
@@ -79,24 +84,52 @@ test('the owner and a finder share a board, the owner hides a message, a new lin
     // The finder sends a message and sees it under "A finder" right away, with "Sent" still there.
     await finder.getByLabel('Message (anyone with this tag can read it)').fill(FINDER);
     await finder.getByRole('button', { name: 'Send to the owner' }).click();
-    await expect(finder.getByRole('status')).toHaveText('Sent. Thank you for helping.');
+    await expect(finder.getByRole('status').filter({ hasText: 'Sent.' })).toHaveText(
+      'Sent. Thank you for helping.',
+    );
     const entry = finder.locator('ul.msgs li').filter({ hasText: 'A finder' });
     await expect(entry).toContainText(FINDER);
-    await expect(finder.getByRole('status')).toHaveText('Sent. Thank you for helping.');
+    await expect(finder.getByRole('status').filter({ hasText: 'Sent.' })).toHaveText(
+      'Sent. Thank you for helping.',
+    );
 
-    // The send fetched the page again, which must not count as a second scan (F13-22).
+    // The send read the board, not the card: no second scan (F13-22, CON-petcare-003 2.7.6).
+    // After 10 minutes the finder sends again; the check-back line and the button were there.
+    await expect(finder.getByText('The owner may answer on this page.')).toBeVisible();
+    await finder.clock.fastForward(10 * 60_000 + 1_000);
+    await finder.getByRole('button', { name: 'Send another message' }).click();
+    const message = finder.getByLabel('Message (anyone with this tag can read it)');
+    await expect(message).toBeFocused();
+    await expect(message).toHaveValue('');
+    await message.fill(SECOND);
+    await finder.getByRole('button', { name: 'Send to the owner' }).click();
+    await expect(finder.getByText('Sent. Thank you for helping.')).toBeVisible();
+    await expect(finder.locator('ul.msgs li').filter({ hasText: SECOND })).toBeVisible();
+
     await page.goto('/emergency');
     const activity = page.locator('[data-area="activity"]');
     await expect(activity.getByText('Opened once since this link was made')).toBeVisible();
     await expect(activity.getByText(FINDER)).toBeVisible();
+    await expect(activity.getByText(SECOND)).toBeVisible();
+
+    // Reply only focuses the composer; it fills nothing (DIS-petcare-015 C4 (a)).
+    await activity.getByRole('button', { name: 'Reply on the tag page' }).first().click();
+    await expect(page.getByLabel('Leave a message for finders')).toBeFocused();
+    await expect(page.getByLabel('Leave a message for finders')).toHaveValue('');
 
     // Hide: the finder's message leaves the board, the owner's note stays.
-    await activity.getByRole('button', { name: 'Hide from the tag page' }).click();
+    await activity
+      .locator('li')
+      .filter({ hasText: FINDER })
+      .getByRole('button', { name: 'Hide from the tag page' })
+      .click();
     await expect(
       page.locator('.toast').filter({ hasText: 'Hidden from the tag page' }),
     ).toBeVisible();
     await expect(activity.getByText('Hidden', { exact: true })).toBeVisible();
-    await finder.reload();
+    // The open finder page drops it on its next board read, without a reload.
+    await finder.clock.fastForward(31_000);
+    await expect(finder.getByText(FINDER)).toHaveCount(0);
     await expect(finder.locator('[data-area="board"]').getByText(NOTE)).toBeVisible();
     await expect(finder.getByText(FINDER)).toHaveCount(0);
 

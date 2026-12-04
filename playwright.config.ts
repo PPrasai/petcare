@@ -17,16 +17,22 @@ export default defineConfig({
       // run there only on request (WEBKIT_MATRICES=1): on CI they timed out at 15 minutes per cell and
       // failed on 390 px interactions (PR #28, run 43568476236), which is tracked as an open finding.
       // QA-46 (DIS-petcare-010) names chromium + webkit for emergency-link.spec.ts; QA-50 (DIS-petcare-013)
-      // names them for emergency-board.spec.ts.
+      // names them for emergency-board.spec.ts; QA-52 (DIS-petcare-015) for emergency-glance.spec.ts.
       testMatch: process.env.WEBKIT_MATRICES
         ? [
             'layout-phone.spec.ts',
             'emergency-link.spec.ts',
             'emergency-board.spec.ts',
+            'emergency-glance.spec.ts',
             'a11y-matrix.spec.ts',
             'pebble-layout.spec.ts',
           ]
-        : ['layout-phone.spec.ts', 'emergency-link.spec.ts', 'emergency-board.spec.ts'],
+        : [
+            'layout-phone.spec.ts',
+            'emergency-link.spec.ts',
+            'emergency-board.spec.ts',
+            'emergency-glance.spec.ts',
+          ],
     },
   ],
   webServer: [
