@@ -619,6 +619,12 @@ export const en = {
     'Printed tags with the old code will stop working. Scans and messages for this link are deleted.',
   'emergency.newLinkToast': 'New link ready',
   'emergency.cancel': 'Cancel',
+  'emergency.finderSees': 'Finders will see:',
+  'emergency.finderSeesNothing': 'Finders will see only that this pet has a card.',
+  'emergency.noPhoneWarn': `Finders can't call you. Tick "My phone number" so they can.`,
+  'emergency.phoneHidden': 'Your phone is hidden from finders.',
+  'emergency.lostAlertBodyNoPhone':
+    '{name}’s card shows a “please call” banner, but your phone is hidden, so finders can only send a message.',
   'emergency.activityTitle': 'Scans and messages',
   'emergency.scanCount': 'Opened {count} times since this link was made',
   'emergency.scanCountOne': 'Opened once since this link was made',

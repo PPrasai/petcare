@@ -142,3 +142,54 @@ test.describe('the shown-once fallback', () => {
     expect((await page.request.get(`/api/public/emergency/${token}`)).status()).toBe(200);
   });
 });
+
+// QA-49 (DIS-petcare-010 E3): the contact is obvious. Typing a phone ticks it; unticking it
+// hides the number from If found and from the public page.
+test('typing a phone ticks it, and an unticked phone is hidden everywhere', async ({ page }) => {
+  await signUp(page, 'emcontact');
+  await addPet(page, 'Momo');
+  await page.getByRole('link', { name: 'Emergency card' }).click();
+  await page.getByRole('button', { name: 'Set up card' }).click();
+
+  const phoneBox = page.getByLabel('My phone number', { exact: true });
+  const nameBox = page.getByLabel('My name', { exact: true });
+  const sees = page.getByTestId('finder-sees');
+  await expect(phoneBox).not.toBeChecked();
+  await expect(sees).toHaveText('Finders will see: Photo, Name, and Species');
+  await expect(page.getByText(`Finders can't call you.`, { exact: false })).toBeVisible();
+
+  await page.getByLabel('Phone number to show').fill('+1 555 0100');
+  await expect(phoneBox).toBeChecked();
+  await expect(nameBox).toBeChecked();
+  await expect(sees).toHaveText('Finders will see: Photo, Name, Species, and My phone number');
+  await page.getByLabel('Name to show').fill('Sam Owner');
+  await expect(sees).toHaveText(
+    'Finders will see: Photo, Name, Species, My name, and My phone number',
+  );
+
+  await phoneBox.uncheck();
+  await expect(sees).toHaveText('Finders will see: Photo, Name, Species, and My name');
+  await page.getByRole('button', { name: 'Save card' }).click();
+  await expect(page.locator('.toast').filter({ hasText: 'Saved.' })).toBeVisible();
+  await waitSynced(page);
+
+  const found = page
+    .locator('[data-area="found"]')
+    .or(page.locator('.card').filter({ has: page.getByRole('heading', { name: 'If found' }) }));
+  await expect(found.first()).toContainText('Your phone is hidden from finders.');
+  await expect(found.first()).toContainText('Sam Owner');
+  await expect(found.first()).not.toContainText('+1 555 0100');
+  await expect(
+    page.getByText('your phone is hidden, so finders can only send a message'),
+  ).toBeVisible();
+
+  await page.getByRole('button', { name: 'Create link' }).click();
+  const link = (await page.getByTestId('emergency-link').textContent()) ?? '';
+  const card = await (
+    await page.request.get(`/api/public/emergency/${link.split('/').pop()}`)
+  ).json();
+  expect(card.ownerPhone).toBeUndefined();
+  await page.goto(new URL(link).pathname);
+  await expect(page.getByRole('heading', { level: 1, name: 'Momo' })).toBeVisible();
+  await expect(page.getByText('+1 555 0100')).toHaveCount(0);
+});

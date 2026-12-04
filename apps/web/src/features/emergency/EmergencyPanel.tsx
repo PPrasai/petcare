@@ -1,12 +1,9 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { EMERGENCY_FIELDS } from '@petcare/domain';
 import { useState } from 'react';
 import { DEFAULT_VISIBLE } from '../../application/emergency-service';
-import type { EmergencyField } from '../../application/emergency-service';
 import { EmergencyError } from '../../application/ports/emergency-api';
 import type { EmergencyLinkState } from '../../application/ports/emergency-api';
 import type { StoredRecord } from '../../application/ports/record-store';
-import { InvalidInput } from '../../application/pet-service';
 import { t } from '../../i18n/t';
 import type { MessageKey } from '../../i18n/en';
 import { formatDate, formatMeasurement } from '../../lib/format';
@@ -32,107 +29,14 @@ import { useDemo } from '../shared/demo';
 import { Flow } from '../shared/Flow';
 import type { FlowPlan } from '../shared/Flow';
 import { useCan, useHouseholdId } from '../shared/permissions';
-import { useSaveFailure } from '../shared/save-failure';
 import { useServices } from '../shared/services-context';
 import { useToastStore } from '../shared/toast';
 import { useWideScreen } from '../shared/use-wide-screen';
 import { EmergencyActivity } from './EmergencyActivity';
+import { EmergencyCardSheet } from './EmergencyCardSheet';
 import { FinderPreview } from './FinderPreview';
 
 const text = (value: unknown): string => (typeof value === 'string' ? value : '');
-
-function CardSheet({
-  card,
-  petId,
-  onClose,
-}: {
-  card: StoredRecord | null;
-  petId: string;
-  onClose: () => void;
-}) {
-  const { emergency } = useServices();
-  const householdId = useHouseholdId();
-  const showToast = useToastStore((s) => s.show);
-  const [fields, setFields] = useState<EmergencyField[]>(
-    (card?.data.visibleFields as EmergencyField[] | undefined) ?? DEFAULT_VISIBLE,
-  );
-  const [owner, setOwner] = useState(text(card?.data.ownerDisplayName));
-  const [phone, setPhone] = useState(text(card?.data.ownerPhone));
-  const [notes, setNotes] = useState(text(card?.data.notes));
-  const [error, setError] = useState('');
-  const failure = useSaveFailure();
-
-  const toggle = (field: EmergencyField, on: boolean) =>
-    setFields((current) => (on ? [...current, field] : current.filter((f) => f !== field)));
-
-  return (
-    <>
-      <SheetHead title={t('emergency.editTitle')} onClose={onClose} />
-      <form
-        aria-label={t('emergency.editTitle')}
-        onSubmit={(e) => {
-          e.preventDefault();
-          failure.clear();
-          void emergency
-            .save(householdId, petId, {
-              visibleFields: fields,
-              ownerDisplayName: owner,
-              ownerPhone: phone,
-              notes,
-            })
-            .then(() => {
-              showToast(t('emergency.saved'));
-              onClose();
-            })
-            .catch((err: unknown) => {
-              if (!(err instanceof InvalidInput)) {
-                failure.fail(err);
-                return;
-              }
-              setError(t('form.invalid'));
-            });
-        }}
-      >
-        <fieldset className="checks two-col">
-          <legend>{t('emergency.shows')}</legend>
-          {EMERGENCY_FIELDS.map((field) => (
-            <label key={field}>
-              <input
-                type="checkbox"
-                checked={fields.includes(field)}
-                onChange={(e) => toggle(field, e.target.checked)}
-              />
-              {t(`emergency.field.${field}` as MessageKey)}
-            </label>
-          ))}
-        </fieldset>
-        <TextField
-          label={t('emergency.ownerName')}
-          value={owner}
-          maxLength={100}
-          onChange={(e) => setOwner(e.target.value)}
-        />
-        <TextField
-          label={t('emergency.ownerPhone')}
-          type="tel"
-          autoComplete="tel"
-          value={phone}
-          maxLength={40}
-          onChange={(e) => setPhone(e.target.value)}
-        />
-        <TextField
-          label={t('emergency.notes')}
-          value={notes}
-          maxLength={1000}
-          onChange={(e) => setNotes(e.target.value)}
-        />
-        {error ? <Banner tone="warn">{error}</Banner> : null}
-        {failure.view}
-        <Button type="submit">{t('emergency.save')}</Button>
-      </form>
-    </>
-  );
-}
 
 function LostSheet({
   petId,
@@ -223,7 +127,6 @@ export function EmergencyPanel({ pet }: { pet: StoredRecord }) {
   const wide = useWideScreen();
   const canEdit = useCan('update', 'emergencyCard');
   const prefs = useSessionStore((s) => s.preferences);
-  const user = useSessionStore((s) => s.user);
   const showToast = useToastStore((s) => s.show);
   const [editing, setEditing] = useState(false);
   const [losing, setLosing] = useState(false);
@@ -284,9 +187,17 @@ export function EmergencyPanel({ pet }: { pet: StoredRecord }) {
   ]
     .filter(Boolean)
     .join(' · ');
-  const contactName = text(data?.data.ownerDisplayName) || user?.name || '';
-  const phone = text(data?.data.ownerPhone);
-  const notes = text(data?.data.notes);
+  // If found lists exactly what the public page shows (SPEC-petcare-003 5.6.2): a value only
+  // when it is ticked and filled, with no fallback to the account's name.
+  const shown = (field: 'ownerDisplayName' | 'ownerPhone' | 'notes') =>
+    visible.includes(field) ? text(data?.data[field]) : '';
+  const contactName = shown('ownerDisplayName');
+  const phone = shown('ownerPhone');
+  const notes = shown('notes');
+  const phoneSaved = text(data?.data.ownerPhone) !== '';
+  const lostBody = t(phone ? 'emergency.lostAlertBody' : 'emergency.lostAlertBodyNoPhone', {
+    name: petName,
+  });
   const editButton = (key: 'emergency.editCard' | 'emergency.setUp') => (
     <button type="button" className="linkbtn" onClick={() => setEditing(true)}>
       {t(key)}
@@ -449,7 +360,21 @@ export function EmergencyPanel({ pet }: { pet: StoredRecord }) {
         </EmptyState>
       ) : (
         <>
-          {phone ? null : (
+          {phone ? null : phoneSaved ? (
+            <EmptyState
+              {...(owner
+                ? {
+                    action: (
+                      <Button variant="secondary" onClick={() => setEditing(true)}>
+                        {t('emergency.editCard')}
+                      </Button>
+                    ),
+                  }
+                : {})}
+            >
+              {t('emergency.phoneHidden')}
+            </EmptyState>
+          ) : (
             <EmptyState
               {...(owner
                 ? {
@@ -464,13 +389,13 @@ export function EmergencyPanel({ pet }: { pet: StoredRecord }) {
               {t('emergency.noContact')}
             </EmptyState>
           )}
-          {phone || notes ? (
+          {contactName || phone || notes ? (
             <ul>
-              {phone ? (
+              {contactName || phone ? (
                 <Line
-                  title={contactName}
-                  sub={t('emergency.ownerRole')}
-                  aside={<span>{phone}</span>}
+                  title={contactName || t('emergency.ownerRole')}
+                  sub={contactName ? t('emergency.ownerRole') : undefined}
+                  aside={phone ? <span>{phone}</span> : undefined}
                 />
               ) : null}
               {notes ? <Line title={t('emergency.field.notes')} sub={notes} /> : null}
@@ -499,7 +424,7 @@ export function EmergencyPanel({ pet }: { pet: StoredRecord }) {
   const lostPanel = (
     <Card data-area="lost">
       <SectionHeader title={t('emergency.lostMode')} />
-      <p className="muted">{t('emergency.lostAlertBody', { name: petName })}</p>
+      <p className="muted">{lostBody}</p>
       {owner ? <div className="acts">{lostButton}</div> : null}
     </Card>
   );
@@ -534,7 +459,7 @@ export function EmergencyPanel({ pet }: { pet: StoredRecord }) {
         <div className="alert" role="status">
           <Icon name="shield" />
           <div>
-            <b>{t('emergency.lostAlertTitle')}</b> {t('emergency.lostAlertBody', { name: petName })}
+            <b>{t('emergency.lostAlertTitle')}</b> {lostBody}
             <br />
             {t('emergency.isLost', { date: formatDate(text(data?.data.lostSince), prefs) })}
           </div>
@@ -604,7 +529,7 @@ export function EmergencyPanel({ pet }: { pet: StoredRecord }) {
         </Dialog>
       ) : null}
       <Sheet open={editing} label={t('emergency.editTitle')} onClose={() => setEditing(false)}>
-        <CardSheet card={data} petId={petId} onClose={() => setEditing(false)} />
+        <EmergencyCardSheet card={data} petId={petId} onClose={() => setEditing(false)} />
       </Sheet>
       <Sheet
         open={losing}
