@@ -397,6 +397,7 @@
   }
   .rowmain.remembered {
     gap: 10px;
+    min-height: 44px;
   }
   .news {
     display: block;

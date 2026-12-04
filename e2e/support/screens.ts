@@ -176,6 +176,36 @@ const profileDetails = async (page: Page) => {
   await profile(page);
   await openDisclosure(page, 'Details');
 };
+/** Archives the named pet as "Passed away" from its profile, unless it is archived already. */
+const passAway = async (page: Page, name: string) => {
+  const row = page.getByTestId('pet-row').filter({ hasText: name });
+  if ((await row.count()) === 0) return;
+  await row.click();
+  await openDisclosure(page, 'Details');
+  await page.getByRole('button', { name: 'Archive pet' }).click();
+  const dialog = dialogNamed(/^Archive .+[?]$/)(page);
+  await dialog.getByLabel('Reason').selectOption({ label: 'Passed away' });
+  await dialog.getByRole('button', { name: 'Archive', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText(new RegExp(`^${name} passed away on `))).toBeVisible();
+};
+/** Restores the named pet from Remembered when an earlier state archived it, and returns to Home. */
+const restoreIfArchived = async (page: Page, name: string) => {
+  if ((await page.getByTestId('pet-row').filter({ hasText: name }).count()) > 0) return;
+  await page.goto('/');
+  await openRemembered(page);
+  await page.getByRole('link').filter({ hasText: name }).click();
+  await openDisclosure(page, 'Details');
+  await page.getByRole('button', { name: 'Restore pet' }).click();
+  await expect(page.getByText(new RegExp(`^${name} passed away on `))).toHaveCount(0);
+  await page.goto('/');
+  await expect(page.getByTestId('pet-row').filter({ hasText: name })).toBeVisible();
+  await profile(page);
+};
+/** Home's "Remembered" group, open (a phone starts it closed). */
+const openRemembered = async (page: Page) => {
+  await openDisclosure(page, 'Remembered');
+};
 /** A pet's profile in a fresh account, on one tab. */
 const newPetTab = (tab: string) => async (page: Page) => {
   await withPet(page);
@@ -1414,6 +1444,62 @@ export const SCREENS: Screen[] = [
       await expect(sym.getByRole('heading', { level: 3, name: 'Ear itch' })).toBeVisible();
       await expect(sym.getByRole('heading', { level: 3, name: 'Other symptoms' })).toBeVisible();
       await expect(sym.locator('summary').filter({ hasText: 'Resolved' })).toBeVisible();
+    },
+  },
+  // DIS-petcare-016 G3: pets that passed away. The demo has no archived pet, so each state's own
+  // steps archive Pip as "Passed away" when it is not archived yet, and S-39 only opens the
+  // dialog for another pet. Before `S-10 update ready`, which stays last in the demo session.
+  {
+    id: 'S-10 remembered',
+    path: '/',
+    session: 'demo',
+    desk: { layout: 'home' },
+    ready: async (page) => {
+      await expect(page.getByTestId('pet-row').first()).toBeVisible();
+    },
+    open: async (page) => {
+      await passAway(page, 'Pip');
+      await page.goto('/');
+      await openRemembered(page);
+      const row = page.getByRole('link').filter({ hasText: 'Pip' });
+      await expect(row.locator('.avwrap.passed .halo')).toHaveCount(1);
+      await expect(row.locator('.passed-label')).toHaveText('Passed away');
+    },
+  },
+  {
+    id: 'S-11 passed away',
+    path: '/',
+    session: 'demo',
+    two: true,
+    desk: { layout: 'overview' },
+    ready: async (page) => {
+      await expect(page.getByTestId('pet-row').first()).toBeVisible();
+    },
+    open: async (page) => {
+      await passAway(page, 'Pip');
+      await page.goto('/');
+      await openRemembered(page);
+      await page.getByRole('link').filter({ hasText: 'Pip' }).click();
+      await expect(page.locator('.ph .hrow .passed-label')).toHaveText('Passed away');
+      await openDisclosure(page, 'Details');
+      await expect(page.getByText(/^Pip passed away on .+ Every record is kept\./)).toBeVisible();
+    },
+  },
+  {
+    id: 'S-39 passed away',
+    path: '/',
+    session: 'demo',
+    kind: 'overlay',
+    ready: profile,
+    open: async (page) => {
+      // The last of the three: it gives Pip back first, so the demo is as it was for the states
+      // after it (the fingerprint of `S-10 update ready` has no Remembered group).
+      await restoreIfArchived(page, 'Pip');
+      await profileDetails(page);
+      await page.getByRole('button', { name: 'Archive pet' }).click();
+      const dialog = dialogNamed(/^Archive .+[?]$/)(page);
+      await dialog.getByLabel('Reason').selectOption({ label: 'Passed away' });
+      await expect(dialog.getByLabel('Date')).toBeVisible();
     },
   },
   // DIS-petcare-015 F1: the update banner. Keep it last in its session: the waiting worker stays
