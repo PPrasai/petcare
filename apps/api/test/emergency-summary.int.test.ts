@@ -198,16 +198,21 @@ describe('marking seen (QA-51 i to iv, I-12, I-25)', () => {
     expect((await mark(w.people.owner.client, cardId, at(-20))).statusCode).toBe(204);
     expect((await mark(w.people.owner.client, cardId, at(-60))).statusCode).toBe(204);
     expect((await seenRows(cardId, userId))[0].seen_at.toISOString()).toBe(at(-20));
-    // a time after the service clock (the clock is 2026-12-04T10:00, the database is later)
+    // a time after the service clock: the cap is the service clock, not the database's now()
+    // (this fake clock is 2026-12-04T10:00, behind the database, so a database-now cap would
+    // store at(120); the contract's "clock ahead of the database" case caps the same way)
     expect((await mark(w.people.owner.client, cardId, at(120))).statusCode).toBe(204);
     expect((await seenRows(cardId, userId))[0].seen_at.toISOString()).toBe(NOW);
     expect((await mark(w.people.owner.client, cardId, at(-5))).statusCode).toBe(204);
     expect((await seenRows(cardId, userId))[0].seen_at.toISOString()).toBe(NOW);
     // the clock moves on: a later upTo now stores the new now
     w.advance(30 * 60_000);
-    expect((await mark(w.people.owner.client, cardId, at(25))).statusCode).toBe(204);
-    expect((await seenRows(cardId, userId))[0].seen_at.toISOString()).toBe(at(25));
-    w.advance(-30 * 60_000);
+    try {
+      expect((await mark(w.people.owner.client, cardId, at(25))).statusCode).toBe(204);
+      expect((await seenRows(cardId, userId))[0].seen_at.toISOString()).toBe(at(25));
+    } finally {
+      w.advance(-30 * 60_000);
+    }
   });
 
   it('(iv) is per user: another member keeps their own counts', async () => {
@@ -238,8 +243,8 @@ describe('board-only read (QA-51 v, I-12, I-25)', () => {
     expect(await w.scansOf(cardId)).toBe(0);
     expect(w.pushes).toEqual([]);
 
-    const other = new ApiClient(w.api, undefined, '192.0.2.78');
-    const card = (await other.get(cardUrl(token))).json();
+    // the same IP: the board read must not have set the scan de-duplication key
+    const card = (await fresh.get(cardUrl(token))).json();
     await w.scansOf(cardId, 1);
     expect(res.json()).toEqual({ isLost: card.isLost, board: card.board });
     expect(res.json().board.map((e: { message: string }) => e.message)).toContain('Found him');

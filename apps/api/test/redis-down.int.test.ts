@@ -35,6 +35,7 @@ describe('Redis down at start', () => {
       testConfig({ DATABASE_URL: database.url, REDIS_URL: 'redis://127.0.0.1:1' }),
       undefined,
       {
+        waitForRedis: false,
         extraRoutes(instance) {
           instance.get(
             '/__test/limited',

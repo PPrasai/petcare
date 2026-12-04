@@ -111,6 +111,26 @@ describe('seen rows leave with the member (I-25)', () => {
     }
     return { client, userId, cardId };
   }
+  /** The joiner also owns a second household, with a card they have marked seen. */
+  async function otherHouseholdCard(client: ApiClient) {
+    const created = await client.post('/api/households', { name: 'Second home' });
+    expect(created.statusCode).toBe(201);
+    const otherId = created.json().id as string;
+    const pet = mutation(otherId, 'pet', 'create', { name: 'Kiwi', species: 'cat' });
+    expect((await pushOne(client, pet)).status).toBe('applied');
+    const card = mutation(otherId, 'emergencyCard', 'create', {
+      petId: pet.id,
+      visibleFields: ['name'],
+      isLost: false,
+    });
+    expect((await pushOne(client, card)).status).toBe('applied');
+    expect((await client.post(`/api/emergency/${card.id}/link`)).statusCode).toBe(201);
+    const seen = await client.put(`/api/emergency/${card.id}/seen`, {
+      upTo: '2026-12-04T09:00:00Z',
+    });
+    expect(seen.statusCode).toBe(204);
+    return card.id;
+  }
   const rowsOf = async (cardId: string, userId: string) =>
     Number(
       (
@@ -123,19 +143,23 @@ describe('seen rows leave with the member (I-25)', () => {
 
   it("leaving deletes the leaver's rows only", async () => {
     const { client, userId, cardId } = await joined();
+    const otherCard = await otherHouseholdCard(client);
     expect((await client.post(`/api/households/${w.householdId}/leave`)).statusCode).toBe(204);
     expect(await rowsOf(cardId, userId)).toBe(0);
+    expect(await rowsOf(otherCard, userId)).toBe(1);
     expect(await rowsOf(cardId, w.people.owner.userId)).toBe(1);
   });
 
   it("removal by the owner deletes the removed member's rows", async () => {
-    const { userId, cardId } = await joined();
+    const { client, userId, cardId } = await joined();
+    const otherCard = await otherHouseholdCard(client);
     const res = await w.people.owner.client.request(
       'DELETE',
       `/api/households/${w.householdId}/members/${userId}`,
     );
     expect(res.statusCode).toBe(204);
     expect(await rowsOf(cardId, userId)).toBe(0);
+    expect(await rowsOf(otherCard, userId)).toBe(1);
     expect(await rowsOf(cardId, w.people.owner.userId)).toBe(1);
   });
 

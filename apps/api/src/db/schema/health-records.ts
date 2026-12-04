@@ -94,8 +94,8 @@ export const medications = pgTable(
     doseUnit: text('dose_unit'),
     schedule: jsonb('schedule').notNull(),
     prescribedByContactId: uuid('prescribed_by_contact_id'),
-    conditionId: uuid('condition_id'),
     note: text('note'),
+    conditionId: uuid('condition_id'),
   },
   (t) => [index('medications_pet_idx').on(t.petId), versionCheck('medications', t.version)],
 );

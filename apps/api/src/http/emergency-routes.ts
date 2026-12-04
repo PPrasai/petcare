@@ -30,7 +30,12 @@ const iso = (d: Date) => d.toISOString().replace(/\.000Z$/, 'Z');
 export function registerEmergencyRoutes(app: FastifyInstance, emergency: EmergencyService): void {
   // One bucket of 60 a minute per IP, shared by the card GET and the board GET: a route's own
   // config.rateLimit gets its own store, so both routes take this one preHandler (CON-001 2.1).
-  const publicPage = app.rateLimit({ max: 60, timeWindow: '1 minute' });
+  const publicPage = app.rateLimit({
+    max: 60,
+    timeWindow: '1 minute',
+    // public paths have no actor, so this is the IP key of CON-001 2.1, with a readable bucket name
+    keyGenerator: (req) => `public-page:${req.ip}`,
+  });
 
   app.get('/api/households/:householdId/emergency-summary', limited, async (request) => ({
     cards: (
