@@ -134,6 +134,12 @@
       "commit": "8054730",
       "precacheBytes": 1210695,
       "entryChunkGzipBytes": 163926
+    },
+    {
+      "slice": "dis-013",
+      "commit": "bc4c0f0",
+      "precacheBytes": 1218529,
+      "entryChunkGzipBytes": 164236
     }
   ]
 }

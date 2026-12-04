@@ -144,7 +144,19 @@
         "Chicken"
       ],
       "ownerDisplayName": "Parikshit",
-      "ownerPhone": "+977-9800000000"
+      "ownerPhone": "+977-9800000000",
+      "board": [
+        {
+          "kind": "household",
+          "at": "2026-11-05T06:00:00Z",
+          "message": "Thank you for scanning! Momo is friendly. Please call the number above."
+        },
+        {
+          "kind": "finder",
+          "at": "2026-11-05T07:10:00Z",
+          "message": "Saw him near the temple, he ran towards the river."
+        }
+      ]
     }
   ],
   "Problem": [
@@ -154,6 +166,13 @@
       "status": 409,
       "code": "quotaExceeded",
       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736"
+    },
+    {
+      "type": "https://petcare.pprasai.io/problems/boardFull",
+      "title": "The message board is full",
+      "status": 409,
+      "code": "boardFull",
+      "traceId": "0af7651916cd43dd8448eb211c80319c"
     }
   ],
   "EmergencyLinkState": {
@@ -186,7 +205,8 @@
           "lat": 28.2096,
           "lng": 83.9596,
           "accuracyM": 18
-        }
+        },
+        "hidden": false
       },
       {
         "id": "8c2d3b4f-5e6a-4b7c-9d8e-0f1a2b3c4d5e",
@@ -196,7 +216,15 @@
         "location": {
           "lat": 28.21,
           "lng": 83.96
-        }
+        },
+        "hidden": false
+      }
+    ],
+    "notes": [
+      {
+        "id": "9d3e4c5a-6f7b-4c8d-8e9f-1a2b3c4d5e6f",
+        "at": "2026-12-04T17:20:00Z",
+        "message": "Thank you so much! I'm on my way to Lakeside now."
       }
     ]
   },
@@ -207,5 +235,12 @@
       "lng": 85.324,
       "accuracyM": 12
     }
+  },
+  "EmergencyNoteInput": {
+    "message": "Thank you so much! I'm on my way to Lakeside now."
+  },
+  "EmergencyNoteCreated": {
+    "id": "9d3e4c5a-6f7b-4c8d-8e9f-1a2b3c4d5e6f",
+    "at": "2026-12-04T17:20:00Z"
   }
 }

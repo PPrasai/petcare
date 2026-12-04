@@ -1,7 +1,7 @@
 import type { Repositories, UnitOfWork } from '../repositories';
 import { toEnvelope } from '../repositories';
 import { z } from 'zod';
-import { invalid, notFound } from './app-error';
+import { AppError, invalid, notFound } from './app-error';
 import { deviceClass } from './device-class';
 import type { DeviceClass } from './device-class';
 import { hashToken, isLinkToken, newLinkToken, sha256 } from './invite-codes';
@@ -22,7 +22,7 @@ export interface EmergencyServiceDeps {
   newId: () => string;
 }
 
-/** Scans and finder replies of the active link (CON-petcare-001 EmergencyActivity). */
+/** Scans, finder replies and notes of the active link (CON-petcare-001 EmergencyActivity). */
 export interface Activity {
   scanCount: number;
   scans: { at: Date; device: DeviceClass }[];
@@ -32,7 +32,16 @@ export interface Activity {
     message: string | null;
     contact: string | null;
     location: { lat: number; lng: number; accuracyM?: number } | null;
+    hidden: boolean;
   }[];
+  notes: { id: string; at: Date; message: string }[];
+}
+
+/** One message on the public board: no author, contact, location, device or id. */
+export interface BoardEntry {
+  kind: 'household' | 'finder';
+  at: Date;
+  message: string;
 }
 
 /** A scan from the same IP for the same token within this window is not recorded again. */
@@ -44,6 +53,15 @@ const trimmed = (max: number) =>
     .string()
     .max(max)
     .transform((v) => v.trim() || null);
+const noteInput = z.strictObject({
+  // The contract caps the raw message at 500 code points (JSON Schema maxLength and Postgres
+  // char_length both count code points, not UTF-16 units); empty after trimming is also invalid.
+  message: z
+    .string()
+    .refine((v) => [...v].length <= 500)
+    .transform((v) => v.trim())
+    .refine((v) => v.length > 0),
+});
 const finderReply = z.strictObject({
   message: trimmed(500).optional(),
   contact: trimmed(100).optional(),
@@ -105,9 +123,48 @@ export interface PublicCard {
   ownerDisplayName?: string | null;
   ownerPhone?: string | null;
   notes?: string | null;
+  board: BoardEntry[];
 }
 
 const text = (value: unknown): string | null => (typeof value === 'string' ? value : null);
+
+/**
+ * A new token for the card (hash, ciphertext when keyed, scan notice reset); its scans, replies
+ * and notes go in the same transaction. Shared by createEmergencyLink and cli regenerate-links.
+ * With `existingOnly` (the CLI) a card whose link is gone is skipped and null is returned, so a
+ * revoked link is never resurrected.
+ */
+export async function regenerateLink(
+  unitOfWork: UnitOfWork,
+  cipher: LinkCipher | null,
+  cardId: string,
+  existingOnly = false,
+): Promise<{ token: string; createdAt: Date } | null> {
+  const token = newLinkToken();
+  const sealed = cipher ? cipher.seal(cardId, token) : null;
+  const createdAt = await unitOfWork.run((repos) =>
+    existingOnly
+      ? repos.emergency.replaceExistingToken(cardId, hashToken(token), sealed)
+      : repos.emergency.replaceToken(cardId, hashToken(token), sealed),
+  );
+  return createdAt ? { token, createdAt } : null;
+}
+
+/**
+ * Operator command (CON-003 2.7.5): regenerates every card's link, lost or not, one transaction
+ * per card, no push. Returns the count only; tokens never leave this function.
+ */
+export async function regenerateAllLinks(
+  unitOfWork: UnitOfWork,
+  cipher: LinkCipher | null,
+): Promise<number> {
+  const cardIds = await unitOfWork.repositories.emergency.cardsWithLink();
+  let regenerated = 0;
+  for (const cardId of cardIds) {
+    if (await regenerateLink(unitOfWork, cipher, cardId, true)) regenerated++;
+  }
+  return regenerated;
+}
 
 /** The emergency card's public link and the minimal page behind it (CAP-14, AS I-08). */
 export function createEmergencyService(deps: EmergencyServiceDeps) {
@@ -120,6 +177,25 @@ export function createEmergencyService(deps: EmergencyServiceDeps) {
     if (!row || row.deletedAt) throw notFound();
     await directory.requireRole(userId, row.householdId, ['owner']);
     return row;
+  }
+
+  /**
+   * Message-board access (CON-003 2.7.6): the card (404), then owner or caretaker (403 for a
+   * viewer). It has its own check because caretakers cannot update the card itself.
+   */
+  async function boardCard(userId: string, cardId: string) {
+    const row = await unitOfWork.repositories.records.find('emergencyCard', cardId);
+    if (!row || row.deletedAt) throw notFound();
+    await directory.requireRole(userId, row.householdId, ['owner', 'caretaker']);
+    return row;
+  }
+
+  async function regenerate(cardId: string): Promise<{ url: string; createdAt: Date }> {
+    const { token, createdAt } = (await regenerateLink(unitOfWork, cipher, cardId)) as {
+      token: string;
+      createdAt: Date;
+    };
+    return { url: urlOf(token), createdAt };
   }
 
   /** Any member who can read the card (owner, caretaker, viewer); non-members get 404. */
@@ -201,19 +277,21 @@ export function createEmergencyService(deps: EmergencyServiceDeps) {
       }));
     },
 
-    /** Scans and replies of the active link, newest first, for every member who can read it. */
+    /** Scans, replies and notes of the active link, newest first, for every member who can read it. */
     async listActivity(userId: string, cardId: string): Promise<Activity> {
       await readableCard(userId, cardId);
-      const { scanCount, scans, replies } =
+      const { scanCount, scans, replies, notes } =
         await unitOfWork.repositories.emergency.activity(cardId);
       return {
         scanCount,
         scans,
+        notes,
         replies: replies.map((r) => ({
           id: r.id,
           at: r.at,
           message: r.message,
           contact: r.contact,
+          hidden: r.hidden,
           location:
             r.lat === null || r.lng === null
               ? null
@@ -264,15 +342,47 @@ export function createEmergencyService(deps: EmergencyServiceDeps) {
       }));
     },
 
-    /** A new token; the old one stops working and its scans and replies are deleted. */
+    /** A new token; the old one stops working and its scans, replies and notes are deleted. */
     async createLink(userId: string, cardId: string): Promise<{ url: string; createdAt: Date }> {
       await ownedCard(userId, cardId);
-      const token = newLinkToken();
-      const sealed = cipher ? cipher.seal(cardId, token) : null;
-      const createdAt = await unitOfWork.run((repos) =>
-        repos.emergency.replaceToken(cardId, hashToken(token), sealed),
-      );
-      return { url: urlOf(token), createdAt };
+      return regenerate(cardId);
+    },
+
+    /** Leaves a household note on the link's public board; returns its id and time. */
+    async createNote(
+      userId: string,
+      cardId: string,
+      body: unknown,
+    ): Promise<{ id: string; at: Date }> {
+      await boardCard(userId, cardId);
+      const parsed = noteInput.safeParse(body);
+      if (!parsed.success) throw invalid('not a valid note');
+      const message = parsed.data.message;
+      const row = { id: newId(), cardId, authorUserId: userId, message, at: clock() };
+      const outcome = await unitOfWork.run((repos) => repos.emergency.insertNote(row));
+      if (outcome === 'noLink') throw notFound();
+      if (outcome === 'full') {
+        throw new AppError('boardFull', 409, 'the board already has 50 household notes');
+      }
+      return { id: row.id, at: row.at };
+    },
+
+    async deleteNote(userId: string, cardId: string, noteId: string): Promise<void> {
+      await boardCard(userId, cardId);
+      if (!(await unitOfWork.repositories.emergency.deleteNote(cardId, noteId))) throw notFound();
+    },
+
+    /** Hides (or shows again) a finder's message on the public board. Idempotent. */
+    async setReplyHidden(
+      userId: string,
+      cardId: string,
+      replyId: string,
+      hidden: boolean,
+    ): Promise<void> {
+      await boardCard(userId, cardId);
+      if (!(await unitOfWork.repositories.emergency.setReplyHidden(cardId, replyId, hidden))) {
+        throw notFound();
+      }
     },
 
     /** The active link again, for every member who can read the card; 404 when there is none. */
@@ -293,8 +403,14 @@ export function createEmergencyService(deps: EmergencyServiceDeps) {
 
     async publicCard(token: string): Promise<PublicCard> {
       const repos = unitOfWork.repositories;
-      const { card, pet, petId, visible } = await resolve(repos, token);
-      const out: PublicCard = { isLost: card.isLost === true };
+      const { cardId, card, pet, petId, visible } = await resolve(repos, token);
+      // The board is read before the response; the scan follows it (CON-003 2.7.6).
+      const board = (await repos.emergency.board(cardId)).map(({ kind, at, message }) => ({
+        kind,
+        at,
+        message,
+      }));
+      const out: PublicCard = { isLost: card.isLost === true, board };
       if (out.isLost) {
         out.lostSince = text(card.lostSince);
         out.lostMessage = text(card.lostMessage);

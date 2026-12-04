@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
 import type { PublicEmergencyCard } from '../../application/ports/emergency-api';
 import { t } from '../../i18n/t';
 import { en } from '../../i18n/en';
@@ -9,6 +10,7 @@ import { Brand } from '../auth/AuthSide';
 import { useServices } from '../shared/services-context';
 import { useWideScreen } from '../shared/use-wide-screen';
 import { FinderForm } from './FinderForm';
+import { PublicBoard } from './PublicBoard';
 
 const FACTS = ['colour', 'markings', 'microchipId'] as const;
 const LISTS = ['allergies', 'conditions', 'medications'] as const;
@@ -33,11 +35,15 @@ function CardView({
   token,
   wide,
   onGone,
+  onSent,
+  scrollTick,
 }: {
   card: PublicEmergencyCard;
   token: string;
   wide: boolean;
   onGone: () => void;
+  onSent: () => void;
+  scrollTick: number;
 }) {
   const own = { dateFormat: 'iso', timeZone: 'UTC' } as const;
   const subtitle = [card.breed, card.species ? species(card.species) : null]
@@ -125,7 +131,8 @@ function CardView({
           ) : null}
         </div>
       ) : null}
-      <FinderForm token={token} name={card.name} onGone={onGone} />
+      <PublicBoard board={card.board ?? []} name={card.name} scrollTick={scrollTick} wide={wide} />
+      <FinderForm token={token} name={card.name} onGone={onGone} onSent={onSent} />
     </>
   );
   return (
@@ -156,34 +163,41 @@ export function PublicEmergencyPage({ token }: { token: string }) {
     retry: false,
     gcTime: 0,
   });
-  const body = card.isPending ? (
-    <main className="public">
-      <EmptyState busy>{t('public.loading')}</EmptyState>
-    </main>
-  ) : card.isError ? (
-    <main className="public">
-      <Banner tone="warn">{t('ui.loadFailed')}</Banner>
-      <div className="acts">
-        <Button variant="secondary" onClick={() => void card.refetch()}>
-          {t('ui.retry')}
-        </Button>
-      </div>
-    </main>
-  ) : !card.data ? (
-    <main className="public">
-      <EmptyState title={t('public.title')} headingLevel={1}>
-        {t('public.gone')}
-      </EmptyState>
-    </main>
-  ) : (
-    <CardView
-      card={card.data}
-      token={token}
-      wide={wide}
-      // A reply to a revoked link gets 404: the page shows Gone, as a fresh load would.
-      onGone={() => queryClient.setQueryData(['publicEmergency', token], null)}
-    />
-  );
+  const [scrollTick, setScrollTick] = useState(0);
+  // A failed refetch leaves the data in place: the error shows only when there is none.
+  const body =
+    card.data === undefined && card.isPending ? (
+      <main className="public">
+        <EmptyState busy>{t('public.loading')}</EmptyState>
+      </main>
+    ) : card.data === undefined ? (
+      <main className="public">
+        <Banner tone="warn">{t('ui.loadFailed')}</Banner>
+        <div className="acts">
+          <Button variant="secondary" onClick={() => void card.refetch()}>
+            {t('ui.retry')}
+          </Button>
+        </div>
+      </main>
+    ) : !card.data ? (
+      <main className="public">
+        <EmptyState title={t('public.title')} headingLevel={1}>
+          {t('public.gone')}
+        </EmptyState>
+      </main>
+    ) : (
+      <CardView
+        card={card.data}
+        token={token}
+        wide={wide}
+        scrollTick={scrollTick}
+        // After a send the board is read again, so the finder's own message shows; a failed
+        // fetch changes nothing (SPEC-petcare-003 5.6.6).
+        onSent={() => void card.refetch().then((r) => r.isSuccess && setScrollTick((n) => n + 1))}
+        // A reply to a revoked link gets 404: the page shows Gone, as a fresh load would.
+        onGone={() => queryClient.setQueryData(['publicEmergency', token], null)}
+      />
+    );
   // From 860 px a top bar sits above the page, which fills the window (S-04).
   return wide ? (
     <div className="pubwrap">

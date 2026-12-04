@@ -734,7 +734,7 @@ paths:
     post:
       tags: [emergency]
       operationId: createEmergencyLink
-      summary: Create or regenerate the public link for an emergency card (owner); regenerating deletes the card's scans and replies
+      summary: Create or regenerate the public link for an emergency card (owner); regenerating deletes the card's scans, replies and notes
       responses:
         '201':
           description: New link (encode in the QR code)
@@ -759,7 +759,7 @@ paths:
     delete:
       tags: [emergency]
       operationId: revokeEmergencyLink
-      summary: Revoke the link (owner); deletes the card's scans and replies
+      summary: Revoke the link (owner); deletes the card's scans, replies and notes
       responses:
         '204': { description: Revoked }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -771,7 +771,7 @@ paths:
     get:
       tags: [emergency]
       operationId: listEmergencyActivity
-      summary: Scans and finder replies since the link was made, newest first, at most 100 of each (any member who can read the card)
+      summary: Scans, finder replies and household notes since the link was made, newest first, at most 100 scans, 100 replies and 50 notes (any member who can read the card)
       responses:
         '200':
           description: Activity
@@ -780,6 +780,68 @@ paths:
               schema: { $ref: '#/components/schemas/EmergencyActivity' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
+  /api/emergency/{cardId}/notes:
+    parameters:
+      - { name: cardId, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [emergency]
+      operationId: createEmergencyNote
+      summary: 'Leave a message for finders on the active link''s public board (owner or caretaker; viewer 403). The message is trimmed; empty after trimming is 400. 404 when the card has no active link. 409 boardFull when the link already has 50 household notes'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EmergencyNoteInput' }
+      responses:
+        '201':
+          description: Note stored; it is on the public board from now on
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EmergencyNoteCreated' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: The link already has 50 household notes (code boardFull)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+  /api/emergency/{cardId}/notes/{noteId}:
+    parameters:
+      - { name: cardId, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: noteId, in: path, required: true, schema: { type: string, format: uuid } }
+    delete:
+      tags: [emergency]
+      operationId: deleteEmergencyNote
+      summary: Delete a household note, whoever wrote it (owner or caretaker; viewer 403); 404 when the note is not on this card
+      responses:
+        '204': { description: Deleted }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/emergency/{cardId}/replies/{replyId}/hidden:
+    parameters:
+      - { name: cardId, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: replyId, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      tags: [emergency]
+      operationId: hideEmergencyReply
+      summary: Hide a finder's message from the public board (owner or caretaker; viewer 403). Idempotent; hiding a hidden reply keeps its first hidden time. 404 when the reply is not on this card
+      responses:
+        '204': { description: Hidden }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [emergency]
+      operationId: showEmergencyReply
+      summary: Show a hidden finder message on the public board again (owner or caretaker; viewer 403). Idempotent. 404 when the reply is not on this card
+      responses:
+        '204': { description: Shown }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /api/public/emergency/{token}:
     parameters:
       - { name: token, in: path, required: true, schema: { type: string, pattern: '^[A-Za-z0-9_-]{43}$' } }
@@ -787,7 +849,7 @@ paths:
       tags: [emergency]
       operationId: getPublicEmergencyCard
       security: []
-      summary: Only fields in visibleFields; 60 requests/min per IP; Cache-Control no-store
+      summary: Only fields in visibleFields, plus the link's message board; 60 requests/min per IP; Cache-Control no-store
       responses:
         '200':
           description: Public card
@@ -907,7 +969,7 @@ components:
         status: { type: integer }
         code:
           enum: [invalid, unauthenticated, forbidden, badOrigin, notFound, conflict, soleOwner, lastOwner, quotaExceeded,
-                 unsupportedType, tooLarge, rateLimited, cursorExpired, internal]
+                 unsupportedType, tooLarge, rateLimited, cursorExpired, boardFull, internal]
         detail: { type: string }
         traceId: { type: string, pattern: '^[0-9a-f]{32}$' }
         errors:
@@ -1162,7 +1224,7 @@ components:
     EmergencyActivity:
       type: object
       additionalProperties: false
-      required: [scanCount, scans, replies]
+      required: [scanCount, scans, replies, notes]
       properties:
         scanCount: { type: integer, minimum: 0, description: 'All scans since the link was made, even beyond the 100 listed' }
         scans:
@@ -1181,7 +1243,7 @@ components:
           items:
             type: object
             additionalProperties: false
-            required: [id, at, message, contact, location]
+            required: [id, at, message, contact, location, hidden]
             properties:
               id: { type: string, format: uuid }
               at: { type: string, format: date-time }
@@ -1191,6 +1253,44 @@ components:
                 oneOf:
                   - type: 'null'
                   - { $ref: '#/components/schemas/FinderLocation' }
+              hidden: { type: boolean, description: 'true: the message is not on the public board (v0.3.0)' }
+        notes:
+          type: array
+          maxItems: 50
+          description: (v0.3.0) Household notes on the public board, newest first. No author is returned
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, at, message]
+            properties:
+              id: { type: string, format: uuid }
+              at: { type: string, format: date-time }
+              message: { type: string, minLength: 1, maxLength: 500 }
+
+    EmergencyNoteInput:
+      type: object
+      additionalProperties: false
+      required: [message]
+      properties:
+        message: { type: string, minLength: 1, maxLength: 500, description: Trimmed by the server; empty after trimming is 400 invalid }
+
+    EmergencyNoteCreated:
+      type: object
+      additionalProperties: false
+      required: [id, at]
+      properties:
+        id: { type: string, format: uuid }
+        at: { type: string, format: date-time }
+
+    BoardEntry:
+      type: object
+      additionalProperties: false
+      required: [kind, at, message]
+      description: 'One message on the public board. Carries no author, contact, location, device or id'
+      properties:
+        kind: { enum: [household, finder] }
+        at: { type: string, format: date-time }
+        message: { type: string, minLength: 1, maxLength: 500 }
 
     FinderLocation:
       type: object
@@ -1214,10 +1314,15 @@ components:
     PublicEmergencyCard:
       type: object
       additionalProperties: false
-      required: [isLost]
-      description: Each optional property is present only if its field is in visibleFields
+      required: [isLost, board]
+      description: Each optional property is present only if its field is in visibleFields. board is always present
       properties:
         isLost: { type: boolean }
+        board:
+          type: array
+          maxItems: 50
+          description: '(v0.3.0) The link''s message board, oldest first: the 50 newest of household notes and finder replies that have a message and are not hidden. Empty when there are none'
+          items: { $ref: '#/components/schemas/BoardEntry' }
         lostSince: { type: [string, 'null'], format: date-time }
         lostMessage: { type: [string, 'null'] }
         hasPhoto: { type: boolean }

@@ -147,6 +147,8 @@ export const emergencyReplies = pgTable(
     lat: numeric('lat', { precision: 7, scale: 4, mode: 'number' }),
     lng: numeric('lng', { precision: 8, scale: 4, mode: 'number' }),
     accuracyM: integer('accuracy_m'),
+    /** Set by a household member to take the message off the public board (CON-003 2.7.6). */
+    hiddenAt: timestamp('hidden_at', tz),
   },
   (t) => [
     index('emergency_replies_card_idx').on(t.cardId, t.at.desc().nullsFirst()),
@@ -164,5 +166,23 @@ export const emergencyReplies = pgTable(
       'emergency_replies_something_check',
       sql`${t.message} IS NOT NULL OR ${t.contact} IS NOT NULL OR ${t.lat} IS NOT NULL`,
     ),
+  ],
+);
+
+/** Household messages for finders on the public board; the author is never public. */
+export const emergencyNotes = pgTable(
+  'emergency_notes',
+  {
+    id: uuid('id').primaryKey(),
+    cardId: uuid('card_id')
+      .notNull()
+      .references(() => emergencyCards.id, { onDelete: 'cascade' }),
+    authorUserId: text('author_user_id').notNull(),
+    message: text('message').notNull(),
+    at: timestamp('at', tz).notNull().defaultNow(),
+  },
+  (t) => [
+    index('emergency_notes_card_idx').on(t.cardId, t.at.desc().nullsFirst()),
+    check('emergency_notes_message_check', sql`char_length(${t.message}) BETWEEN 1 AND 500`),
   ],
 );

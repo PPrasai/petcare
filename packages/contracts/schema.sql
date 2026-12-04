@@ -1,4 +1,4 @@
--- PetCare Postgres schema (CON-petcare-003 v0.2.0, normative; supersedes CON-petcare-002, expand-only deltas; v0.2.0 adds the DIS-petcare-010 emergency link, scans and replies). Target: PostgreSQL 17, database "petcare".
+-- PetCare Postgres schema (CON-petcare-003 v0.3.0, normative; supersedes CON-petcare-002, expand-only deltas; v0.2.0 adds the DIS-petcare-010 emergency link, scans and replies; v0.3.0 adds the DIS-petcare-013 message board). Target: PostgreSQL 17, database "petcare".
 -- Implementation expresses this in Drizzle (apps/api/src/db/schema/*.ts); the generated migration must produce
 -- an equivalent schema (checked by the schema-diff test, SPEC §5). Better Auth's own tables (user, session,
 -- account, verification) are created by its Drizzle adapter schema and are NOT redefined here; "user".id is text.
@@ -261,9 +261,21 @@ CREATE TABLE emergency_replies (
   accuracy_m   integer CHECK (accuracy_m BETWEEN 0 AND 100000),
   CHECK ((lat IS NULL) = (lng IS NULL)),
   CHECK (accuracy_m IS NULL OR lat IS NOT NULL),
-  CHECK (message IS NOT NULL OR contact IS NOT NULL OR lat IS NOT NULL)
+  CHECK (message IS NOT NULL OR contact IS NOT NULL OR lat IS NOT NULL),
+  hidden_at    timestamptz                -- v0.3.0: set by a household member to take the message off the public board
 );
 CREATE INDEX emergency_replies_card_idx ON emergency_replies (card_id, at DESC);
+
+-- Household messages for finders on the public board (v0.3.0, DIS-petcare-013). Server-only, never synced.
+-- author_user_id is kept for the household's own record and is never public.
+CREATE TABLE emergency_notes (
+  id             uuid PRIMARY KEY,
+  card_id        uuid NOT NULL REFERENCES emergency_cards(id) ON DELETE CASCADE,
+  author_user_id text NOT NULL,
+  message        text NOT NULL CHECK (char_length(message) BETWEEN 1 AND 500),
+  at             timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX emergency_notes_card_idx ON emergency_notes (card_id, at DESC);
 
 -- ---------- Sync bookkeeping ----------
 CREATE TABLE change_log (

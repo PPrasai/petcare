@@ -1256,12 +1256,32 @@
     font-weight: 600;
   }
   /* S-33 Scans and messages */
+  [data-area='activity'] form + p.muted {
+    margin-top: 12px;
+  }
   .line .reply {
     display: flex;
     flex-direction: column;
     gap: 2px;
   }
   .line .reply .msg {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  /* S-04 Messages (SPEC-petcare-003 5.6.6) */
+  ul.msgs {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  ul.msgs li {
+    padding: 10px 0;
+  }
+  ul.msgs li + li {
+    border-top: 1px solid var(--line);
+  }
+  ul.msgs p {
+    margin: 4px 0 0;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
@@ -2821,8 +2841,11 @@
   }
   .two[data-layout='public'] {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-template-areas: 'id found' 'id medical' 'help help';
+    grid-template-areas: 'id found' 'id medical' 'board help';
     grid-template-rows: auto auto minmax(0, 1fr);
+  }
+  .two[data-layout='public']:not(:has(> [data-area='board'])) {
+    grid-template-areas: 'id found' 'id medical' 'help help';
   }
   .two[data-layout='auth'] {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2873,6 +2896,9 @@
   }
   [data-area='help'] {
     grid-area: help;
+  }
+  [data-area='board'] {
+    grid-area: board;
   }
   [data-area='steps'] {
     grid-area: steps;
@@ -2960,8 +2986,11 @@
   }
   .two[data-layout='public'] {
     grid-template-columns: minmax(0, 1.2fr) repeat(2, minmax(0, 1fr));
-    grid-template-areas: 'id found medical' 'id help help';
+    grid-template-areas: 'id found medical' 'id board help';
     grid-template-rows: auto minmax(0, 1fr);
+  }
+  .two[data-layout='public']:not(:has(> [data-area='board'])) {
+    grid-template-areas: 'id found medical' 'id help help';
   }
   .two[data-layout='auth'] {
     grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
@@ -2974,6 +3003,15 @@
   }
 }
 @container content (min-width: 600px) {
+  /* The board and the form share the last row: each fills it and scrolls inside, so a tall form
+     never runs under the footer. */
+  .two[data-layout='public'] [data-area='board'],
+  .two[data-layout='public']:has(> [data-area='board']) [data-area='help'] {
+    align-self: stretch;
+    min-height: 0;
+    max-height: none;
+    overflow: auto;
+  }
   .two[data-layout='settings'] [data-area],
   .two[data-layout='emergency'] [data-area] {
     min-height: 0;

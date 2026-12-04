@@ -1,15 +1,25 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useId, useState } from 'react';
+import type { FormEvent } from 'react';
+import { EmergencyError } from '../../application/ports/emergency-api';
 import type { EmergencyActivity as Activity } from '../../application/ports/emergency-api';
 import { t } from '../../i18n/t';
-import { Banner, Card, Disclosure, EmptyState, Line, SectionHeader } from '../../ui';
+import { activeHousehold, useSessionStore } from '../../state/session';
+import { Banner, Button, Card, Disclosure, EmptyState, Line, SectionHeader } from '../../ui';
 import { useServices } from '../shared/services-context';
 import { useNow } from '../shared/use-now';
+import { useToastStore } from '../shared/toast';
 import { relativeTime } from '../shared/when';
 
 /** On a phone the list shows this many, then "Show all" for the rest (SPEC-petcare-003 5.6.4). */
 const FIRST = 10;
 
+const NOTE_MAX = 500;
+/** The counter shows from this many characters, as on the finder form. */
+const COUNTER_FROM = 400;
+
 type Entry =
+  | { kind: 'note'; at: string; key: string; note: NonNullable<Activity['notes']>[number] }
   | { kind: 'scan'; at: string; key: string; scan: Activity['scans'][number] }
   | { kind: 'reply'; at: string; key: string; reply: Activity['replies'][number] };
 
@@ -26,7 +36,16 @@ function Contact({ value }: { value: string }) {
 const mapUrl = ({ lat, lng }: { lat: number; lng: number }) =>
   `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lng}#map=17/${lat}/${lng}`;
 
-function EntryLine({ entry, now }: { entry: Entry; now: Date }) {
+interface Actions {
+  /** Owners and caretakers in an account session (SPEC-petcare-003 5.6.7). */
+  canAct: boolean;
+  /** Ids of the notes and replies whose request is running. */
+  busy: ReadonlySet<string>;
+  deleteNote: (id: string) => void;
+  toggleReply: (id: string, hidden: boolean) => void;
+}
+
+function EntryLine({ entry, now, actions }: { entry: Entry; now: Date; actions: Actions }) {
   const when = <span className="muted">{relativeTime(entry.at, now)}</span>;
   if (entry.kind === 'scan') {
     return (
@@ -38,10 +57,49 @@ function EntryLine({ entry, now }: { entry: Entry; now: Date }) {
       />
     );
   }
-  const { message, contact, location } = entry.reply;
+  if (entry.kind === 'note') {
+    const { id, message } = entry.note;
+    return (
+      <Line
+        title={t('emergency.noteTitle')}
+        sub={
+          <span className="reply">
+            <span className="msg">{message}</span>
+          </span>
+        }
+        aside={when}
+        actions={
+          actions.canAct ? (
+            <button
+              type="button"
+              className="linkbtn"
+              aria-label={t('emergency.noteDeleteLabel', { time: relativeTime(entry.at, now) })}
+              disabled={actions.busy.has(id)}
+              onClick={() => actions.deleteNote(id)}
+            >
+              {t('form.delete')}
+            </button>
+          ) : undefined
+        }
+      />
+    );
+  }
+  const { id, message, contact, location, hidden } = entry.reply;
+  // A reply without a message is not on the board whatever `hidden` says: no pill, no button.
+  const onBoard = Boolean(message);
   return (
     <Line
-      title={t('emergency.replyTitle')}
+      title={
+        <>
+          {t('emergency.replyTitle')}
+          {onBoard && hidden ? (
+            <>
+              {' '}
+              <span className="pill">{t('emergency.hiddenPill')}</span>
+            </>
+          ) : null}
+        </>
+      }
       sub={
         <span className="reply">
           {message ? <span className="msg">{message}</span> : null}
@@ -54,7 +112,101 @@ function EntryLine({ entry, now }: { entry: Entry; now: Date }) {
         </span>
       }
       aside={when}
+      actions={
+        onBoard && actions.canAct ? (
+          <button
+            type="button"
+            className="linkbtn"
+            disabled={actions.busy.has(id)}
+            onClick={() => actions.toggleReply(id, hidden === true)}
+          >
+            {hidden ? t('emergency.show') : t('emergency.hide')}
+          </button>
+        ) : undefined
+      }
     />
+  );
+}
+
+/** The composer: a household note for the public board (SPEC-petcare-003 5.6.7). */
+function NoteComposer({ cardId }: { cardId: string }) {
+  const { emergency } = useServices();
+  const queries = useQueryClient();
+  const showToast = useToastStore((s) => s.show);
+  const id = useId();
+  const [text, setText] = useState('');
+  const [posting, setPosting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const errorId = `${id}-error`;
+  const hintId = `${id}-hint`;
+  const countId = `${id}-count`;
+
+  async function post(event: FormEvent) {
+    event.preventDefault();
+    const message = text.trim();
+    if (!message) {
+      setError(t('emergency.noteEmpty'));
+      return;
+    }
+    setError(null);
+    setPosting(true);
+    try {
+      await emergency.createNote(cardId, message);
+      setText('');
+      void queries.invalidateQueries({ queryKey: ['emergency-activity', cardId] });
+      showToast(t('emergency.notePosted'));
+    } catch (failure) {
+      const kind = failure instanceof EmergencyError ? failure.kind : 'other';
+      if (kind === 'notFound') {
+        // The link was revoked meanwhile: the card goes with it.
+        void queries.invalidateQueries({ queryKey: ['emergency-link', cardId] });
+        void queries.invalidateQueries({ queryKey: ['emergency-activity', cardId] });
+      } else {
+        setError(t(kind === 'boardFull' ? 'emergency.boardFull' : 'emergency.noteError'));
+      }
+    } finally {
+      setPosting(false);
+    }
+  }
+
+  return (
+    <form className="stack" onSubmit={(e) => void post(e)} noValidate>
+      <div className="fld">
+        <label className="label" htmlFor={`${id}-note`}>
+          {t('emergency.noteLabel')}
+        </label>
+        <textarea
+          id={`${id}-note`}
+          rows={3}
+          maxLength={NOTE_MAX}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          aria-describedby={[
+            hintId,
+            error ? errorId : '',
+            text.length >= COUNTER_FROM ? countId : '',
+          ]
+            .filter(Boolean)
+            .join(' ')}
+        />
+        <span id={hintId} className="muted">
+          {t('emergency.noteHint')}
+        </span>
+        {text.length >= COUNTER_FROM ? (
+          <span id={countId} className="muted count">
+            {text.length}/{NOTE_MAX}
+          </span>
+        ) : null}
+      </div>
+      {error ? (
+        <p id={errorId} className="err" role="alert">
+          {error}
+        </p>
+      ) : null}
+      <Button type="submit" disabled={posting} aria-busy={posting || undefined}>
+        {t('emergency.notePost')}
+      </Button>
+    </form>
   );
 }
 
@@ -65,14 +217,60 @@ function EntryLine({ entry, now }: { entry: Entry; now: Date }) {
 export function EmergencyActivity({ cardId, wide }: { cardId: string; wide: boolean }) {
   const { emergency } = useServices();
   const now = useNow();
+  const queries = useQueryClient();
+  const showToast = useToastStore((s) => s.show);
+  // Not `useCan`: it is false for caretakers on emergencyCard (SPEC-petcare-003 5.6.7).
+  const role = useSessionStore((s) => activeHousehold(s)?.role);
+  const demo = useSessionStore((s) => s.demo);
+  const canAct = !demo && (role === 'owner' || role === 'caretaker');
+  const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const activity = useQuery({
     queryKey: ['emergency-activity', cardId],
     queryFn: () => emergency.listActivity(cardId),
     refetchOnWindowFocus: 'always',
     refetchInterval: 60_000,
   });
+  const refresh = () =>
+    void queries.invalidateQueries({ queryKey: ['emergency-activity', cardId] });
+  /** Runs one button's request: disabled while it runs, then `done` or an error toast. */
+  const work = async (id: string, request: () => Promise<void>, done: string, gone = false) => {
+    setBusy((set) => new Set(set).add(id));
+    try {
+      await request();
+      refresh();
+      showToast(done);
+    } catch (failure) {
+      // A note that is already gone (404) only needs the list read again.
+      if (gone && failure instanceof EmergencyError && failure.kind === 'notFound') refresh();
+      else showToast(t('emergency.noteError'));
+    } finally {
+      setBusy((set) => {
+        const next = new Set(set);
+        next.delete(id);
+        return next;
+      });
+    }
+  };
+  const actions: Actions = {
+    canAct,
+    busy,
+    deleteNote: (id) =>
+      void work(id, () => emergency.deleteNote(cardId, id), t('emergency.noteDeleted'), true),
+    toggleReply: (id, hidden) =>
+      void work(
+        id,
+        () => (hidden ? emergency.showReply(cardId, id) : emergency.hideReply(cardId, id)),
+        t(hidden ? 'emergency.shownToast' : 'emergency.hiddenToast'),
+      ),
+  };
   const entries: Entry[] = activity.data
     ? [
+        ...(activity.data.notes ?? []).map((note) => ({
+          kind: 'note' as const,
+          at: note.at,
+          key: note.id,
+          note,
+        })),
         ...activity.data.scans.map((scan, i) => ({
           kind: 'scan' as const,
           at: scan.at,
@@ -94,6 +292,7 @@ export function EmergencyActivity({ cardId, wide }: { cardId: string; wide: bool
   return (
     <Card data-area="activity">
       <SectionHeader title={t('emergency.activityTitle')} />
+      {canAct ? <NoteComposer cardId={cardId} /> : null}
       {activity.isPending ? (
         <EmptyState busy>{t('ui.loading')}</EmptyState>
       ) : activity.isError ? (
@@ -109,14 +308,14 @@ export function EmergencyActivity({ cardId, wide }: { cardId: string; wide: bool
           </p>
           <ul data-testid="emergency-activity">
             {shown.map((entry) => (
-              <EntryLine key={entry.key} entry={entry} now={now} />
+              <EntryLine key={entry.key} entry={entry} now={now} actions={actions} />
             ))}
           </ul>
           {rest.length > 0 ? (
             <Disclosure title={t('emergency.showAll')}>
               <ul>
                 {rest.map((entry) => (
-                  <EntryLine key={entry.key} entry={entry} now={now} />
+                  <EntryLine key={entry.key} entry={entry} now={now} actions={actions} />
                 ))}
               </ul>
             </Disclosure>

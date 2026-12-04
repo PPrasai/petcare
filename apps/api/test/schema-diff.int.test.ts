@@ -91,8 +91,8 @@ describe('migrations match schema.sql (I-11)', () => {
     expect(b.constraints).toEqual(a.constraints);
   });
 
-  it('creates 33 tables from schema.sql', async () => {
+  it('creates 34 tables from schema.sql', async () => {
     const a = await describeSchema(fromSql.url);
-    expect(new Set(a.columns.map((c) => c.table_name)).size).toBe(33);
+    expect(new Set(a.columns.map((c) => c.table_name)).size).toBe(34);
   });
 });

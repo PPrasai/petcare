@@ -1,4 +1,5 @@
-export type EmergencyErrorKind = 'offline' | 'forbidden' | 'notFound' | 'rateLimited' | 'other';
+export type EmergencyErrorKind =
+  'offline' | 'forbidden' | 'notFound' | 'rateLimited' | 'boardFull' | 'other';
 
 export class EmergencyError extends Error {
   constructor(readonly kind: EmergencyErrorKind) {
@@ -37,6 +38,15 @@ export interface PublicEmergencyCard {
   ownerDisplayName?: string | null;
   ownerPhone?: string | null;
   notes?: string | null;
+  /** The link's message board, oldest first. Missing from an older server: read it as empty. */
+  board?: BoardEntry[];
+}
+
+/** One message on the public board: no author, contact, location or id. */
+export interface BoardEntry {
+  kind: 'household' | 'finder';
+  at: string;
+  message: string;
 }
 
 export type DeviceClass = 'android' | 'iphone' | 'ipad' | 'desktop' | 'other';
@@ -51,7 +61,11 @@ export interface EmergencyActivity {
     message: string | null;
     contact: string | null;
     location: { lat: number; lng: number; accuracyM?: number } | null;
+    /** True when the message is off the public board. */
+    hidden?: boolean;
   }[];
+  /** Household notes on the public board, newest first. */
+  notes?: { id: string; at: string; message: string }[];
 }
 
 /** What a finder sends: at least one of the three. */
@@ -68,6 +82,12 @@ export interface EmergencyApi {
   getLink(cardId: string): Promise<EmergencyLinkState | null>;
   revokeLink(cardId: string): Promise<void>;
   listActivity(cardId: string): Promise<EmergencyActivity>;
+  /** Leaves a household note on the public board. `boardFull` on the 409. */
+  createNote(cardId: string, message: string): Promise<{ id: string; at: string }>;
+  deleteNote(cardId: string, noteId: string): Promise<void>;
+  /** Takes a finder's message off the public board (idempotent). */
+  hideReply(cardId: string, replyId: string): Promise<void>;
+  showReply(cardId: string, replyId: string): Promise<void>;
   /** Throws EmergencyError: `notFound` when the link is gone, `rateLimited` after 5 an hour. */
   sendReply(token: string, reply: FinderReply): Promise<void>;
   /** The public card behind a token, or null when the link is unknown or revoked. */

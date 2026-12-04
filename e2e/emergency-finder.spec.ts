@@ -103,7 +103,9 @@ test('a scan and a reply reach the owner, with one push each (QA-47)', async ({
     await finder.getByRole('button', { name: 'Share my location' }).click();
     await expect(finder.getByText(/^Location added \(about 18 m\)$/)).toBeVisible();
     expect(await geoCalls(finder)).toBe(1);
-    await finder.getByLabel('Message for the owner').fill('Found her by the park gate.');
+    await finder
+      .getByLabel('Message (anyone with this tag can read it)')
+      .fill('Found her by the park gate.');
     await finder.getByRole('button', { name: 'Send to the owner' }).click();
     await expect(finder.getByRole('status')).toHaveText('Sent. Thank you for helping.');
   } finally {
@@ -166,7 +168,7 @@ test('the notice comes first, the form is accessible, and empty or refused input
           await finder.goto(path);
           const help = finder.locator('[data-area="help"]');
           const notice = help.getByText(
-            'The owner sees the time you opened this page and your device type. Location and message are sent only if you choose.',
+            'The owner sees the time you opened this page and your device type. Your message is shown on this page to anyone with this tag. Your location and phone or email go only to the owner.',
           );
           await expect(notice, cell).toBeVisible();
           // The notice is above the form, in reading order and on screen.

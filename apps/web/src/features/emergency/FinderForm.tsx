@@ -22,10 +22,13 @@ export function FinderForm({
   token,
   name,
   onGone,
+  onSent,
 }: {
   token: string;
   name: string | undefined;
   onGone: () => void;
+  /** Called after the server accepted the reply (204); the page fetches the board again. */
+  onSent?: () => void;
 }) {
   const { emergency } = useServices();
   const id = useId();
@@ -81,6 +84,7 @@ export function FinderForm({
     try {
       await emergency.sendReply(token, reply);
       setSent(true);
+      onSent?.();
     } catch (failure) {
       const kind = failure instanceof EmergencyError ? failure.kind : 'other';
       if (kind === 'notFound') onGone();
