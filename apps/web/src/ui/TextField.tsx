@@ -1,11 +1,12 @@
 import { useId } from 'react';
-import type { InputHTMLAttributes, ReactNode } from 'react';
+import type { InputHTMLAttributes, ReactNode, Ref } from 'react';
 
 interface TextFieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'id'> {
   label: string;
   error?: string | undefined;
   /** A control drawn inside the input's right edge, such as a show-password button. */
   after?: ReactNode;
+  ref?: Ref<HTMLInputElement>;
 }
 
 /** A labelled input. The label is always visible; an error is announced and linked. */

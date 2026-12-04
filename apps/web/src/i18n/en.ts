@@ -1064,8 +1064,10 @@ export const en = {
   'emergency.qrPlaceholder': 'Create a link to get the code.',
   'emergency.copy': 'Copy public link',
   'emergency.copied': 'Link copied',
-  'emergency.microchip': 'Microchip',
-  'emergency.notAdded': 'Not added',
+  // DIS-petcare-017: the S-33 microchip line (SPEC-petcare-003 5.7.9).
+  'emergency.microchipLine': 'Microchip: {id}',
+  'emergency.microchipNone': 'Microchip: not added',
+  'emergency.addMicrochip': 'Add microchip number',
   // P1b-4: pet profile panels
   'pet.editDetails': 'Edit details',
   'pet.noDetails': 'No details yet. Add a breed, birthday or microchip number.',

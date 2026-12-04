@@ -1,4 +1,5 @@
 import { useForm } from '@tanstack/react-form';
+import { useEffect, useRef } from 'react';
 import { z } from 'zod';
 import { SEXES, SIZES, SPECIES } from '../../application/pet-form';
 import type { PetFormValues } from '../../application/pet-form';
@@ -14,6 +15,8 @@ interface PetFormProps {
   submitLabel: string;
   onSubmit: (values: PetFormValues) => Promise<void>;
   onCancel?: () => void;
+  /** Move focus to this input once the form is on screen (S-33's "Add microchip number"). */
+  focusField?: 'microchipId';
 }
 
 type TextName = {
@@ -21,11 +24,18 @@ type TextName = {
 }[keyof PetFormValues];
 
 /** The pet profile form, used to add a pet and to edit one. */
-export function PetForm({ initial, submitLabel, onSubmit, onCancel }: PetFormProps) {
+export function PetForm({ initial, submitLabel, onSubmit, onCancel, focusField }: PetFormProps) {
   const form = useForm({
     defaultValues: initial,
     onSubmit: async ({ value }) => onSubmit(value),
   });
+
+  const focusRef = useRef<HTMLInputElement>(null);
+  // After the effects of the sheet around the form, which opens its dialog (and picks its own
+  // first control) in the same commit.
+  useEffect(() => {
+    if (focusField) queueMicrotask(() => focusRef.current?.focus());
+  }, [focusField]);
 
   const text = (name: TextName, label: MessageKey, type: 'text' | 'date' = 'text') => (
     <form.Field name={name}>
@@ -33,6 +43,7 @@ export function PetForm({ initial, submitLabel, onSubmit, onCancel }: PetFormPro
         <TextField
           label={t(label)}
           type={type}
+          {...(name === focusField ? { ref: focusRef } : {})}
           value={field.state.value}
           onChange={(e) => field.handleChange(e.target.value as never)}
           onBlur={field.handleBlur}

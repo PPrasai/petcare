@@ -27,10 +27,12 @@ export function PetEditSheet({
   pet,
   open,
   onClose,
+  focusField,
 }: {
   pet: StoredRecord;
   open: boolean;
   onClose: () => void;
+  focusField?: 'microchipId';
 }) {
   const { pets } = useServices();
   const show = useToastStore((s) => s.show);
@@ -42,6 +44,7 @@ export function PetEditSheet({
         initial={pets.formValues(pet)}
         submitLabel={t('petForm.saveChanges')}
         onCancel={onClose}
+        {...(focusField ? { focusField } : {})}
         onSubmit={async (values) => {
           await pets.update(pet.id, values);
           show(t('pet.saved', { name: values.name.trim() || name }));
