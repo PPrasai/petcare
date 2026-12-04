@@ -206,24 +206,44 @@ describe('the reunion dialog', () => {
     expect(screen.queryByText('Lost mode is off for Momo')).toBeNull();
   });
 
-  it('keeps the one toast even when the closing dialog reports a close', async () => {
-    api.createLink.mockResolvedValue({
-      url: 'https://app.test/e/new',
-      createdAt: '2026-12-04T10:00:00Z',
-    });
+  it('while the new link is being made, Keep, Escape and a native close do nothing; then one toast and focus', async () => {
+    let finish: (link: { url: string; createdAt: string }) => void = () => undefined;
+    api.createLink.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
     mount();
     await turnOff();
     const box = await dialog();
-    fireEvent.click(
-      within(screen.getByRole('dialog', { name: 'Momo is home!' })).getByRole('button', {
-        name: 'Make a new link',
-      }),
+    const inDialog = within(box);
+    fireEvent.click(inDialog.getByRole('button', { name: 'Make a new link' }));
+    await waitFor(() =>
+      expect(
+        (inDialog.getByRole('button', { name: 'Keep this link' }) as HTMLButtonElement).disabled,
+      ).toBe(true),
     );
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fireEvent.click(inDialog.getByRole('button', { name: 'Keep this link' }));
+    // Escape: the native `cancel` event must be refused; a stray `close` must not count as Keep.
+    const cancel = new Event('cancel', { cancelable: true });
+    act(() => {
+      box.dispatchEvent(cancel);
+    });
+    expect(cancel.defaultPrevented).toBe(true);
     act(() => {
       box.dispatchEvent(new Event('close'));
     });
+    expect(screen.getByRole('dialog', { name: 'Momo is home!' })).toBeTruthy();
+    expect(toasts).toEqual([]);
+
+    await act(async () => {
+      finish({ url: 'https://app.test/e/new', createdAt: '2026-12-04T10:00:00Z' });
+    });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(toasts).toEqual(['New link ready']);
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Print card' })),
+    );
   });
 
   it('an error keeps the dialog open with an inline alert; both buttons still work', async () => {

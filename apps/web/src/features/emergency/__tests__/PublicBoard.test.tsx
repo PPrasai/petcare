@@ -153,6 +153,35 @@ describe('after a finder sends', () => {
     expect(screen.getByRole('heading', { name: 'Momo' })).toBeTruthy();
   });
 
+  it('on the desktop tier the board panel scrolls to its end after the refetch (F13-36)', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('min-width: 860px'),
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(777);
+    api.publicCard.mockResolvedValueOnce(
+      card({ board: [{ kind: 'household', at: AT, message: 'Call us' }] }),
+    );
+    api.sendReply.mockResolvedValue(undefined);
+    const { container } = mount();
+    await screen.findByText('Call us');
+    const panel = container.querySelector('[data-area="board"]') as HTMLElement;
+    expect(panel.scrollTop).toBe(0);
+    api.publicCard.mockResolvedValue(
+      card({
+        board: [
+          { kind: 'household', at: AT, message: 'Call us' },
+          { kind: 'finder', at: AT, message: 'I have your dog' },
+        ],
+      }),
+    );
+    await send();
+    await screen.findByText('I have your dog');
+    await waitFor(() => expect(panel.scrollTop).toBe(777));
+    vi.restoreAllMocks();
+  });
+
   it('shows the load-failed banner only when there is no data at all', async () => {
     api.publicCard.mockRejectedValue(new EmergencyError('offline'));
     mount();

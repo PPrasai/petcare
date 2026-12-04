@@ -34,7 +34,8 @@ export function ReunionDialog({
   const [failed, setFailed] = useState(false);
 
   const keep = () => {
-    if (finished.current) return;
+    // While the new link is being made, neither Keep nor Escape nor the backdrop may close it.
+    if (finished.current || busy) return;
     finished.current = true;
     onKeep();
   };
@@ -59,7 +60,12 @@ export function ReunionDialog({
   };
 
   return (
-    <Dialog open title={t('emergency.reunionTitle', { name: petName })} onClose={keep}>
+    <Dialog
+      open
+      title={t('emergency.reunionTitle', { name: petName })}
+      onClose={keep}
+      onCancel={(event) => busy && event.preventDefault()}
+    >
       <p>{t('emergency.reunionBody')}</p>
       {failed ? (
         <p className="err" role="alert">
@@ -70,7 +76,7 @@ export function ReunionDialog({
         <Button disabled={busy} aria-busy={busy || undefined} onClick={() => void makeNew()}>
           {t('emergency.newLink')}
         </Button>
-        <Button variant="secondary" onClick={keep}>
+        <Button variant="secondary" disabled={busy} onClick={keep}>
           {t('emergency.reunionKeep')}
         </Button>
       </div>

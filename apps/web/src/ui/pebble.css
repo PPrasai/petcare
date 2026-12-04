@@ -1256,6 +1256,9 @@
     font-weight: 600;
   }
   /* S-33 Scans and messages */
+  [data-area='activity'] form + p.muted {
+    margin-top: 12px;
+  }
   .line .reply {
     display: flex;
     flex-direction: column;
@@ -3003,7 +3006,7 @@
   /* The board and the form share the last row: each fills it and scrolls inside, so a tall form
      never runs under the footer. */
   .two[data-layout='public'] [data-area='board'],
-  .two[data-layout='public'] [data-area='help'] {
+  .two[data-layout='public']:has(> [data-area='board']) [data-area='help'] {
     align-self: stretch;
     min-height: 0;
     max-height: none;
