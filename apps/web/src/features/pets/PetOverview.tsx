@@ -28,10 +28,13 @@ export function PetEditSheet({
   open,
   onClose,
   focusField,
+  onSaved,
 }: {
   pet: StoredRecord;
   open: boolean;
   onClose: () => void;
+  /** Called once the changes are saved, just before the sheet closes. */
+  onSaved?: () => void;
   focusField?: 'microchipId';
 }) {
   const { pets } = useServices();
@@ -48,6 +51,7 @@ export function PetEditSheet({
         onSubmit={async (values) => {
           await pets.update(pet.id, values);
           show(t('pet.saved', { name: values.name.trim() || name }));
+          onSaved?.();
           onClose();
         }}
       />

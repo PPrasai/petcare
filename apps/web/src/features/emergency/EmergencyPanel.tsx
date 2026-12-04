@@ -137,9 +137,10 @@ export function EmergencyPanel({ pet }: { pet: StoredRecord }) {
   const [error, setError] = useState('');
   const [reunion, setReunion] = useState(false);
   // The microchip number sheet (SPEC-petcare-003 5.7.9). The button is gone once a number is
-  // saved, so focus goes to the hero's heading after a save; a cancel gives focus back to it.
+  // saved, so focus goes to the hero's heading once a save has closed the sheet and the number
+  // has arrived; a cancel leaves focus to the sheet's own return. No timing is involved.
   const [chipSheet, setChipSheet] = useState(false);
-  const chipClosedAt = useRef(0);
+  const chipSaved = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
   // Where focus goes once its button exists: the dialog's opener is replaced by another button.
   const focusNext = useRef<'lost' | 'print' | null>(null);
@@ -172,11 +173,11 @@ export function EmergencyPanel({ pet }: { pet: StoredRecord }) {
   const lost = data?.data.isLost === true;
   const microchip = text(pet.data.microchipId);
   useEffect(() => {
-    if (microchip !== '' && Date.now() - chipClosedAt.current < 5000) {
-      chipClosedAt.current = 0;
+    if (chipSaved.current && !chipSheet && microchip !== '') {
+      chipSaved.current = false;
       heading.current?.focus();
     }
-  }, [microchip]);
+  }, [microchip, chipSheet]);
   const owner = canEdit;
 
   const run = async (work: () => Promise<void>) => {
@@ -302,7 +303,14 @@ export function EmergencyPanel({ pet }: { pet: StoredRecord }) {
             {microchip ? (
               t('emergency.microchipLine', { id: microchip })
             ) : canEditPet ? (
-              <button type="button" className="linkbtn" onClick={() => setChipSheet(true)}>
+              <button
+                type="button"
+                className="linkbtn"
+                onClick={() => {
+                  chipSaved.current = false;
+                  setChipSheet(true);
+                }}
+              >
                 {t('emergency.addMicrochip')}
               </button>
             ) : (
@@ -592,10 +600,10 @@ export function EmergencyPanel({ pet }: { pet: StoredRecord }) {
         pet={pet}
         open={chipSheet}
         focusField="microchipId"
-        onClose={() => {
-          chipClosedAt.current = Date.now();
-          setChipSheet(false);
+        onSaved={() => {
+          chipSaved.current = true;
         }}
+        onClose={() => setChipSheet(false)}
       />
       <Sheet
         open={losing}
