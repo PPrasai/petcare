@@ -1,5 +1,5 @@
 import { Workbox } from 'workbox-window';
-import { useUpdateStore } from './update-store';
+import { useUpdateStore } from '../state/update-store';
 
 const HOUR_MS = 60 * 60_000;
 
@@ -18,6 +18,7 @@ export function registerServiceWorker(): void {
   if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return;
   const wb = new Workbox('/sw.js');
   workbox = wb;
+  useUpdateStore.getState().setApply(applyUpdate);
   // Also fires for a worker that was already waiting before this page registered
   // (`wasWaitingBeforeRegister`).
   wb.addEventListener('waiting', () => {

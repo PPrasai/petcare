@@ -1,6 +1,5 @@
-import { applyUpdate } from '../../app/pwa';
-import { useUpdateStore } from '../../app/update-store';
 import { t } from '../../i18n/t';
+import { useUpdateStore } from '../../state/update-store';
 import { Button } from '../../ui';
 
 /**
@@ -9,11 +8,12 @@ import { Button } from '../../ui';
  */
 export function UpdateBanner() {
   const ready = useUpdateStore((s) => s.updateReady);
+  const apply = useUpdateStore((s) => s.apply);
   if (!ready) return null;
   return (
     <div role="status" className="banner upd">
       <span>{t('app.updateReady')}</span>
-      <Button onClick={() => applyUpdate()}>{t('app.updateReload')}</Button>
+      <Button onClick={() => apply()}>{t('app.updateReload')}</Button>
     </div>
   );
 }

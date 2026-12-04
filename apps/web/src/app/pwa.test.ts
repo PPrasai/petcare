@@ -29,7 +29,7 @@ let documentListeners: Record<string, (() => void)[]> = {};
 async function load() {
   vi.resetModules();
   const pwa = await import('./pwa');
-  const { useUpdateStore } = await import('./update-store');
+  const { useUpdateStore } = await import('../state/update-store');
   return { ...pwa, store: useUpdateStore };
 }
 const becomeVisible = () => {
@@ -70,6 +70,12 @@ describe('registerServiceWorker', () => {
     registerServiceWorker();
     expect(FakeWorkbox.last?.url).toBe('/sw.js');
     expect(FakeWorkbox.last?.register).toHaveBeenCalledTimes(1);
+  });
+
+  it('hands applyUpdate to the update store, which the banner calls', async () => {
+    const { registerServiceWorker, applyUpdate, store } = await load();
+    registerServiceWorker();
+    expect(store.getState().apply).toBe(applyUpdate);
   });
 
   it('a waiting worker sets updateReady', async () => {
