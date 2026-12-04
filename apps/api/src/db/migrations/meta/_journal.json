@@ -29,6 +29,13 @@
       "when": 1796370909574,
       "tag": "0003_emergency_link_scans",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796391063234,
+      "tag": "0004_emergency_message_board",
+      "breakpoints": true
     }
   ]
 }
