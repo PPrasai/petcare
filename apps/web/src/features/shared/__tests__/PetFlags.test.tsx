@@ -20,7 +20,7 @@ import type { Services } from '../../../application/services';
 import { useSessionStore } from '../../../state/session';
 import { FinderPreview } from '../../emergency/FinderPreview';
 import { PetRow } from '../../home/PetRow';
-import { LostPill, NewsLine } from '../PetFlags';
+import { LostPill, NewsLine, PassedLabel } from '../PetFlags';
 import { PetAvatar } from '../PetAvatar';
 import { useEmergencySummaryPoll, usePetFlags } from '../pet-flags';
 import { ServicesProvider } from '../services-context';
@@ -32,6 +32,7 @@ const pet = (id: string): StoredRecord =>
   ({ id, data: { name: `Pet ${id}`, species: 'dog' } }) as unknown as StoredRecord;
 
 const lostPetIds = vi.fn<(householdId: string) => Promise<string[]>>();
+const petList = vi.fn<(householdId: string) => Promise<StoredRecord[]>>();
 const summary = vi.fn<(householdId: string) => Promise<EmergencySummary>>();
 const entry = (petId: string, newScans: number, newMessages: number, newLocations: number) => ({
   cardId: `c-${petId}`,
@@ -46,6 +47,8 @@ beforeEach(() => {
   lostPetIds.mockReset();
   lostPetIds.mockResolvedValue(['p1']);
   summary.mockReset();
+  petList.mockReset();
+  petList.mockResolvedValue([]);
   summary.mockResolvedValue({ cards: [] });
   useSessionStore
     .getState()
@@ -74,6 +77,7 @@ async function mount(ui: ReactNode, defaults: Record<string, unknown> = {}) {
         value={
           {
             emergency: { lostPetIds, summary },
+            pets: { list: petList },
             files: { open: async () => null },
           } as unknown as Services
         }
@@ -92,6 +96,7 @@ function Probe({ id }: { id: string }) {
       data-testid="probe"
       data-lost={String(flags.lost)}
       data-news={flags.news ? JSON.stringify(flags.news) : 'null'}
+      data-passed={String(flags.passed)}
     >
       {id}
     </p>
@@ -457,5 +462,88 @@ describe('PetAvatar news', () => {
     );
     await vi.waitFor(() => expect(document.querySelectorAll('.ndot')).toHaveLength(1));
     expect(screen.getByText('New tag activity')).toBeTruthy();
+  });
+});
+
+// QA-57 (b), SPEC-petcare-003 5.8.4: a pet that passed away.
+const passedPet = (id: string, reason = 'deceased'): StoredRecord =>
+  ({
+    id,
+    data: {
+      name: `Pet ${id}`,
+      species: 'dog',
+      archivedAt: '2026-06-01T00:00:00Z',
+      archivedReason: reason,
+    },
+  }) as unknown as StoredRecord;
+
+describe('usePetFlags passed', () => {
+  it('is passed for a pet archived as deceased, and wins over lost and news', async () => {
+    petList.mockResolvedValue([passedPet('p1'), passedPet('p2', 'rehomed')]);
+    summary.mockResolvedValue({ cards: [entry('p1', 2, 1, 1), entry('p2', 1, 0, 0)] });
+    lostPetIds.mockResolvedValue(['p1', 'p2']);
+    await mount(
+      <>
+        <Probe id="p1" />
+        <Probe id="p2" />
+      </>,
+    );
+    await vi.waitFor(() => {
+      const [first, second] = screen.getAllByTestId('probe');
+      expect(first?.dataset.passed).toBe('true');
+      expect(second?.dataset.passed).toBe('false');
+      // The rehomed pet keeps its lost flag and news; the one that passed away has neither.
+      expect(second?.dataset.lost).toBe('true');
+      expect(second?.dataset.news).not.toBe('null');
+    });
+    const first = screen.getAllByTestId('probe')[0];
+    expect(first?.dataset.lost).toBe('false');
+    expect(first?.dataset.news).toBe('null');
+  });
+
+  it('PassedAvatar: the care dot and the lost ring are not drawn', async () => {
+    petList.mockResolvedValue([passedPet('p1')]);
+    lostPetIds.mockResolvedValue(['p1']);
+    await mount(
+      <>
+        <Probe id="p1" />
+        <PetAvatar pet={passedPet('p1')} size={44} dot="overdue" />
+      </>,
+    );
+    await vi.waitFor(() => expect(document.querySelector('.avwrap.passed')).not.toBeNull());
+    expect(document.querySelector('.avwrap.lost')).toBeNull();
+    expect(document.querySelector('.sdot')).toBeNull();
+    expect(document.querySelector('.ndot')).toBeNull();
+    expect(document.querySelector('.halo')).not.toBeNull();
+  });
+});
+
+describe('PassedLabel', () => {
+  it('shows "Passed away" for a pet that passed away and nothing for another', async () => {
+    petList.mockResolvedValue([passedPet('p1'), pet('p2')]);
+    await mount(
+      <>
+        <Probe id="p1" />
+        <PassedLabel petId="p1" />
+        <PassedLabel petId="p2" />
+      </>,
+    );
+    await vi.waitFor(() => expect(document.querySelector('.passed-label')).not.toBeNull());
+    expect(document.querySelectorAll('.passed-label')).toHaveLength(1);
+    expect(document.querySelector('.passed-label')?.textContent).toBe('Passed away');
+    expect(document.querySelector('.passed-label')?.getAttribute('aria-hidden')).toBeNull();
+  });
+
+  it('is aria-hidden where the avatar in the same link already says it', async () => {
+    petList.mockResolvedValue([passedPet('p1')]);
+    await mount(
+      <>
+        <Probe id="p1" />
+        <PassedLabel petId="p1" hidden />
+      </>,
+    );
+    await vi.waitFor(() =>
+      expect(document.querySelector('.passed-label')?.getAttribute('aria-hidden')).toBe('true'),
+    );
   });
 });

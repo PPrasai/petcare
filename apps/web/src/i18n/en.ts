@@ -1088,7 +1088,7 @@ export const en = {
   'pet.saved': 'Saved {name}',
   'pet.archiveTitle': 'Archive {name}?',
   'pet.archiveBody':
-    'Archived pets move off Home into “Archived”. Their history is kept and you can restore them.',
+    'Archived pets move off Home into “Archived”. Their reminders stop. Their history is kept and you can restore them.',
   'pet.restored': '{name} is back on Home',
   'form.added': 'Added {name}',
   'form.edit': 'Edit',
@@ -1188,6 +1188,21 @@ export const en = {
   'med.for': 'For',
   'med.forNone': 'Not linked',
   'med.forLine': 'For: {name}',
+  'pet.passedBody':
+    '{name} will move to “Remembered”. Reminders stop. Every record is kept, and you can restore {name}.',
+  'pet.passedOn': 'Date',
+  'pet.passedLostOff': 'Lost mode will be turned off.',
+  'pet.passedOnInvalid': 'Pick a date on or before today.',
+  'pet.passedRevoke': 'Also turn off the tag link. Its messages are deleted.',
+  'pet.passedRevokeOffline': "You can turn off the tag link later from {name}'s emergency card.",
+  'pet.revokeFailed': "The tag link is still on. You can turn it off from {name}'s emergency card.",
+  'pet.openEmergency': 'Emergency card',
+  'pet.passedBanner': '{name} passed away on {date}. Every record is kept.',
+  'pet.passedBannerNoDate': '{name} passed away. Every record is kept.',
+  'pet.passedLabel': 'Passed away',
+  'pet.passedA11y': 'Passed away',
+  'home.remembered': 'Remembered',
+  'home.rememberedCount': '{count}',
 } as const;
 
 export type MessageKey = keyof typeof en;

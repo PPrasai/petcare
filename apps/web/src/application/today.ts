@@ -81,6 +81,10 @@ export function buildToday(all: StoredRecord[], opts: TodayOptions): TodayView {
   const live = all.filter((r) => r.deletedAt === null);
   const envelopes = live.map(asEnvelope);
   const byId = new Map(live.map((r) => [r.id, r]));
+  // CON-petcare-003 2.6: an archived pet has no due items (its records stay in the Care list).
+  const archivedPets = new Set(
+    live.filter((r) => r.type === 'pet' && r.data.archivedAt).map((r) => r.id),
+  );
   const petName = (id: string | null): string | null =>
     id ? String(byId.get(id)?.data.name ?? '') || null : null;
   const today = instantToLocalDate(opts.now.getTime(), opts.tz);
@@ -108,6 +112,7 @@ export function buildToday(all: StoredRecord[], opts: TodayOptions): TodayView {
   const view: TodayView = { overdue: [], today: [], upcoming: [], snoozed: [], done: [] };
   for (const o of occurrences) {
     if (opts.petId !== null && o.petId !== opts.petId) continue;
+    if (o.petId !== null && archivedPets.has(o.petId)) continue;
     const source = byId.get(o.sourceId);
     if (!source) continue;
     const k = keyOf(o.sourceType, o.sourceId, o.occurrenceAt);

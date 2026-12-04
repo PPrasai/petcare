@@ -73,3 +73,18 @@ export function LostPill({
     </span>
   );
 }
+
+/**
+ * "Passed away", small and quiet, after a pet's name; nothing for any other pet. Where the same
+ * link holds the avatar (the Remembered rows) it is `aria-hidden`, so the name is read once with
+ * the avatar's hidden text.
+ */
+export function PassedLabel({ petId, hidden }: { petId: string; hidden?: boolean }) {
+  const { passed } = usePetFlags(petId);
+  if (!passed) return null;
+  return (
+    <span className="passed-label" aria-hidden={hidden ? 'true' : undefined}>
+      {t('pet.passedLabel')}
+    </span>
+  );
+}

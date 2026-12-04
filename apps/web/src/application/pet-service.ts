@@ -2,7 +2,7 @@ import { getEntity } from '@petcare/domain';
 import { changedFields, formToPetData, petToForm, withoutEmpty } from './pet-form';
 import type { ArchiveReason, PetFormValues } from './pet-form';
 import type { IdGenerator } from './ports/runtime';
-import type { NewRecord, RecordStore, StoredRecord } from './ports/record-store';
+import type { NewRecord, RecordStore, StoredRecord, WriteOp } from './ports/record-store';
 
 export class InvalidInput extends Error {
   constructor(readonly path: string) {
@@ -77,16 +77,58 @@ export class PetService {
     return this.records.update('pet', id, fields);
   }
 
-  /** Archives a pet (kept with all its history) or restores it (reason null). */
-  async archive(id: string, reason: ArchiveReason | null): Promise<StoredRecord> {
-    await this.requirePet(id);
-    return this.records.update(
-      'pet',
-      id,
-      reason === null
-        ? { archivedAt: null, archivedReason: null }
-        : { archivedAt: new Date().toISOString(), archivedReason: reason },
+  /**
+   * Archives a pet (kept with all its history) or restores it (reason null). Restoring and any
+   * reason but "deceased" clear `passedOn`. "Passed away" needs `passedOn` (a date; the dialog
+   * checks that it is not after today) and, in the same local transaction, turns lost mode off on the pet's card, as "Mark
+   * found" does (CON-petcare-003 2.5.4).
+   */
+  async archive(
+    id: string,
+    reason: ArchiveReason | null,
+    passedOn?: string,
+    now: Date = new Date(),
+  ): Promise<StoredRecord> {
+    const pet = await this.requirePet(id);
+    if (reason === null) {
+      return this.records.update('pet', id, {
+        archivedAt: null,
+        archivedReason: null,
+        passedOn: null,
+      });
+    }
+    if (reason !== 'deceased') {
+      return this.records.update('pet', id, {
+        archivedAt: now.toISOString(),
+        archivedReason: reason,
+        passedOn: null,
+      });
+    }
+    if (!passedOn || !/^\d{4}-\d{2}-\d{2}$/.test(passedOn)) {
+      throw new InvalidInput('passedOn');
+    }
+    const ops: WriteOp[] = [
+      {
+        op: 'update',
+        type: 'pet',
+        id,
+        fields: { archivedAt: now.toISOString(), archivedReason: 'deceased', passedOn },
+      },
+    ];
+    const cards = await this.records.list('emergencyCard', pet.householdId);
+    const card = cards.find(
+      (c) => c.deletedAt === null && c.data.petId === id && c.data.isLost === true,
     );
+    if (card) {
+      ops.push({
+        op: 'update',
+        type: 'emergencyCard',
+        id: card.id,
+        fields: { isLost: false, lostSince: null, lostMessage: null },
+      });
+    }
+    await this.records.writeMany(pet.householdId, ops);
+    return (await this.get(id)) ?? pet;
   }
 
   private async requirePet(id: string): Promise<StoredRecord> {

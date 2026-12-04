@@ -20,7 +20,9 @@ export function EmergencyPage({ petId }: { petId?: string | undefined }) {
     enabled: householdId !== '',
   });
   const choices = (list.data ?? []).filter((p) => !p.data.archivedAt);
-  const pet = choices.find((p) => p.id === petId) ?? choices[0];
+  // An archived pet is shown when `?pet=` names it (its banner links here); the chips stay active-only.
+  const named = (list.data ?? []).find((p) => p.id === petId && p.deletedAt === null);
+  const pet = named ?? choices[0];
 
   const chips =
     choices.length > 1 ? (
@@ -45,8 +47,7 @@ export function EmergencyPage({ petId }: { petId?: string | undefined }) {
         ))}
       </div>
     ) : null;
-  const none =
-    list.isSuccess && choices.length === 0 ? <EmptyState>{t('pets.empty')}</EmptyState> : null;
+  const none = list.isSuccess && !pet ? <EmptyState>{t('pets.empty')}</EmptyState> : null;
 
   return (
     <>
