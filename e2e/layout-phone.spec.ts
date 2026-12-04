@@ -146,12 +146,18 @@ test('swiping inside an open dialog keeps the dialog and its input, and the tab'
   await expect(dialog).toBeVisible();
   await expect(vaccine).toHaveValue('Rabies');
 
+  // The page behind an open dialog does not scroll.
+  const pageOverflow = () =>
+    page.evaluate(() => getComputedStyle(document.documentElement).overflow);
+  expect(await pageOverflow()).toBe('hidden');
+
   // A swipe on the backdrop does nothing either; a tap there closes the dialog.
   await swipe(page, { x: 330, y: 20 }, { x: 60, y: 20 });
   await expect(dialog).toBeVisible();
   await expect(tab('Health')).toHaveAttribute('aria-selected', 'true');
   await page.mouse.click(195, 20);
   await expect(dialog).toHaveCount(0);
+  expect(await pageOverflow()).not.toBe('hidden');
   await expect(tab('Health')).toHaveAttribute('aria-selected', 'true');
 });
 

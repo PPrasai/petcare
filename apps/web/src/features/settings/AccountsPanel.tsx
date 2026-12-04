@@ -12,14 +12,15 @@ import {
   Pill,
   SectionHeader,
   Sheet,
+  PasswordField,
   SheetHead,
-  TextField,
 } from '../../ui';
 import { useDemo } from '../shared/demo';
 import { useServices } from '../shared/services-context';
 import { useToastStore } from '../shared/toast';
 
-const MIN_PASSWORD = 8;
+/** The server's minimum (apps/api/src/infra/auth.ts `minPasswordLength`). */
+const MIN_PASSWORD = 10;
 const NO_PROVIDERS: string[] = [];
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -39,6 +40,7 @@ export function SignInCard({ demoNoteId }: { demoNoteId: string }) {
   const [open, setOpen] = useState(false);
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
+  const [repeat, setRepeat] = useState('');
   const [note, setNote] = useState('');
   const [sheetNote, setSheetNote] = useState('');
   const hasPassword = accounts.data?.hasPassword ?? false;
@@ -69,6 +71,7 @@ export function SignInCard({ demoNoteId }: { demoNoteId: string }) {
   const openSheet = () => {
     setCurrent('');
     setNext('');
+    setRepeat('');
     setSheetNote('');
     setOpen(true);
   };
@@ -78,6 +81,10 @@ export function SignInCard({ demoNoteId }: { demoNoteId: string }) {
     setSheetNote('');
     if (next.length < MIN_PASSWORD) {
       setSheetNote(t('settings.accounts.short', { min: MIN_PASSWORD }));
+      return;
+    }
+    if (repeat !== next) {
+      setSheetNote(t('auth.passwordMismatch'));
       return;
     }
     try {
@@ -165,20 +172,30 @@ export function SignInCard({ demoNoteId }: { demoNoteId: string }) {
         <form aria-label={passwordLabel} onSubmit={(e) => void submitPassword(e)}>
           {sheetNote ? <Banner tone="warn">{sheetNote}</Banner> : null}
           {hasPassword ? (
-            <TextField
-              type="password"
+            <PasswordField
               autoComplete="current-password"
               label={t('settings.accounts.current')}
+              showLabel={t('auth.showPassword')}
+              hideLabel={t('auth.hidePassword')}
               value={current}
               onChange={(e) => setCurrent(e.target.value)}
             />
           ) : null}
-          <TextField
-            type="password"
+          <PasswordField
             autoComplete="new-password"
             label={t('settings.accounts.new')}
+            showLabel={t('auth.showPassword')}
+            hideLabel={t('auth.hidePassword')}
             value={next}
             onChange={(e) => setNext(e.target.value)}
+          />
+          <PasswordField
+            autoComplete="new-password"
+            label={t('settings.accounts.repeat')}
+            showLabel={t('auth.showPassword')}
+            hideLabel={t('auth.hidePassword')}
+            value={repeat}
+            onChange={(e) => setRepeat(e.target.value)}
           />
           <Button type="submit">{t('settings.accounts.savePassword')}</Button>
         </form>

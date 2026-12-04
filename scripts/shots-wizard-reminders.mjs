@@ -18,7 +18,8 @@ for (const [w, h] of [
   await page.goto('/sign-up');
   await page.getByLabel('Your name').fill('Shot Person');
   await page.getByLabel('Email').fill(`shot-${w}-${Date.now()}@example.test`);
-  await page.getByLabel('Password').fill('correct-horse-battery');
+  await page.getByLabel('Password', { exact: true }).fill('correct-horse-battery');
+  await page.getByLabel('Repeat password', { exact: true }).fill('correct-horse-battery');
   await page.getByRole('button', { name: 'Create account' }).click();
   await page.getByRole('navigation', { name: 'Main' }).waitFor();
   await page.getByRole('link', { name: 'Add a pet' }).first().click();

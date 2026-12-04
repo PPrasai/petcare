@@ -624,6 +624,44 @@
     flex-direction: column;
     gap: 6px;
   }
+  /* An input with a control on its right edge (the show-password eye). */
+  .fldin {
+    position: relative;
+  }
+  .fldin > input {
+    padding-right: 52px;
+  }
+  .eyebtn {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 48px;
+    height: 100%;
+    min-height: 44px;
+    display: grid;
+    place-items: center;
+    background: none;
+    border: 0;
+    border-radius: var(--r);
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .eyebtn:hover,
+  .eyebtn[aria-pressed='true'] {
+    color: var(--ink);
+  }
+  .eyebtn:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -4px;
+  }
+  /* While a modal is open the page behind it does not scroll (a native modal does not stop it). */
+  html:has(dialog[open]) {
+    overflow: hidden;
+  }
+  dialog,
+  dialog .sheet {
+    overscroll-behavior: contain;
+  }
   .row2 {
     display: grid;
     grid-template-columns: 1fr 1fr;

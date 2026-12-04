@@ -13,7 +13,8 @@ export async function signUp(page: Page, label = 'e2e') {
   await page.goto('/sign-up');
   await page.getByLabel('Your name').fill(`${label} Person`);
   await page.getByLabel('Email').fill(email);
-  await page.getByLabel('Password').fill('correct-horse-battery');
+  await page.getByLabel('Password', { exact: true }).fill('correct-horse-battery');
+  await page.getByLabel('Repeat password', { exact: true }).fill('correct-horse-battery');
   await page.getByRole('button', { name: 'Create account' }).click();
   await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
   return email;

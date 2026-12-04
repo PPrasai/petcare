@@ -6047,7 +6047,12 @@
     "    form",
     "      div.fld +",
     "        label.label",
-    "        input",
+    "        div.fldin",
+    "          input",
+    "          button.eyebtn",
+    "            svg.i",
+    "              path",
+    "              circle",
     "      button.btn.primary"
   ],
   "S-29 password sheet@820x1180": [
@@ -6098,7 +6103,12 @@
     "    form",
     "      div.fld +",
     "        label.label",
-    "        input",
+    "        div.fldin",
+    "          input",
+    "          button.eyebtn",
+    "            svg.i",
+    "              path",
+    "              circle",
     "      button.btn.primary"
   ],
   "S-30 delete dialog@390x844": [

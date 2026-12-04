@@ -218,7 +218,8 @@ test('a viewer sees the pet but has no camera badge', async ({ page, browser }) 
   await viewer.goto('/sign-up');
   await viewer.getByLabel('Your name').fill('Viewer Person');
   await viewer.getByLabel('Email').fill(uniqueEmail('photoviewer'));
-  await viewer.getByLabel('Password').fill('correct-horse-battery');
+  await viewer.getByLabel('Password', { exact: true }).fill('correct-horse-battery');
+  await viewer.getByLabel('Repeat password', { exact: true }).fill('correct-horse-battery');
   await viewer.getByRole('button', { name: 'Create account' }).click();
   await expect(viewer.getByRole('navigation', { name: 'Main' })).toBeVisible();
   await viewer.goto('/join');
