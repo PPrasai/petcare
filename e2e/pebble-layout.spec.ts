@@ -27,6 +27,8 @@ const BLOCKS = [
   '.plist',
   '.back',
   '.ph',
+  // The always-present live region of the finder page's board (DIS-petcare-015 F3): visually hidden, so no block.
+  '.vh',
 ];
 
 /** The expected track count by (rounded) content width, for every width the shell can give main. */
