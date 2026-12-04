@@ -21,7 +21,7 @@ export const medication = defineEntity({
   type: 'medication',
   kind: 'mergeable',
   schema: medicationData,
-  refs: { petId: 'pet', prescribedByContactId: 'contact' },
+  refs: { petId: 'pet', prescribedByContactId: 'contact', conditionId: 'condition' },
   fileRefs: [],
   parent: 'petId',
   dueSource: { kind: 'schedule' },

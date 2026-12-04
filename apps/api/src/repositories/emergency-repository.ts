@@ -394,7 +394,9 @@ export function createEmergencyRepository(db: Db) {
         .where(and(eq(medications.petId, petId), isNull(medications.deletedAt)));
       return {
         allergies: found.filter((c) => c.kind === 'allergy').map((c) => c.name),
-        conditions: found.filter((c) => c.kind !== 'allergy').map((c) => c.name),
+        conditions: found
+          .filter((c) => c.kind === 'chronic' || c.kind === 'other')
+          .map((c) => c.name),
         medications: meds.map((m) => {
           const endOn = (m.schedule as { endOn?: string | null } | null)?.endOn;
           return { name: m.name, endOn: endOn ?? null };
