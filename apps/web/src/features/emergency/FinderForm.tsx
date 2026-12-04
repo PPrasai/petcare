@@ -29,8 +29,11 @@ export function FinderForm({
   token: string;
   name: string | undefined;
   onGone: () => void;
-  /** Called after the server accepted the reply (204); the page fetches the board again. */
-  onSent?: () => void;
+  /**
+   * Called after the server accepted the reply (204); the page fetches the board again. `message`
+   * is the trimmed text that was sent, undefined for a contact-only or location-only reply.
+   */
+  onSent?: (message: string | undefined) => void;
   /** Reports whether the form holds typed text that was not sent (message or contact). */
   onDirtyChange?: (dirty: boolean) => void;
   /** The link is gone but the finder had typed text: keep the form, say so, and disable Send. */
@@ -48,13 +51,17 @@ export function FinderForm({
   const errorId = `${id}-error`;
   const messageBox = useRef<HTMLTextAreaElement>(null);
   const focusMessage = useRef(false);
+  const sentLine = useRef<HTMLParagraphElement>(null);
+  const goneId = `${id}-gone`;
   const dirty = !sent && (message.trim() !== '' || contact.trim() !== '');
   useEffect(() => {
     onDirtyChange?.(dirty);
   }, [dirty, onDirtyChange]);
-  // "Send another message" shows the form again, then moves focus to the message box.
+  // The form is replaced by the Sent view (focus would fall to the page) and back: focus follows,
+  // to the Sent line after a send, to the message box after "Send another message".
   useEffect(() => {
-    if (focusMessage.current && !sent) {
+    if (sent) sentLine.current?.focus();
+    else if (focusMessage.current) {
       focusMessage.current = false;
       messageBox.current?.focus();
     }
@@ -113,7 +120,7 @@ export function FinderForm({
     try {
       await emergency.sendReply(token, reply);
       setSent(true);
-      onSent?.();
+      onSent?.(reply.message);
     } catch (failure) {
       const kind = failure instanceof EmergencyError ? failure.kind : 'other';
       if (kind === 'notFound') onGone();
@@ -129,10 +136,14 @@ export function FinderForm({
         <h2>{title}</h2>
       </div>
       <p className="muted">{t('public.notice')}</p>
-      {closed ? <Banner tone="warn">{t('public.gone')}</Banner> : null}
+      {closed ? (
+        <Banner id={goneId} tone="warn">
+          {t('public.gone')}
+        </Banner>
+      ) : null}
       {sent ? (
         <>
-          <p role="status" className="sent">
+          <p role="status" className="sent" ref={sentLine} tabIndex={-1}>
             {t('public.sent')}
           </p>
           <p className="muted">{t('public.checkBack')}</p>
@@ -209,7 +220,12 @@ export function FinderForm({
               {error}
             </p>
           ) : null}
-          <Button type="submit" disabled={sending || closed} aria-busy={sending || undefined}>
+          <Button
+            type="submit"
+            disabled={sending || closed}
+            aria-busy={sending || undefined}
+            aria-describedby={closed ? goneId : undefined}
+          >
             {t('public.send')}
           </Button>
         </form>

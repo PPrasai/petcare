@@ -3,7 +3,10 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import type { FormEvent } from 'react';
 import { EmergencyError } from '../../application/ports/emergency-api';
-import type { EmergencyActivity as Activity } from '../../application/ports/emergency-api';
+import type {
+  EmergencyActivity as Activity,
+  EmergencySummary,
+} from '../../application/ports/emergency-api';
 import { t } from '../../i18n/t';
 import { activeHousehold, useSessionStore } from '../../state/session';
 import { Banner, Button, Card, Disclosure, EmptyState, Line, SectionHeader } from '../../ui';
@@ -279,6 +282,16 @@ export function EmergencyActivity({ cardId, wide }: { cardId: string; wide: bool
       if (document.visibilityState !== 'visible' || upTo === null || upToAt === null) return;
       const key = `${cardId}|${upTo}`;
       if ((seenSent.current.get(cardId) ?? -Infinity) >= upTo || seenBusy.current.has(key)) return;
+      // The summary already says it was seen up to here (a reopened S-33 shows its cached list
+      // first): no PUT, and no summary read, for a time that is stored.
+      const stored = queries
+        .getQueriesData<EmergencySummary>({ queryKey: ['emergency-summary'] })
+        .flatMap(([, data]) => data?.cards ?? [])
+        .find((card) => card.cardId === cardId)?.seenAt;
+      if (stored && Date.parse(stored) >= upTo) {
+        seenSent.current.set(cardId, upTo);
+        return;
+      }
       seenBusy.current.add(key);
       emergency
         .markSeen(cardId, upToAt)

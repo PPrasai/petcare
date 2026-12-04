@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, focusManager } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EmergencyError } from '../../../application/ports/emergency-api';
@@ -34,7 +34,10 @@ const card = (over: Partial<PublicEmergencyCard> = {}): PublicEmergencyCard => (
 });
 
 function mount() {
-  const client = new QueryClient();
+  // The app's own defaults (app/runtime.ts): a missing `staleTime: 0` on the board would show.
+  const client = new QueryClient({
+    defaultOptions: { queries: { networkMode: 'always', staleTime: Infinity, retry: false } },
+  });
   return render(
     <QueryClientProvider client={client}>
       <ServicesProvider value={{ emergency: api } as unknown as Services}>
@@ -251,6 +254,17 @@ describe('after sending, the finder can send again', () => {
     type('Second');
     fireEvent.click(screen.getByRole('button', { name: 'Send to the owner' }));
     expect(await screen.findByRole('alert')).toBeTruthy();
+  });
+
+  it('moves focus to the Sent line after a send', async () => {
+    api.publicCard.mockResolvedValue(card({ board: [] }));
+    api.sendReply.mockResolvedValue(undefined);
+    mount();
+    await screen.findByRole('heading', { name: 'Momo' });
+    type('I have your dog');
+    fireEvent.click(screen.getByRole('button', { name: 'Send to the owner' }));
+    const line = await screen.findByText('Sent. Thank you for helping.');
+    await waitFor(() => expect(document.activeElement).toBe(line));
   });
 
   it("does not announce 'new message' for the finder's own message", async () => {
@@ -499,5 +513,194 @@ describe('the board refreshes while the page is open (QA-53 b)', () => {
       await screen.findByText('On my way');
       expect(panel.scrollTop).toBe(100);
     });
+  });
+});
+
+describe("the live region and the finder's own message (DIS-petcare-018)", () => {
+  const type = (label: string, text: string) =>
+    fireEvent.change(screen.getByLabelText(label), { target: { value: text } });
+  const MESSAGE = 'Message (anyone with this tag can read it)';
+  const CONTACT = 'Your phone or email (optional)';
+  const sendButton = () => screen.getByRole('button', { name: 'Send to the owner' });
+  const announced = () =>
+    screen.getAllByRole('status').some((e) => e.textContent === 'New message on the board');
+  const refocus = async () => {
+    await act(async () => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+  };
+  const T0 = '2026-12-05T10:00:00.000Z';
+  const T1 = '2026-12-05T10:01:00.000Z';
+  const T2 = '2026-12-05T10:02:00.000Z';
+
+  it('renders the live region while the board is empty, and keeps the same element when the first entry comes', async () => {
+    api.publicCard.mockResolvedValue(card({ board: [] }));
+    const { container } = mount();
+    await screen.findByRole('heading', { name: 'Momo' });
+    const region = container.querySelector('p.vh[role="status"]');
+    expect(region).not.toBeNull();
+    api.publicBoard.mockResolvedValue({
+      isLost: false,
+      board: [{ kind: 'household', at: T1, message: 'Call us' }],
+    });
+    await refocus();
+    await screen.findByText('Call us');
+    expect(container.querySelector('p.vh[role="status"]')).toBe(region);
+    await waitFor(() => expect(region?.textContent).toBe('New message on the board'));
+  });
+
+  it("is silent for the finder's own message alone", async () => {
+    api.publicCard.mockResolvedValue(
+      card({ board: [{ kind: 'household', at: T0, message: 'Hi' }] }),
+    );
+    api.sendReply.mockResolvedValue(undefined);
+    mount();
+    await screen.findByText('Hi');
+    api.publicBoard.mockResolvedValue({
+      isLost: false,
+      board: [
+        { kind: 'household', at: T0, message: 'Hi' },
+        { kind: 'finder', at: T1, message: 'I have your dog' },
+      ],
+    });
+    type(MESSAGE, 'I have your dog\n');
+    fireEvent.click(sendButton());
+    await screen.findByText('A finder');
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(announced()).toBe(false);
+  });
+
+  it("announces a household note that arrives in the same refresh as the finder's message", async () => {
+    api.publicCard.mockResolvedValue(
+      card({ board: [{ kind: 'household', at: T0, message: 'Hi' }] }),
+    );
+    api.sendReply.mockResolvedValue(undefined);
+    mount();
+    await screen.findByText('Hi');
+    api.publicBoard.mockResolvedValue({
+      isLost: false,
+      board: [
+        { kind: 'household', at: T0, message: 'Hi' },
+        { kind: 'finder', at: T1, message: 'I have your dog' },
+        { kind: 'household', at: T2, message: 'We are coming' },
+      ],
+    });
+    type(MESSAGE, 'I have your dog');
+    fireEvent.click(sendButton());
+    await screen.findByText('We are coming');
+    await waitFor(() => expect(announced()).toBe(true));
+  });
+
+  it('a contact-only send does not silence a later entry from someone else', async () => {
+    api.publicCard.mockResolvedValue(
+      card({ board: [{ kind: 'household', at: T0, message: 'Hi' }] }),
+    );
+    api.sendReply.mockResolvedValue(undefined);
+    mount();
+    await screen.findByText('Hi');
+    api.publicBoard.mockResolvedValue({
+      isLost: false,
+      board: [
+        { kind: 'household', at: T0, message: 'Hi' },
+        { kind: 'household', at: T1, message: 'We are coming' },
+      ],
+    });
+    type(CONTACT, '+1 555 0100');
+    fireEvent.click(sendButton());
+    await screen.findByText('We are coming');
+    await waitFor(() => expect(announced()).toBe(true));
+  });
+
+  it('a second new entry within the 5 s resets the region first, so it is read again', async () => {
+    api.publicCard.mockResolvedValue(
+      card({ board: [{ kind: 'household', at: T0, message: 'Hi' }] }),
+    );
+    const { container } = mount();
+    await screen.findByText('Hi');
+    const region = container.querySelector('p.vh[role="status"]') as HTMLElement;
+    const seen: string[] = [];
+    new MutationObserver(() => seen.push(region.textContent ?? '')).observe(region, {
+      childList: true,
+      characterData: true,
+      subtree: true,
+    });
+    api.publicBoard.mockResolvedValue({
+      isLost: false,
+      board: [
+        { kind: 'household', at: T0, message: 'Hi' },
+        { kind: 'household', at: T1, message: 'One' },
+      ],
+    });
+    await refocus();
+    await waitFor(() => expect(region.textContent).toBe('New message on the board'));
+    api.publicBoard.mockResolvedValue({
+      isLost: false,
+      board: [
+        { kind: 'household', at: T0, message: 'Hi' },
+        { kind: 'household', at: T1, message: 'One' },
+        { kind: 'household', at: T2, message: 'Two' },
+      ],
+    });
+    await refocus();
+    await screen.findByText('Two');
+    await waitFor(() => expect(seen.filter((x) => x !== '')).toHaveLength(2));
+    expect(seen.slice(0, seen.indexOf('', 1) + 1)).toContain('');
+    expect(region.textContent).toBe('New message on the board');
+  });
+
+  it('reads the board on window focus, and still reads the card once', async () => {
+    api.publicCard.mockResolvedValue(card({ board: [] }));
+    mount();
+    await screen.findByRole('heading', { name: 'Momo' });
+    expect(api.publicBoard).not.toHaveBeenCalled();
+    await refocus();
+    await waitFor(() => expect(api.publicBoard).toHaveBeenCalledTimes(1));
+    expect(api.publicCard).toHaveBeenCalledTimes(1);
+  });
+
+  it('a 404 with only contact typed keeps the form, and Send points at the notice', async () => {
+    api.publicCard.mockResolvedValue(card({ board: [] }));
+    mount();
+    await screen.findByRole('heading', { name: 'Momo' });
+    type(CONTACT, '+1 555 0100');
+    api.publicBoard.mockResolvedValue(null);
+    await refocus();
+    const notice = await screen.findByText('This link is no longer active.');
+    expect(screen.getByRole('heading', { name: 'Momo' })).toBeTruthy();
+    const button = sendButton() as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    expect(notice.closest('[role="status"]')?.id).toBe(button.getAttribute('aria-describedby'));
+  });
+
+  it('a 404 with only a location shared goes to the Gone page (a location is not typed text)', async () => {
+    Object.defineProperty(navigator, 'geolocation', {
+      configurable: true,
+      value: {
+        getCurrentPosition: (ok: (p: unknown) => void) =>
+          ok({ coords: { latitude: 1, longitude: 2, accuracy: 10 } }),
+      },
+    });
+    api.publicCard.mockResolvedValue(card({ board: [] }));
+    mount();
+    await screen.findByRole('heading', { name: 'Momo' });
+    fireEvent.click(screen.getByRole('button', { name: /Share my location/ }));
+    await screen.findByText(/Location added/);
+    api.publicBoard.mockResolvedValue(null);
+    await refocus();
+    expect(await screen.findByText('This link is no longer active.')).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Momo' })).toBeNull();
+  });
+
+  it('a 404 right after a send goes to the Gone page: sent text is not unsent text', async () => {
+    api.publicCard.mockResolvedValue(card({ board: [] }));
+    api.sendReply.mockResolvedValue(undefined);
+    mount();
+    await screen.findByRole('heading', { name: 'Momo' });
+    api.publicBoard.mockResolvedValue(null);
+    type(MESSAGE, 'I have your dog');
+    fireEvent.click(sendButton());
+    expect(await screen.findByText('This link is no longer active.')).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Momo' })).toBeNull();
   });
 });

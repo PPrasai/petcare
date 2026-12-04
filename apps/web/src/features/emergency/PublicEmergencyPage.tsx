@@ -43,16 +43,18 @@ function CardView({
   onDirtyChange,
   linkGone,
   scrollTick,
+  sentRef,
 }: {
   card: PublicEmergencyCard;
   token: string;
   wide: boolean;
   onGone: () => void;
-  onSent: () => void;
+  onSent: (message: string | undefined) => void;
   onDirtyChange: (dirty: boolean) => void;
   /** The board read found the link gone while the finder had typed text. */
   linkGone: boolean;
   scrollTick: number;
+  sentRef: { current: string | null };
 }) {
   const own = { dateFormat: 'iso', timeZone: 'UTC' } as const;
   const subtitle = [card.breed, card.species ? species(card.species) : null]
@@ -140,7 +142,13 @@ function CardView({
           ) : null}
         </div>
       ) : null}
-      <PublicBoard board={card.board ?? []} name={card.name} scrollTick={scrollTick} wide={wide} />
+      <PublicBoard
+        board={card.board ?? []}
+        name={card.name}
+        scrollTick={scrollTick}
+        wide={wide}
+        sentRef={sentRef}
+      />
       <FinderForm
         token={token}
         name={card.name}
@@ -192,6 +200,8 @@ function LoadedPage({
   const [scrollTick, setScrollTick] = useState(0);
   const [linkGone, setLinkGone] = useState(false);
   const dirty = useRef(false);
+  // What the finder just sent: the board tells it from other people's new entries (PublicBoard).
+  const sentRef = useRef<string | null>(null);
   const onDirtyChange = useCallback((value: boolean) => {
     dirty.current = value;
   }, []);
@@ -243,10 +253,16 @@ function LoadedPage({
       scrollTick={scrollTick}
       linkGone={linkGone}
       onDirtyChange={onDirtyChange}
+      sentRef={sentRef}
       // After a send the board is read again, not the card: a card GET after 10 minutes would
       // record another scan (SPEC-petcare-003 5.7.3, CON-petcare-003 2.7.6). A failed read
       // changes nothing.
-      onSent={() => void board.refetch().then((r) => r.isSuccess && setScrollTick((n) => n + 1))}
+      onSent={(message) => {
+        // What was typed is sent: it is not unsent text, whatever the board read finds.
+        dirty.current = false;
+        sentRef.current = message ?? null;
+        void board.refetch().then((r) => r.isSuccess && setScrollTick((n) => n + 1));
+      }}
       // A reply to a revoked link gets 404: the page shows Gone, as a fresh load would.
       onGone={setCardGone}
     />

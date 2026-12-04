@@ -6,6 +6,7 @@ import { Icon } from '../../ui';
 import { LogSheet } from '../log/LogSheet';
 import { useLogSheet } from '../log/log-sheet';
 import { useCan } from '../shared/permissions';
+import { useEmergencySummaryPoll } from '../shared/pet-flags';
 import { useDemo } from '../shared/demo';
 import { useWideScreen } from '../shared/use-wide-screen';
 import { SyncIndicator } from '../sync/SyncIndicator';
@@ -30,6 +31,7 @@ export function AppShell({ children }: { children?: ReactNode }): ReactNode {
   const logSheet = useLogSheet();
   const canLog = useCan('create', 'measurement');
   const sidebar = useSidebarState();
+  useEmergencySummaryPoll();
 
   if (wide) {
     // One grid, locked to the window: the sidebar, then the banner above the content column.

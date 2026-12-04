@@ -366,6 +366,13 @@
   }
   a.news {
     text-decoration: none;
+    position: relative;
+  }
+  /* The link looks the same, but its hit area reaches 44 px (AS-petcare-002 6). */
+  a.news::after {
+    content: '';
+    position: absolute;
+    inset: -14px 0;
   }
   a.news:hover,
   a.news:focus-visible {
@@ -3232,6 +3239,9 @@
     }
     a.pill.lost::after {
       inset: -5px -4px;
+    }
+    a.news::after {
+      inset: -8px 0;
     }
   }
 }

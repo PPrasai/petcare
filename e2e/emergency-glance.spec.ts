@@ -173,7 +173,14 @@ test('lost shows on Home, the sidebar and the profile; news shows until S-33 is 
     await expect(
       row(device).getByRole('link', { name: 'Lost: open the emergency card' }),
     ).toBeVisible();
-    expect((await summary).status()).toBe(200);
+    const response = await summary;
+    expect(response.status()).toBe(200);
+    // The server says nothing is new for this card; only then is a missing dot a result.
+    const { cards } = (await response.json()) as {
+      cards: { newScans: number; newMessages: number; newLocations: number }[];
+    };
+    expect(cards.length).toBeGreaterThan(0);
+    for (const c of cards) expect([c.newScans, c.newMessages, c.newLocations]).toEqual([0, 0, 0]);
     await expect(row(device).locator('.ndot')).toHaveCount(0);
     await expect(row(device).locator('.news')).toHaveCount(0);
   } finally {

@@ -17,23 +17,12 @@ export interface PetFlags {
   news: PetNews | null;
 }
 
-/**
- * The flags every place that shows a pet draws from. `lost` comes from the emergency cards synced
- * to this device, so it works offline. One query serves every caller; the runtime invalidates
- * `['emergencyCard']` (a prefix) after a write or a pull, which refreshes it. `news` comes from
- * the server's summary (account sessions only): a failed or missing read leaves it as it was, or
- * null, never an error.
- */
-export function usePetFlags(petId: string): PetFlags {
+/** The summary query. Every caller shares one cache entry; only `poll` adds the 60 s timer. */
+function useEmergencySummary(poll: boolean) {
   const { emergency } = useServices();
   const householdId = useHouseholdId();
   const demo = useSessionStore((s) => s.demo);
-  const lostIds = useQuery({
-    queryKey: ['emergencyCard', householdId, 'lost'],
-    queryFn: () => emergency.lostPetIds(householdId),
-    enabled: householdId !== '',
-  });
-  const summary = useQuery({
+  return useQuery({
     queryKey: ['emergency-summary', householdId],
     queryFn: async () => {
       try {
@@ -46,10 +35,35 @@ export function usePetFlags(petId: string): PetFlags {
     },
     enabled: householdId !== '' && !demo,
     refetchOnWindowFocus: true,
-    refetchInterval: 60_000,
+    refetchInterval: poll ? 60_000 : false,
     staleTime: 30_000,
     retry: false,
   });
+}
+
+/** Reads the summary every 60 s while the app is open (SPEC-petcare-003 5.7.1): mounted once. */
+export function useEmergencySummaryPoll(): void {
+  useEmergencySummary(true);
+}
+
+/**
+ * The flags every place that shows a pet draws from. `lost` comes from the emergency cards synced
+ * to this device, so it works offline. One query serves every caller; the runtime invalidates
+ * `['emergencyCard']` (a prefix) after a write or a pull, which refreshes it. `news` comes from
+ * the server's summary (account sessions only): a failed or missing read leaves it as it was, or
+ * null, never an error.
+ */
+export function usePetFlags(petId: string): PetFlags {
+  const { emergency } = useServices();
+  const householdId = useHouseholdId();
+  const lostIds = useQuery({
+    queryKey: ['emergencyCard', householdId, 'lost'],
+    queryFn: () => emergency.lostPetIds(householdId),
+    enabled: householdId !== '',
+  });
+  // These observers read on focus and when stale; the 60 s poll belongs to one observer, the
+  // app shell's (`useEmergencySummaryPoll`), so one summary GET a minute is sent, not one per pet.
+  const summary = useEmergencySummary(false);
   const entry = summary.data?.cards.find((c) => c.petId === petId);
   const news =
     entry && entry.newScans + entry.newMessages + entry.newLocations > 0

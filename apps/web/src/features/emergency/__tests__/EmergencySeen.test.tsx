@@ -102,7 +102,7 @@ describe('marking seen', () => {
       activity({ scanCount: 0, notes: [{ id: 'n1', at: T3, message: 'Hi' }] }),
     );
     mount();
-    await screen.findByText('We are coming', {}, { timeout: 200 }).catch(() => undefined);
+    await screen.findByText('Hi');
     await waitFor(() => expect(api.listActivity).toHaveBeenCalled());
     await act(async () => undefined);
     expect(api.markSeen).not.toHaveBeenCalled();
@@ -160,6 +160,22 @@ describe('marking seen', () => {
     first.remount();
     await waitFor(() => expect(api.markSeen).toHaveBeenCalledWith('c1', T2));
     expect(api.listActivity).toHaveBeenCalledTimes(2);
+  });
+
+  it('sends no PUT for a time the cached summary already shows as seen', async () => {
+    api.listActivity.mockResolvedValue(activity({ scans: [{ at: T1, device: 'iphone' }] }));
+    const first = mount();
+    await waitFor(() => expect(api.markSeen).toHaveBeenCalledTimes(1));
+    first.unmount();
+    client.setQueryData(['emergency-summary', 'h1'], {
+      cards: [
+        { cardId: 'c1', petId: 'p1', seenAt: T1, newScans: 0, newMessages: 0, newLocations: 0 },
+      ],
+    });
+    first.remount();
+    await waitFor(() => expect(api.listActivity).toHaveBeenCalledTimes(2));
+    await act(async () => undefined);
+    expect(api.markSeen).toHaveBeenCalledTimes(1);
   });
 
   it('invalidates the summary on 204', async () => {

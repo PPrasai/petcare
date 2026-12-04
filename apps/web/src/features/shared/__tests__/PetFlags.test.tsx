@@ -9,7 +9,7 @@ import {
 } from '@tanstack/react-router';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_PREFERENCES } from '@petcare/domain';
@@ -22,7 +22,7 @@ import { FinderPreview } from '../../emergency/FinderPreview';
 import { PetRow } from '../../home/PetRow';
 import { LostPill, NewsLine } from '../PetFlags';
 import { PetAvatar } from '../PetAvatar';
-import { usePetFlags } from '../pet-flags';
+import { useEmergencySummaryPoll, usePetFlags } from '../pet-flags';
 import { ServicesProvider } from '../services-context';
 
 // QA-52 (b), SPEC-petcare-003 5.7.1 (lost part).
@@ -299,7 +299,7 @@ describe('PetAvatar flags', () => {
   });
 });
 
-// QA-53 (b), SPEC-petcare-003 5.7.1 (news part).
+// QA-52 (b), SPEC-petcare-003 5.7.1 (news part).
 describe('usePetFlags news', () => {
   const news = () => screen.getAllByTestId('probe').map((p) => p.dataset.news);
 
@@ -360,16 +360,40 @@ describe('usePetFlags news', () => {
     expect(news()).toEqual(['null']);
   });
 
-  it('is configured to refetch on focus and every 60 s, stale after 30 s, with no retry', async () => {
+  it('is configured to refetch on focus, stale after 30 s, with no retry and no timer of its own', async () => {
     summary.mockResolvedValue({ cards: [] });
     await mount(<Probe id="p1" />);
     await vi.waitFor(() => expect(summary).toHaveBeenCalled());
     const options = client.getQueryCache().find({ queryKey: ['emergency-summary', 'h1'] })
       ?.observers[0]?.options;
     expect(options?.refetchOnWindowFocus).toBe(true);
-    expect(options?.refetchInterval).toBe(60_000);
+    expect(options?.refetchInterval).toBe(false);
     expect(options?.staleTime).toBe(30_000);
     expect(options?.retry).toBe(false);
+  });
+
+  it('one poll observer reads every 60 s, however many pets are drawn', async () => {
+    summary.mockResolvedValue({ cards: [] });
+    function Poll() {
+      useEmergencySummaryPoll();
+      return null;
+    }
+    await mount(
+      <>
+        <Poll />
+        <Probe id="p1" />
+        <Probe id="p2" />
+        <Probe id="p3" />
+      </>,
+    );
+    await vi.waitFor(() => expect(summary).toHaveBeenCalled());
+    const intervals = client
+      .getQueryCache()
+      .find({ queryKey: ['emergency-summary', 'h1'] })
+      ?.observers.map((o) => o.options.refetchInterval);
+    expect(intervals?.filter((i) => i === 60_000)).toHaveLength(1);
+    expect(intervals?.filter((i) => i === false)).toHaveLength(3);
+    expect(summary).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -412,6 +436,11 @@ describe('NewsLine', () => {
 
   it('shows nothing when nothing is new', async () => {
     await line([entry('p1', 0, 0, 0)]);
+    // The result has been stored and rendered before the absence means anything.
+    await vi.waitFor(() =>
+      expect(client.getQueryState(['emergency-summary', 'h1'])?.status).toBe('success'),
+    );
+    await act(async () => undefined);
     expect(document.querySelector('.news')).toBeNull();
   });
 });

@@ -49,6 +49,15 @@ test('the owner and a finder share a board, the owner hides a message, a new lin
     context.setDefaultTimeout(20_000);
     const finder = await context.newPage();
     await finder.clock.install();
+    // The finder page's card GETs (not /board, /reply or /photo): each one records a scan.
+    const cardGets: string[] = [];
+    finder.on('request', (request) => {
+      if (
+        request.method() === 'GET' &&
+        new URL(request.url()).pathname === `/api/public/emergency/${path.split('/').pop()}`
+      )
+        cardGets.push(request.url());
+    });
 
     // No board yet: the page has no Messages card, and `help` spans both columns at 1280.
     await finder.goto(path);
@@ -94,6 +103,9 @@ test('the owner and a finder share a board, the owner hides a message, a new lin
     );
 
     // The send read the board, not the card: no second scan (F13-22, CON-petcare-003 2.7.6).
+    // `page.clock` moves only the browser's clock, not the server's 10-minute scan de-dup window,
+    // so "Opened once" alone would hide a client that went back to the card. The request count
+    // is the check: the card is read once across the load, the refresh and both sends (QA-53 c).
     // After 10 minutes the finder sends again; the check-back line and the button were there.
     await expect(finder.getByText('The owner may answer on this page.')).toBeVisible();
     await finder.clock.fastForward(10 * 60_000 + 1_000);
@@ -105,6 +117,8 @@ test('the owner and a finder share a board, the owner hides a message, a new lin
     await finder.getByRole('button', { name: 'Send to the owner' }).click();
     await expect(finder.getByText('Sent. Thank you for helping.')).toBeVisible();
     await expect(finder.locator('ul.msgs li').filter({ hasText: SECOND })).toBeVisible();
+
+    expect(cardGets).toHaveLength(1);
 
     await page.goto('/emergency');
     const activity = page.locator('[data-area="activity"]');
