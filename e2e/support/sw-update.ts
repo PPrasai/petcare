@@ -16,12 +16,15 @@ export async function workerControls(page: Page): Promise<void> {
 }
 
 const workerFile = fileURLToPath(new URL('../../apps/web/dist/sw.js', import.meta.url));
-let original: string | null = null;
+const MARKER = '\n// changed by the e2e run\n';
 
-/** Puts the built worker back as it was. */
+/**
+ * Puts the built worker back as it was by stripping the marker line. It reads the file, so it works
+ * from any worker process and after an interrupted run.
+ */
 export function restoreWorker(): void {
-  if (original !== null) writeFileSync(workerFile, original);
-  original = null;
+  const content = readFileSync(workerFile, 'utf8');
+  if (content.endsWith(MARKER)) writeFileSync(workerFile, content.slice(0, -MARKER.length));
 }
 
 /**
@@ -34,8 +37,8 @@ export function restoreWorker(): void {
  * request, so the file is changed instead and put back when the page's context closes.
  */
 export function serveChangedWorker(page: Page): void {
-  original ??= readFileSync(workerFile, 'utf8');
-  writeFileSync(workerFile, `${original}\n// changed by the e2e run\n`);
+  restoreWorker();
+  writeFileSync(workerFile, `${readFileSync(workerFile, 'utf8')}${MARKER}`);
   page.context().once('close', restoreWorker);
 }
 
