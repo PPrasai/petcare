@@ -7,6 +7,8 @@ import {
   createRoute,
   createRouter,
 } from '@tanstack/react-router';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { cleanup, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -15,6 +17,7 @@ import type { StoredRecord } from '../../../application/ports/record-store';
 import type { Services } from '../../../application/services';
 import { useSessionStore } from '../../../state/session';
 import { FinderPreview } from '../../emergency/FinderPreview';
+import { PetRow } from '../../home/PetRow';
 import { LostPill } from '../PetFlags';
 import { PetAvatar } from '../PetAvatar';
 import { usePetFlags } from '../pet-flags';
@@ -41,14 +44,17 @@ beforeEach(() => {
   useSessionStore.getState().setActiveHousehold('h1');
 });
 
+let client: QueryClient;
+
 async function mount(ui: ReactNode) {
   const root = createRootRoute({ component: () => <>{ui}</> });
   const emergency = createRoute({ getParentRoute: () => root, path: '/emergency' });
+  const profile = createRoute({ getParentRoute: () => root, path: '/pets/$petId' });
   const router = createRouter({
-    routeTree: root.addChildren([emergency]),
+    routeTree: root.addChildren([emergency, profile]),
     history: createMemoryHistory({ initialEntries: ['/'] }),
   });
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
       <ServicesProvider
@@ -110,7 +116,26 @@ describe('usePetFlags', () => {
   it('is not lost while the cards are loading or unreadable', async () => {
     lostPetIds.mockRejectedValue(new Error('no store'));
     await mount(<Probe id="p1" />);
+    // Loading: not lost yet. Then wait for the read to be made and its rejection to settle.
     expect(screen.getByTestId('probe').getAttribute('data-lost')).toBe('false');
+    await vi.waitFor(() => expect(lostPetIds).toHaveBeenCalled());
+    await vi.waitFor(() =>
+      expect(client.getQueryState(['emergencyCard', 'h1', 'lost'])?.status).toBe('error'),
+    );
+    expect(screen.getByTestId('probe').getAttribute('data-lost')).toBe('false');
+  });
+
+  it('refreshes when the emergency cards are invalidated (marked lost, or found again)', async () => {
+    await mount(<Probe id="p1" />);
+    await settled();
+    lostPetIds.mockResolvedValue([]);
+    await client.invalidateQueries({ queryKey: ['emergencyCard'] });
+    await vi.waitFor(() =>
+      expect(screen.getByTestId('probe').getAttribute('data-lost')).toBe('false'),
+    );
+    lostPetIds.mockResolvedValue(['p1']);
+    await client.invalidateQueries({ queryKey: ['emergencyCard'] });
+    await settled();
   });
 });
 
@@ -168,6 +193,53 @@ describe('LostPill', () => {
       return found;
     });
     expect(pill.getAttribute('aria-hidden')).toBe('true');
+  });
+});
+
+describe('pill placement', () => {
+  it('on a Home row the link pill follows a.rowmain as its sibling and nothing nests a link', async () => {
+    const record = pet('p1');
+    await mount(
+      <>
+        <Probe id="p1" />
+        <ul>
+          <PetRow
+            ranked={
+              {
+                pet: { id: 'p1', record },
+                top: null,
+                more: 0,
+                status: 'clear',
+                label: 'allCaughtUp',
+              } as never
+            }
+            selected={false}
+            now={new Date('2026-12-05T10:00:00Z')}
+            tz="UTC"
+            checked={false}
+            onCheck={() => undefined}
+          />
+        </ul>
+      </>,
+    );
+    const pill = await vi.waitFor(() => {
+      const found = document.querySelector('a.pill.lost');
+      if (!found) throw new Error('no pill yet');
+      return found;
+    });
+    const main = document.querySelector('a.rowmain');
+    expect(pill.previousElementSibling).toBe(main);
+    expect(pill.parentElement?.classList.contains('prow')).toBe(true);
+    expect(document.querySelector('a a')).toBeNull();
+  });
+});
+
+describe('link pill hit area', () => {
+  it('reaches 44 px (32 px for a fine pointer on desktop) through ::after, so the pill looks the same', () => {
+    const css = readFileSync(resolve(process.cwd(), 'apps/web/src/ui/pebble.css'), 'utf8');
+    // 12 px text + 2 x 3 px padding is about 24 px; 24 + 2 x 11 = 46 px, and 24 + 2 x 5 = 34 px.
+    expect(css).toMatch(/a\.pill\.lost::after\s*\{[^}]*inset:\s*-11px/);
+    expect(css).toMatch(/pointer: fine[\s\S]*a\.pill\.lost::after\s*\{[^}]*inset:\s*-5px/);
   });
 });
 

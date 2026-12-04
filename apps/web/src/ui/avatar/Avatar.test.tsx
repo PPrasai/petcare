@@ -31,4 +31,15 @@ describe('Avatar lost flag', () => {
     expect(container.querySelector('.avtag')).toBeNull();
     expect(container.querySelector('span.vh')?.textContent).toBe('Lost');
   });
+
+  it('marks a badge or a care dot, so the LOST text can move clear of it', () => {
+    const plain = render(<Avatar {...base} size={96} lost />).container;
+    expect(plain.querySelector('.avwrap.hasbadge, .avwrap.hasdot')).toBeNull();
+    cleanup();
+    const withBadge = render(<Avatar {...base} size={96} lost badge={<i />} />).container;
+    expect(withBadge.querySelector('.avwrap.hasbadge')).not.toBeNull();
+    cleanup();
+    const withDot = render(<Avatar {...base} size={44} lost dot="ok" />).container;
+    expect(withDot.querySelector('.avwrap.hasdot')).not.toBeNull();
+  });
 });

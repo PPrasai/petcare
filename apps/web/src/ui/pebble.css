@@ -358,6 +358,22 @@
   a.pill {
     text-decoration: none;
   }
+  /* The link pill looks the same, but its hit area reaches 44 px (AS-petcare-002 6). */
+  a.pill.lost {
+    position: relative;
+  }
+  a.pill.lost::after {
+    content: '';
+    position: absolute;
+    inset: -11px -4px;
+  }
+  /* A badge or a care dot covers the lower right of the avatar: the LOST text moves left of it. */
+  .avwrap.hasbadge .avtag {
+    padding-right: calc(var(--s) * 0.4);
+  }
+  .avwrap.hasdot .avtag {
+    padding-right: calc(var(--s) * 0.3);
+  }
   .prow > .pill.lost {
     flex: none;
   }
@@ -3182,6 +3198,9 @@
     .linkbtn,
     .toast button {
       min-height: 32px;
+    }
+    a.pill.lost::after {
+      inset: -5px -4px;
     }
   }
 }
