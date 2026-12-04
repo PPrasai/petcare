@@ -626,6 +626,15 @@
     padding: 10px 14px;
     font-size: 14px;
   }
+  /* The update banner: its Reload button at the end. flex: none keeps the desktop .main column from shrinking it. */
+  .banner.upd {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+  }
   .banner-warn {
     border-color: var(--warn);
     background: color-mix(in srgb, var(--warn) 14%, var(--surface));

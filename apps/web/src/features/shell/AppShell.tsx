@@ -14,6 +14,7 @@ import { EMERGENCY, EXPENSES, HOME, MORE, isCurrent, openPetId } from './destina
 import type { Destination } from './destinations';
 import { Sidebar } from './Sidebar';
 import { ToastHost } from './ToastHost';
+import { UpdateBanner } from './UpdateBanner';
 import { useSidebarState } from './use-sidebar-state';
 
 /**
@@ -41,6 +42,7 @@ export function AppShell({ children }: { children?: ReactNode }): ReactNode {
           <Sidebar collapsed={sidebar.collapsed} onToggle={sidebar.toggle} />
           {demo ? <DemoBanner /> : null}
           <main id="content" className="main">
+            <UpdateBanner />
             {children ?? <Outlet />}
           </main>
         </div>
@@ -105,6 +107,7 @@ export function AppShell({ children }: { children?: ReactNode }): ReactNode {
           </nav>
         </div>
         <main id="content" className="main">
+          <UpdateBanner />
           {children ?? <Outlet />}
         </main>
       </div>

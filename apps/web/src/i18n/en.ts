@@ -2,6 +2,9 @@
 export const en = {
   'app.name': 'PetCare',
   'app.skipToContent': 'Skip to content',
+  // SPEC-petcare-003 5.7.6: a new version is waiting.
+  'app.updateReady': 'A new version is ready.',
+  'app.updateReload': 'Reload',
 
   'nav.main': 'Main',
   'nav.expenses': 'Expenses',
