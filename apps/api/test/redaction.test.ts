@@ -13,7 +13,9 @@ const NOTES = 'private vet notes about Momo';
 
 let api: TestApp;
 beforeAll(async () => {
-  api = await createTestApp(testConfig({ RUN_MIGRATIONS: 'false' }), 'trace');
+  api = await createTestApp(testConfig({ RUN_MIGRATIONS: 'false' }), 'trace', {
+    waitForRedis: false, // no Redis in this test
+  });
 });
 afterAll(async () => {
   await api.close();

@@ -27,7 +27,9 @@ const operations = Object.entries(doc.paths).flatMap(([path, item]) =>
 
 let api: TestApp;
 beforeAll(async () => {
-  api = await createTestApp(testConfig({ RUN_MIGRATIONS: 'false' }));
+  api = await createTestApp(testConfig({ RUN_MIGRATIONS: 'false' }), undefined, {
+    waitForRedis: false, // no Redis in this test
+  });
 });
 afterAll(async () => {
   await api.close();
