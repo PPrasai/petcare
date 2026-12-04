@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { DEFAULT_VISIBLE } from '../../application/emergency-service';
 import { EmergencyError } from '../../application/ports/emergency-api';
 import type { EmergencyLinkState } from '../../application/ports/emergency-api';
@@ -35,6 +35,7 @@ import { useWideScreen } from '../shared/use-wide-screen';
 import { EmergencyActivity } from './EmergencyActivity';
 import { EmergencyCardSheet } from './EmergencyCardSheet';
 import { FinderPreview } from './FinderPreview';
+import { ReunionDialog } from './ReunionDialog';
 
 const text = (value: unknown): string => (typeof value === 'string' ? value : '');
 
@@ -132,6 +133,9 @@ export function EmergencyPanel({ pet }: { pet: StoredRecord }) {
   const [losing, setLosing] = useState(false);
   const [confirming, setConfirming] = useState<'new' | 'revoke' | null>(null);
   const [error, setError] = useState('');
+  const [reunion, setReunion] = useState(false);
+  // Where focus goes once its button exists: the dialog's opener is replaced by another button.
+  const focusNext = useRef<'lost' | 'print' | null>(null);
   const queries = useQueryClient();
 
   const card = useQuery({
@@ -232,19 +236,33 @@ export function EmergencyPanel({ pet }: { pet: StoredRecord }) {
       {t('emergency.activeSince', { date: formatDate(linkState.createdAt, prefs) })}
     </p>
   ) : null;
+  const foundToast = () => showToast(t('emergency.foundToast', { name: petName }));
+  // Read when markFound resolves, not when it was tapped (SPEC-petcare-003 5.6.8).
+  const reunionReady = useRef(false);
+  useEffect(() => {
+    reunionReady.current = linkState !== null && !demo;
+  });
+  useEffect(() => {
+    if (focusNext.current === null) return;
+    const target = document.querySelector<HTMLElement>(`[data-focus="${focusNext.current}"]`);
+    if (!target) return;
+    target.focus();
+    focusNext.current = null;
+  });
   const lostButton = lost ? (
     <Button
       variant="secondary"
       onClick={() =>
-        void emergency
-          .markFound(householdId, petId)
-          .then(() => showToast(t('emergency.foundToast', { name: petName })))
+        void emergency.markFound(householdId, petId).then(() => {
+          if (reunionReady.current) setReunion(true);
+          else foundToast();
+        })
       }
     >
       {t('emergency.markFound')}
     </Button>
   ) : (
-    <Button variant="danger" onClick={() => setLosing(true)}>
+    <Button variant="danger" data-focus="lost" onClick={() => setLosing(true)}>
       {t('emergency.markLostNamed', { name: petName })}
     </Button>
   );
@@ -308,7 +326,7 @@ export function EmergencyPanel({ pet }: { pet: StoredRecord }) {
                   copiedToast={t('emergency.copied')}
                   onNotify={showToast}
                 />
-                <Button variant="secondary" onClick={print}>
+                <Button variant="secondary" data-focus="print" onClick={print}>
                   {t('emergency.print')}
                 </Button>
               </div>
@@ -527,6 +545,21 @@ export function EmergencyPanel({ pet }: { pet: StoredRecord }) {
             </Button>
           </div>
         </Dialog>
+      ) : null}
+      {reunion && cardId !== '' ? (
+        <ReunionDialog
+          cardId={cardId}
+          petName={petName}
+          onKeep={() => {
+            setReunion(false);
+            foundToast();
+            focusNext.current = 'lost';
+          }}
+          onMade={() => {
+            setReunion(false);
+            focusNext.current = 'print';
+          }}
+        />
       ) : null}
       <Sheet open={editing} label={t('emergency.editTitle')} onClose={() => setEditing(false)}>
         <EmergencyCardSheet card={data} petId={petId} onClose={() => setEditing(false)} />

@@ -101,6 +101,22 @@ export class EmergencyService {
     return this.api.listActivity(cardId);
   }
 
+  createNote(cardId: string, message: string): Promise<{ id: string; at: string }> {
+    return this.api.createNote(cardId, message);
+  }
+
+  deleteNote(cardId: string, noteId: string): Promise<void> {
+    return this.api.deleteNote(cardId, noteId);
+  }
+
+  hideReply(cardId: string, replyId: string): Promise<void> {
+    return this.api.hideReply(cardId, replyId);
+  }
+
+  showReply(cardId: string, replyId: string): Promise<void> {
+    return this.api.showReply(cardId, replyId);
+  }
+
   sendReply(token: string, reply: FinderReply): Promise<void> {
     return this.api.sendReply(token, reply);
   }
