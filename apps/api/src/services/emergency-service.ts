@@ -1,4 +1,5 @@
 import type { Repositories, UnitOfWork } from '../repositories';
+import type { SummaryRow } from '../repositories/emergency-repository';
 import { toEnvelope } from '../repositories';
 import { z } from 'zod';
 import { AppError, invalid, notFound } from './app-error';
@@ -62,6 +63,7 @@ const noteInput = z.strictObject({
     .transform((v) => v.trim())
     .refine((v) => v.length > 0),
 });
+const seenInput = z.strictObject({ upTo: z.iso.datetime({ offset: true }) });
 const finderReply = z.strictObject({
   message: trimmed(500).optional(),
   contact: trimmed(100).optional(),
@@ -103,6 +105,14 @@ function clockTime(at: Date, timeZone: string): string {
 export interface LinkState {
   url: string | null;
   createdAt: Date;
+}
+
+/** The board-only read: the board and the lost flag (CON-petcare-001 PublicEmergencyBoard). */
+export interface PublicBoard {
+  isLost: boolean;
+  lostSince?: string | null;
+  lostMessage?: string | null;
+  board: BoardEntry[];
 }
 
 /** The public card: `isLost` always, everything else only if the owner switched it on. */
@@ -204,6 +214,25 @@ export function createEmergencyService(deps: EmergencyServiceDeps) {
     if (!row || row.deletedAt) throw notFound();
     await directory.requireMember(userId, row.householdId);
     return row;
+  }
+
+  /** `isLost`, the lost note and the board: what the card GET and the board GET share. */
+  async function boardOf(
+    repos: Repositories,
+    cardId: string,
+    card: Record<string, unknown>,
+  ): Promise<PublicBoard> {
+    const board = (await repos.emergency.board(cardId)).map(({ kind, at, message }) => ({
+      kind,
+      at,
+      message,
+    }));
+    const out: PublicBoard = { isLost: card.isLost === true, board };
+    if (out.isLost) {
+      out.lostSince = text(card.lostSince);
+      out.lostMessage = text(card.lostMessage);
+    }
+    return out;
   }
 
   /** The live card, its live pet, and the visible-field set behind a token. */
@@ -401,20 +430,43 @@ export function createEmergencyService(deps: EmergencyServiceDeps) {
       await unitOfWork.run((repos) => repos.emergency.deleteToken(cardId));
     },
 
+    /**
+     * For each card of the household with an active link, what is new for the caller since they
+     * last saw it (CON-003 2.7.7). Any member; a non-member gets 404.
+     */
+    async summary(userId: string, householdId: string): Promise<SummaryRow[]> {
+      await directory.requireMember(userId, householdId);
+      return unitOfWork.repositories.emergency.summary(householdId, userId);
+    },
+
+    /**
+     * Records that the caller has seen the card's link activity up to `upTo` (CON-003 2.7.7).
+     * Checks: the card (404), then the link (404). The cap is the service clock, not the database's.
+     */
+    async markSeen(userId: string, cardId: string, body: unknown): Promise<void> {
+      await readableCard(userId, cardId);
+      const parsed = seenInput.safeParse(body);
+      if (!parsed.success) throw invalid('upTo must be a date-time', '/upTo');
+      const repos = unitOfWork.repositories;
+      if (!(await repos.emergency.linkOf(cardId))) throw notFound();
+      await repos.emergency.markSeen(cardId, userId, new Date(parsed.data.upTo), clock());
+    },
+
+    /**
+     * The board and lost flag only (CON-003 2.7.6, v0.4.0): the same data the card GET carries.
+     * It records no scan and sends no push.
+     */
+    async publicBoard(token: string): Promise<PublicBoard> {
+      const repos = unitOfWork.repositories;
+      const { cardId, card } = await resolve(repos, token);
+      return boardOf(repos, cardId, card);
+    },
+
     async publicCard(token: string): Promise<PublicCard> {
       const repos = unitOfWork.repositories;
       const { cardId, card, pet, petId, visible } = await resolve(repos, token);
       // The board is read before the response; the scan follows it (CON-003 2.7.6).
-      const board = (await repos.emergency.board(cardId)).map(({ kind, at, message }) => ({
-        kind,
-        at,
-        message,
-      }));
-      const out: PublicCard = { isLost: card.isLost === true, board };
-      if (out.isLost) {
-        out.lostSince = text(card.lostSince);
-        out.lostMessage = text(card.lostMessage);
-      }
+      const out: PublicCard = await boardOf(repos, cardId, card);
       if (visible.has('photo')) out.hasPhoto = typeof pet.photoFileId === 'string';
       if (visible.has('name')) out.name = String(pet.name);
       if (visible.has('species')) out.species = String(pet.speciesOther ?? pet.species);

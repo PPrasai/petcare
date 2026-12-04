@@ -5,7 +5,7 @@ import { uuidParam } from './params';
 import { AUTHENTICATED_LIMIT } from './rate-limiting';
 
 const limited = { config: { rateLimit: AUTHENTICATED_LIMIT } };
-/** 60 requests a minute per IP on the public page (CON-petcare-001 section 2.1). */
+/** 60 requests a minute per IP on the public photo (CON-petcare-001 section 2.1): its own bucket. */
 const publicLimit = { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } };
 /**
  * A finder reply has its own bucket of 5 an hour per IP (CON-petcare-001 2.1, v0.2.0). It is on
@@ -24,9 +24,28 @@ const iso = (d: Date) => d.toISOString().replace(/\.000Z$/, 'Z');
 /**
  * createEmergencyLink, getEmergencyLink, revokeEmergencyLink, listEmergencyActivity,
  * getPublicEmergencyCard, sendEmergencyReply, getPublicEmergencyPhoto, createEmergencyNote,
- * deleteEmergencyNote, hideEmergencyReply, showEmergencyReply.
+ * deleteEmergencyNote, hideEmergencyReply, showEmergencyReply, getEmergencySummary,
+ * markEmergencySeen, getPublicEmergencyBoard.
  */
 export function registerEmergencyRoutes(app: FastifyInstance, emergency: EmergencyService): void {
+  // One bucket of 60 a minute per IP, shared by the card GET and the board GET: a route's own
+  // config.rateLimit gets its own store, so both routes take this one preHandler (CON-001 2.1).
+  const publicPage = app.rateLimit({ max: 60, timeWindow: '1 minute' });
+
+  app.get('/api/households/:householdId/emergency-summary', limited, async (request) => ({
+    cards: (
+      await emergency.summary(requireActor(request).userId, uuidParam(request, 'householdId'))
+    ).map((c) => ({ ...c, seenAt: c.seenAt === null ? null : iso(c.seenAt) })),
+  }));
+
+  app.put('/api/emergency/:cardId/seen', limited, async (request, reply) => {
+    await emergency.markSeen(
+      requireActor(request).userId,
+      uuidParam(request, 'cardId'),
+      request.body,
+    );
+    return reply.code(204).send();
+  });
   app.post('/api/emergency/:cardId/link', limited, async (request, reply) => {
     const link = await emergency.createLink(
       requireActor(request).userId,
@@ -102,7 +121,7 @@ export function registerEmergencyRoutes(app: FastifyInstance, emergency: Emergen
   app.get<{ Params: { token: string } }>(
     '/api/public/emergency/:token',
     {
-      ...publicLimit,
+      preHandler: publicPage,
       // The finder gets the page first; the scan and its push follow (AS-002 4.9 flow 3).
       // Errors are logged with the route template only, never shown to the finder.
       onResponse: async (request, reply) => {
@@ -121,6 +140,18 @@ export function registerEmergencyRoutes(app: FastifyInstance, emergency: Emergen
       const card = await emergency.publicCard(request.params.token);
       const board = card.board.map((e) => ({ ...e, at: iso(e.at) }));
       return reply.header('cache-control', 'no-store').send({ ...card, board });
+    },
+  );
+
+  // Only the board and the lost flag: no scan, no push, whatever the IP (CON-003 2.7.6).
+  app.get<{ Params: { token: string } }>(
+    '/api/public/emergency/:token/board',
+    { preHandler: publicPage },
+    async (request, reply) => {
+      const board = await emergency.publicBoard(request.params.token);
+      return reply
+        .header('cache-control', 'no-store')
+        .send({ ...board, board: board.board.map((e) => ({ ...e, at: iso(e.at) })) });
     },
   );
 
