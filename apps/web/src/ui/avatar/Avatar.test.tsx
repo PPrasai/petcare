@@ -42,6 +42,12 @@ describe('Avatar lost flag', () => {
     const withDot = render(<Avatar {...base} size={44} lost dot="ok" />).container;
     expect(withDot.querySelector('.avwrap.hasdot')).not.toBeNull();
   });
+
+  it('adds the modifiers only to a lost avatar, so every other avatar keeps its old markup', () => {
+    const { container } = render(<Avatar {...base} size={96} badge={<i />} dot="ok" />);
+    expect(container.querySelector('.avwrap.hasbadge, .avwrap.hasdot')).toBeNull();
+    expect(container.querySelector('.avwrap')?.getAttribute('class')).toBe('avwrap');
+  });
 });
 
 // QA-52 (b), SPEC-petcare-003 5.7.1: the new-activity dot.

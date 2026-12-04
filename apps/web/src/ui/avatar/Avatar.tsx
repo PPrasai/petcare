@@ -46,7 +46,7 @@ export function Avatar({
   const style = { '--s': `${size}px`, '--pc': swatch.fill } as CSSProperties;
   return (
     <span
-      className={`avwrap${lost ? ' lost' : ''}${passed ? ' passed' : ''}${badge ? ' hasbadge' : ''}${dot ? ' hasdot' : ''}`}
+      className={`avwrap${lost ? ' lost' : ''}${passed ? ' passed' : ''}${lost && badge ? ' hasbadge' : ''}${lost && dot ? ' hasdot' : ''}`}
     >
       <span className="av" style={style}>
         {photoUrl ? (
