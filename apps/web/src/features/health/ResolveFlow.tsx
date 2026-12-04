@@ -68,23 +68,25 @@ export function useResolveCondition(petId: string): {
       onClose={() => setOpen(null)}
     >
       <div ref={body}>
-        <ul>
-          {(open?.meds ?? []).map((m) => (
-            <Line
-              key={m.id}
-              title={String(m.data.name)}
-              actions={
-                <Button
-                  variant="secondary"
-                  aria-label={t('condition.endMedLabel', { med: String(m.data.name) })}
-                  onClick={() => endToday(m)}
-                >
-                  {t('condition.endMed')}
-                </Button>
-              }
-            />
-          ))}
-        </ul>
+        {open && open.meds.length > 0 ? (
+          <ul>
+            {open.meds.map((m) => (
+              <Line
+                key={m.id}
+                title={String(m.data.name)}
+                actions={
+                  <Button
+                    variant="secondary"
+                    aria-label={t('condition.endMedLabel', { med: String(m.data.name) })}
+                    onClick={() => endToday(m)}
+                  >
+                    {t('condition.endMed')}
+                  </Button>
+                }
+              />
+            ))}
+          </ul>
+        ) : null}
         <div className="acts">
           <Button onClick={() => setOpen(null)}>{t('ui.done')}</Button>
         </div>
