@@ -159,6 +159,7 @@ Added later:
 
 - Sign-in providers (Google, GitHub, Microsoft): see step 7.
 - Web push: set `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT=mailto:<you>`.
+- Emergency QR shown again: set `EMERGENCY_LINK_KEY` to the line `cli link-key` prints (32 bytes, base64url). Keep it: with a new key, printed tags still work, but each QR is hidden until a new link is made. Without it, a new link is shown once.
 
 All other keys have production defaults. `compose.yaml` sets `APP_ORIGIN`, `PORT`, `FILES_DIR` and `TRUST_PROXY`.
 

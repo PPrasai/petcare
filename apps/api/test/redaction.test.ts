@@ -40,6 +40,13 @@ describe('log redaction', () => {
       method: 'GET',
       url: '/api/public/emergency/EMERGTOKEN-abcdefghijklmnop',
     });
+    // CON-petcare-001 v0.2.0: the finder reply, whose body holds a message and a contact.
+    await api.app.inject({
+      method: 'POST',
+      url: '/api/public/emergency/REPLYTOKEN-abcdefghijklmnopqrstuvwxyz0123456/reply',
+      headers: { 'content-type': 'application/json' },
+      payload: JSON.stringify({ message: 'FINDERMESSAGE', contact: 'FINDERCONTACT' }),
+    });
 
     const output = api.logs();
     expect(output.length).toBeGreaterThan(0);
@@ -51,6 +58,9 @@ describe('log redaction', () => {
       'QUERYSECRET789',
       'CALTOKEN',
       'EMERGTOKEN',
+      'REPLYTOKEN',
+      'FINDERMESSAGE',
+      'FINDERCONTACT',
     ]) {
       expect(output, `log contains ${secret}`).not.toContain(secret);
     }

@@ -52,3 +52,10 @@ export type PushOutcome = { ok: true } | { ok: false; gone: boolean };
 export interface PushSender {
   send(target: PushTarget, payload: PushPayload): Promise<PushOutcome>;
 }
+
+/** Seals the raw bytes of an emergency link token so its owner can see the QR again. */
+export interface LinkCipher {
+  seal(cardId: string, token: string): Buffer;
+  /** The token, or null when the bytes do not open under this key and card. */
+  open(cardId: string, sealed: Buffer): string | null;
+}

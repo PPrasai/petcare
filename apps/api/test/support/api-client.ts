@@ -70,6 +70,13 @@ export class ApiClient {
     });
   }
 
+  /** The same session and IP against another API instance on the same database. */
+  on(api: TestApp): ApiClient {
+    const copy = new ApiClient(api, this.origin, this.ip);
+    copy.cookies = this.cookies;
+    return copy;
+  }
+
   get(url: string) {
     return this.request('GET', url);
   }

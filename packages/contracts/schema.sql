@@ -1,4 +1,4 @@
--- PetCare Postgres schema (CON-petcare-003, normative; supersedes CON-petcare-002, expand-only delta). Target: PostgreSQL 17, database "petcare".
+-- PetCare Postgres schema (CON-petcare-003 v0.2.0, normative; supersedes CON-petcare-002, expand-only deltas; v0.2.0 adds the DIS-petcare-010 emergency link, scans and replies). Target: PostgreSQL 17, database "petcare".
 -- Implementation expresses this in Drizzle (apps/api/src/db/schema/*.ts); the generated migration must produce
 -- an equivalent schema (checked by the schema-diff test, SPEC §5). Better Auth's own tables (user, session,
 -- account, verification) are created by its Drizzle adapter schema and are NOT redefined here; "user".id is text.
@@ -230,11 +230,40 @@ CREATE TABLE emergency_cards (
 CREATE UNIQUE INDEX emergency_cards_pet_uq ON emergency_cards (pet_id) WHERE deleted_at IS NULL;
 
 -- Public link token for an emergency card: server-only, never synced.
+-- token_ciphertext (v0.2.0): nonce(12) || AES-256-GCM ciphertext(32) || tag(16) of the raw token, key EMERGENCY_LINK_KEY,
+-- AAD = the card id's 16 bytes. NULL when the key was unset at creation or for links made before v0.2.0.
 CREATE TABLE emergency_tokens (
   card_id      uuid PRIMARY KEY REFERENCES emergency_cards(id) ON DELETE CASCADE,
   token_hash   bytea NOT NULL UNIQUE,
-  created_at   timestamptz NOT NULL DEFAULT now()
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  token_ciphertext bytea CHECK (octet_length(token_ciphertext) = 60),
+  scan_notified_at timestamptz
 );
+
+-- Opens of the public card (v0.2.0). No IP and no User-Agent string is stored, only a coarse device class.
+CREATE TABLE emergency_scans (
+  id           uuid PRIMARY KEY,
+  card_id      uuid NOT NULL REFERENCES emergency_cards(id) ON DELETE CASCADE,
+  at           timestamptz NOT NULL DEFAULT now(),
+  device       text NOT NULL CHECK (device IN ('android','iphone','ipad','desktop','other'))
+);
+CREATE INDEX emergency_scans_card_idx ON emergency_scans (card_id, at DESC);
+
+-- What a finder chose to send from the public page (v0.2.0).
+CREATE TABLE emergency_replies (
+  id           uuid PRIMARY KEY,
+  card_id      uuid NOT NULL REFERENCES emergency_cards(id) ON DELETE CASCADE,
+  at           timestamptz NOT NULL DEFAULT now(),
+  message      text CHECK (char_length(message) BETWEEN 1 AND 500),
+  contact      text CHECK (char_length(contact) BETWEEN 1 AND 100),
+  lat          numeric(7,4) CHECK (lat BETWEEN -90 AND 90),
+  lng          numeric(8,4) CHECK (lng BETWEEN -180 AND 180),
+  accuracy_m   integer CHECK (accuracy_m BETWEEN 0 AND 100000),
+  CHECK ((lat IS NULL) = (lng IS NULL)),
+  CHECK (accuracy_m IS NULL OR lat IS NOT NULL),
+  CHECK (message IS NOT NULL OR contact IS NOT NULL OR lat IS NOT NULL)
+);
+CREATE INDEX emergency_replies_card_idx ON emergency_replies (card_id, at DESC);
 
 -- ---------- Sync bookkeeping ----------
 CREATE TABLE change_log (

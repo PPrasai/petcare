@@ -734,7 +734,7 @@ paths:
     post:
       tags: [emergency]
       operationId: createEmergencyLink
-      summary: Create or regenerate the public link for an emergency card (owner)
+      summary: Create or regenerate the public link for an emergency card (owner); regenerating deletes the card's scans and replies
       responses:
         '201':
           description: New link (encode in the QR code)
@@ -744,13 +744,41 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+    get:
+      tags: [emergency]
+      operationId: getEmergencyLink
+      summary: The card's active link, for any member who can read the card; 404 when there is none
+      responses:
+        '200':
+          description: Active link. url is null when it cannot be shown again (no EMERGENCY_LINK_KEY, or made before it was stored)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EmergencyLinkState' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
     delete:
       tags: [emergency]
       operationId: revokeEmergencyLink
+      summary: Revoke the link (owner); deletes the card's scans and replies
       responses:
         '204': { description: Revoked }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/emergency/{cardId}/activity:
+    parameters:
+      - { name: cardId, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [emergency]
+      operationId: listEmergencyActivity
+      summary: Scans and finder replies since the link was made, newest first, at most 100 of each (any member who can read the card)
+      responses:
+        '200':
+          description: Activity
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EmergencyActivity' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
   /api/public/emergency/{token}:
     parameters:
@@ -766,6 +794,24 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/PublicEmergencyCard' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /api/public/emergency/{token}/reply:
+    parameters:
+      - { name: token, in: path, required: true, schema: { type: string, pattern: '^[A-Za-z0-9_-]{43}$' } }
+    post:
+      tags: [emergency]
+      operationId: sendEmergencyReply
+      security: []
+      summary: A finder's optional message, contact and location for the owner; 5 requests/hour per IP
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FinderReply' }
+      responses:
+        '204': { description: Sent to the household }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
   /api/public/emergency/{token}/photo:
@@ -1102,8 +1148,68 @@ components:
       type: object
       required: [url, createdAt]
       properties:
-        url: { type: string, format: uri, description: Contains a 43-char base64url token; shown once }
+        url: { type: string, format: uri, description: Contains a 43-char base64url token. Shown again by getEmergencyLink while the server has EMERGENCY_LINK_KEY }
         createdAt: { type: string, format: date-time }
+
+    EmergencyLinkState:
+      type: object
+      additionalProperties: false
+      required: [url, createdAt]
+      properties:
+        url: { type: [string, 'null'], format: uri, description: 'null: the link works but cannot be shown again; make a new one to see it' }
+        createdAt: { type: string, format: date-time }
+
+    EmergencyActivity:
+      type: object
+      additionalProperties: false
+      required: [scanCount, scans, replies]
+      properties:
+        scanCount: { type: integer, minimum: 0, description: 'All scans since the link was made, even beyond the 100 listed' }
+        scans:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            additionalProperties: false
+            required: [at, device]
+            properties:
+              at: { type: string, format: date-time }
+              device: { enum: [android, iphone, ipad, desktop, other] }
+        replies:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, at, message, contact, location]
+            properties:
+              id: { type: string, format: uuid }
+              at: { type: string, format: date-time }
+              message: { type: [string, 'null'] }
+              contact: { type: [string, 'null'] }
+              location:
+                oneOf:
+                  - type: 'null'
+                  - { $ref: '#/components/schemas/FinderLocation' }
+
+    FinderLocation:
+      type: object
+      additionalProperties: false
+      required: [lat, lng]
+      properties:
+        lat: { type: number, minimum: -90, maximum: 90, description: Rounded to 4 decimals when stored }
+        lng: { type: number, minimum: -180, maximum: 180, description: Rounded to 4 decimals when stored }
+        accuracyM: { type: number, minimum: 0, maximum: 100000, description: 'Metres, rounded when stored' }
+
+    FinderReply:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: At least one of message, contact or location. Strings are trimmed; an empty string after trimming is treated as absent
+      properties:
+        message: { type: string, maxLength: 500 }
+        contact: { type: string, maxLength: 100, description: 'Phone or email, free text' }
+        location: { $ref: '#/components/schemas/FinderLocation' }
 
     PublicEmergencyCard:
       type: object

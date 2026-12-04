@@ -1,12 +1,9 @@
-import { useQuery } from '@tanstack/react-query';
-import { EMERGENCY_FIELDS } from '@petcare/domain';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { DEFAULT_VISIBLE } from '../../application/emergency-service';
-import type { EmergencyField } from '../../application/emergency-service';
 import { EmergencyError } from '../../application/ports/emergency-api';
-import type { EmergencyLink } from '../../application/ports/emergency-api';
+import type { EmergencyLinkState } from '../../application/ports/emergency-api';
 import type { StoredRecord } from '../../application/ports/record-store';
-import { InvalidInput } from '../../application/pet-service';
 import { t } from '../../i18n/t';
 import type { MessageKey } from '../../i18n/en';
 import { formatDate, formatMeasurement } from '../../lib/format';
@@ -16,6 +13,7 @@ import {
   Button,
   Card,
   CopyButton,
+  Dialog,
   EmptyState,
   Icon,
   Line,
@@ -31,106 +29,14 @@ import { useDemo } from '../shared/demo';
 import { Flow } from '../shared/Flow';
 import type { FlowPlan } from '../shared/Flow';
 import { useCan, useHouseholdId } from '../shared/permissions';
-import { useSaveFailure } from '../shared/save-failure';
 import { useServices } from '../shared/services-context';
 import { useToastStore } from '../shared/toast';
 import { useWideScreen } from '../shared/use-wide-screen';
+import { EmergencyActivity } from './EmergencyActivity';
+import { EmergencyCardSheet } from './EmergencyCardSheet';
 import { FinderPreview } from './FinderPreview';
 
 const text = (value: unknown): string => (typeof value === 'string' ? value : '');
-
-function CardSheet({
-  card,
-  petId,
-  onClose,
-}: {
-  card: StoredRecord | null;
-  petId: string;
-  onClose: () => void;
-}) {
-  const { emergency } = useServices();
-  const householdId = useHouseholdId();
-  const showToast = useToastStore((s) => s.show);
-  const [fields, setFields] = useState<EmergencyField[]>(
-    (card?.data.visibleFields as EmergencyField[] | undefined) ?? DEFAULT_VISIBLE,
-  );
-  const [owner, setOwner] = useState(text(card?.data.ownerDisplayName));
-  const [phone, setPhone] = useState(text(card?.data.ownerPhone));
-  const [notes, setNotes] = useState(text(card?.data.notes));
-  const [error, setError] = useState('');
-  const failure = useSaveFailure();
-
-  const toggle = (field: EmergencyField, on: boolean) =>
-    setFields((current) => (on ? [...current, field] : current.filter((f) => f !== field)));
-
-  return (
-    <>
-      <SheetHead title={t('emergency.editTitle')} onClose={onClose} />
-      <form
-        aria-label={t('emergency.editTitle')}
-        onSubmit={(e) => {
-          e.preventDefault();
-          failure.clear();
-          void emergency
-            .save(householdId, petId, {
-              visibleFields: fields,
-              ownerDisplayName: owner,
-              ownerPhone: phone,
-              notes,
-            })
-            .then(() => {
-              showToast(t('emergency.saved'));
-              onClose();
-            })
-            .catch((err: unknown) => {
-              if (!(err instanceof InvalidInput)) {
-                failure.fail(err);
-                return;
-              }
-              setError(t('form.invalid'));
-            });
-        }}
-      >
-        <fieldset className="checks two-col">
-          <legend>{t('emergency.shows')}</legend>
-          {EMERGENCY_FIELDS.map((field) => (
-            <label key={field}>
-              <input
-                type="checkbox"
-                checked={fields.includes(field)}
-                onChange={(e) => toggle(field, e.target.checked)}
-              />
-              {t(`emergency.field.${field}` as MessageKey)}
-            </label>
-          ))}
-        </fieldset>
-        <TextField
-          label={t('emergency.ownerName')}
-          value={owner}
-          maxLength={100}
-          onChange={(e) => setOwner(e.target.value)}
-        />
-        <TextField
-          label={t('emergency.ownerPhone')}
-          type="tel"
-          autoComplete="tel"
-          value={phone}
-          maxLength={40}
-          onChange={(e) => setPhone(e.target.value)}
-        />
-        <TextField
-          label={t('emergency.notes')}
-          value={notes}
-          maxLength={1000}
-          onChange={(e) => setNotes(e.target.value)}
-        />
-        {error ? <Banner tone="warn">{error}</Banner> : null}
-        {failure.view}
-        <Button type="submit">{t('emergency.save')}</Button>
-      </form>
-    </>
-  );
-}
 
 function LostSheet({
   petId,
@@ -202,11 +108,11 @@ function useMedicalTags(petId: string, visible: readonly string[]): string[] {
 const PLAN: FlowPlan = {
   wide: [
     [1.2, 'card'],
-    [1, 'found', 'medical'],
+    [1, 'found', 'medical', 'activity'],
     [1, 'lost', 'preview'],
   ],
   mid: [
-    [1, 'card', 'medical'],
+    [1, 'card', 'medical', 'activity'],
     [1, 'found', 'lost', 'preview'],
   ],
 };
@@ -221,13 +127,12 @@ export function EmergencyPanel({ pet }: { pet: StoredRecord }) {
   const wide = useWideScreen();
   const canEdit = useCan('update', 'emergencyCard');
   const prefs = useSessionStore((s) => s.preferences);
-  const user = useSessionStore((s) => s.user);
   const showToast = useToastStore((s) => s.show);
   const [editing, setEditing] = useState(false);
   const [losing, setLosing] = useState(false);
-  const [link, setLink] = useState<EmergencyLink | null>(null);
-  const [notice, setNotice] = useState('');
+  const [confirming, setConfirming] = useState<'new' | 'revoke' | null>(null);
   const [error, setError] = useState('');
+  const queries = useQueryClient();
 
   const card = useQuery({
     queryKey: ['emergencyCard', householdId, { petId }],
@@ -240,6 +145,16 @@ export function EmergencyPanel({ pet }: { pet: StoredRecord }) {
     enabled: householdId !== '',
   });
   const data = card.data ?? null;
+  const cardId = data?.id ?? '';
+  // The active link, read from the server, so the QR is there again after a reload (E1).
+  const linkKey = ['emergency-link', cardId];
+  const linkQuery = useQuery({
+    queryKey: linkKey,
+    queryFn: () => emergency.getLink(cardId),
+    enabled: cardId !== '' && !demo,
+  });
+  const linkState: EmergencyLinkState | null = linkQuery.data ?? null;
+  const url = linkState?.url ?? null;
   const visible = (data?.data.visibleFields as string[] | undefined) ?? DEFAULT_VISIBLE;
   const tags = useMedicalTags(petId, visible);
   const lastWeight = (weights.data ?? []).filter((m) => m.data.kind === 'weight').at(-1);
@@ -248,7 +163,6 @@ export function EmergencyPanel({ pet }: { pet: StoredRecord }) {
 
   const run = async (work: () => Promise<void>) => {
     setError('');
-    setNotice('');
     try {
       await work();
     } catch (err) {
@@ -273,30 +187,51 @@ export function EmergencyPanel({ pet }: { pet: StoredRecord }) {
   ]
     .filter(Boolean)
     .join(' · ');
-  const contactName = text(data?.data.ownerDisplayName) || user?.name || '';
-  const phone = text(data?.data.ownerPhone);
-  const notes = text(data?.data.notes);
+  // If found lists exactly what the public page shows (SPEC-petcare-003 5.6.2): a value only
+  // when it is ticked and filled, with no fallback to the account's name.
+  const shown = (field: 'ownerDisplayName' | 'ownerPhone' | 'notes') =>
+    visible.includes(field) ? text(data?.data[field]) : '';
+  const contactName = shown('ownerDisplayName');
+  const phone = shown('ownerPhone');
+  const notes = shown('notes');
+  const phoneSaved = text(data?.data.ownerPhone) !== '';
+  const lostBody = t(phone ? 'emergency.lostAlertBody' : 'emergency.lostAlertBodyNoPhone', {
+    name: petName,
+  });
   const editButton = (key: 'emergency.editCard' | 'emergency.setUp') => (
     <button type="button" className="linkbtn" onClick={() => setEditing(true)}>
       {t(key)}
     </button>
   );
 
+  /** The new link goes straight into the cache: without a key the server shows it only now. */
+  const makeLink = (toast?: string) =>
+    run(async () => {
+      const created = await emergency.createLink(cardId);
+      queries.setQueryData(linkKey, created);
+      void queries.invalidateQueries({ queryKey: ['emergency-activity', cardId] });
+      if (toast) showToast(toast);
+    });
+  const revokeLink = () =>
+    run(async () => {
+      await emergency.revokeLink(cardId);
+      queries.setQueryData(linkKey, null);
+      void queries.invalidateQueries({ queryKey: ['emergency-activity', cardId] });
+      showToast(t('emergency.linkRevoked'));
+    });
+  const manages = owner && data !== null && !demo;
   const revoke =
-    owner && data && !demo ? (
-      <Button
-        variant="secondary"
-        onClick={() =>
-          void run(async () => {
-            await emergency.revokeLink(data.id);
-            setLink(null);
-            setNotice(t('emergency.linkRevoked'));
-          })
-        }
-      >
+    manages && linkState ? (
+      <Button variant="secondary" onClick={() => setConfirming('revoke')}>
         {t('emergency.revokeLink')}
       </Button>
     ) : null;
+  const linkBusy = cardId !== '' && !demo && linkQuery.isPending;
+  const activeSince = linkState ? (
+    <p className="muted">
+      {t('emergency.activeSince', { date: formatDate(linkState.createdAt, prefs) })}
+    </p>
+  ) : null;
   const lostButton = lost ? (
     <Button
       variant="secondary"
@@ -337,23 +272,38 @@ export function EmergencyPanel({ pet }: { pet: StoredRecord }) {
       {demo ? <Banner>{t('demo.emergencyDisabled')}</Banner> : null}
       {!owner ? <Banner>{t('emergency.ownerOnly')}</Banner> : null}
       {error ? <Banner tone="warn">{error}</Banner> : null}
-      {notice ? <p role="status">{notice}</p> : null}
+      {linkQuery.isError ? (
+        <Banner tone="warn">
+          {t(
+            `emergency.error.${linkQuery.error instanceof EmergencyError ? linkQuery.error.kind : 'other'}` as MessageKey,
+          )}{' '}
+          <button type="button" className="linkbtn" onClick={() => void linkQuery.refetch()}>
+            {t('ui.retry')}
+          </button>
+        </Banner>
+      ) : null}
       <div className="qrrow">
-        {link ? (
-          <LinkQr link={link.url} label={t('emergency.qr')} />
+        {url ? (
+          <LinkQr link={url} label={t('emergency.qr')} />
         ) : (
-          <div className="qr empty-qr">
+          <div className="qr empty-qr" aria-busy={linkBusy || undefined}>
             <Icon name="shield" />
-            <span>{t('emergency.qrPlaceholder')}</span>
+            <span>
+              {linkBusy
+                ? t('ui.loading')
+                : linkState
+                  ? t('emergency.linkHidden')
+                  : t('emergency.qrPlaceholder')}
+            </span>
           </div>
         )}
         <div className="l">
-          {link ? (
+          {url ? (
             <>
-              <code data-testid="emergency-link">{link.url}</code>
+              <code data-testid="emergency-link">{url}</code>
               <div className="acts">
                 <CopyButton
-                  value={link.url}
+                  value={url}
                   label={t('emergency.copy')}
                   copiedToast={t('emergency.copied')}
                   onNotify={showToast}
@@ -364,28 +314,29 @@ export function EmergencyPanel({ pet }: { pet: StoredRecord }) {
               </div>
             </>
           ) : null}
-          {owner && data && !demo ? (
+          {activeSince}
+          {manages && !linkBusy && !linkQuery.isError ? (
             <div className="acts">
-              <Button
-                variant={link ? 'secondary' : 'primary'}
-                onClick={() =>
-                  void run(async () => {
-                    setLink(await emergency.createLink(data.id));
-                  })
-                }
-              >
-                {link ? t('emergency.newLink') : t('emergency.createLink')}
-              </Button>
+              {linkState ? (
+                <Button
+                  variant={url ? 'secondary' : 'primary'}
+                  onClick={() => setConfirming('new')}
+                >
+                  {t('emergency.newLink')}
+                </Button>
+              ) : (
+                <Button onClick={() => void makeLink()}>{t('emergency.createLink')}</Button>
+              )}
               {wide ? revoke : null}
             </div>
           ) : null}
           <p className="muted">{t('emergency.linkHint')}</p>
         </div>
       </div>
-      {link ? (
+      {url ? (
         <div data-print-card aria-hidden="true">
           <h2>{t('emergency.printTitle')}</h2>
-          <LinkQr link={link.url} label={t('emergency.qr')} />
+          <LinkQr link={url} label={t('emergency.qr')} />
           <p>{t('emergency.printHint', { name: petName })}</p>
         </div>
       ) : null}
@@ -409,7 +360,21 @@ export function EmergencyPanel({ pet }: { pet: StoredRecord }) {
         </EmptyState>
       ) : (
         <>
-          {phone ? null : (
+          {phone ? null : phoneSaved ? (
+            <EmptyState
+              {...(owner
+                ? {
+                    action: (
+                      <Button variant="secondary" onClick={() => setEditing(true)}>
+                        {t('emergency.editCard')}
+                      </Button>
+                    ),
+                  }
+                : {})}
+            >
+              {t('emergency.phoneHidden')}
+            </EmptyState>
+          ) : (
             <EmptyState
               {...(owner
                 ? {
@@ -424,13 +389,13 @@ export function EmergencyPanel({ pet }: { pet: StoredRecord }) {
               {t('emergency.noContact')}
             </EmptyState>
           )}
-          {phone || notes ? (
+          {contactName || phone || notes ? (
             <ul>
-              {phone ? (
+              {contactName || phone ? (
                 <Line
-                  title={contactName}
-                  sub={t('emergency.ownerRole')}
-                  aside={<span>{phone}</span>}
+                  title={contactName || t('emergency.ownerRole')}
+                  sub={contactName ? t('emergency.ownerRole') : undefined}
+                  aside={phone ? <span>{phone}</span> : undefined}
                 />
               ) : null}
               {notes ? <Line title={t('emergency.field.notes')} sub={notes} /> : null}
@@ -459,18 +424,21 @@ export function EmergencyPanel({ pet }: { pet: StoredRecord }) {
   const lostPanel = (
     <Card data-area="lost">
       <SectionHeader title={t('emergency.lostMode')} />
-      <p className="muted">{t('emergency.lostAlertBody', { name: petName })}</p>
+      <p className="muted">{lostBody}</p>
       {owner ? <div className="acts">{lostButton}</div> : null}
     </Card>
   );
+  // Shown while a link exists, to every member who can read the card (SPEC-petcare-003 5.6.4).
+  const activityPanel =
+    linkState && !demo ? <EmergencyActivity cardId={cardId} wide={wide} /> : null;
   const previewPanel = (
     <Card data-area="preview">
       <SectionHeader
         title={t('emergency.editTitle')}
-        {...(link
+        {...(url
           ? {
               aside: (
-                <a className="linkbtn" href={link.url} target="_blank" rel="noreferrer">
+                <a className="linkbtn" href={url} target="_blank" rel="noreferrer">
                   {t('emergency.openPublic')}
                 </a>
               ),
@@ -491,7 +459,7 @@ export function EmergencyPanel({ pet }: { pet: StoredRecord }) {
         <div className="alert" role="status">
           <Icon name="shield" />
           <div>
-            <b>{t('emergency.lostAlertTitle')}</b> {t('emergency.lostAlertBody', { name: petName })}
+            <b>{t('emergency.lostAlertTitle')}</b> {lostBody}
             <br />
             {t('emergency.isLost', { date: formatDate(text(data?.data.lostSince), prefs) })}
           </div>
@@ -505,6 +473,7 @@ export function EmergencyPanel({ pet }: { pet: StoredRecord }) {
                 card: cardPanel,
                 found: foundPanel,
                 medical: medicalPanel,
+                activity: activityPanel,
                 lost: lostPanel,
                 preview: previewPanel,
               }
@@ -516,6 +485,7 @@ export function EmergencyPanel({ pet }: { pet: StoredRecord }) {
         <div className="stack">
           {foundPanel}
           {medicalPanel}
+          {activityPanel}
           {wide ? (
             <>
               {lostPanel}
@@ -529,8 +499,37 @@ export function EmergencyPanel({ pet }: { pet: StoredRecord }) {
           ) : null}
         </div>
       </Flow>
+      {/* Mounted only while asking: a closed <dialog> would be a stray block in main. */}
+      {confirming !== null ? (
+        <Dialog
+          open
+          title={
+            confirming === 'revoke'
+              ? t('emergency.confirmRevokeTitle')
+              : t('emergency.confirmNewTitle')
+          }
+          onClose={() => setConfirming(null)}
+        >
+          <p>{t('emergency.confirmBody')}</p>
+          <div className="acts">
+            <Button
+              variant="danger"
+              onClick={() => {
+                const action = confirming;
+                setConfirming(null);
+                void (action === 'revoke' ? revokeLink() : makeLink(t('emergency.newLinkToast')));
+              }}
+            >
+              {confirming === 'revoke' ? t('emergency.revokeLink') : t('emergency.newLink')}
+            </Button>
+            <Button variant="secondary" onClick={() => setConfirming(null)}>
+              {t('emergency.cancel')}
+            </Button>
+          </div>
+        </Dialog>
+      ) : null}
       <Sheet open={editing} label={t('emergency.editTitle')} onClose={() => setEditing(false)}>
-        <CardSheet card={data} petId={petId} onClose={() => setEditing(false)} />
+        <EmergencyCardSheet card={data} petId={petId} onClose={() => setEditing(false)} />
       </Sheet>
       <Sheet
         open={losing}

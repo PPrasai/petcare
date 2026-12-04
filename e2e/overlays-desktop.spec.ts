@@ -15,6 +15,7 @@ const DIALOGS = [
   'S-28 turn-off dialog',
   'S-30 delete dialog',
   'S-31',
+  'S-33 link dialog',
   'S-39',
   'S-47',
 ];

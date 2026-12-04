@@ -36,6 +36,26 @@ describe('configuration (SPEC section 5.6)', () => {
     expect(c.providers.google).toBeNull();
   });
 
+  it('reads EMERGENCY_LINK_KEY only as exactly 32 base64url bytes (AS-002 section 6)', () => {
+    expect(loadConfig({ BETTER_AUTH_SECRET: secret }).emergencyLinkKey).toBeNull();
+    const key = Buffer.alloc(32, 7).toString('base64url');
+    expect(
+      loadConfig({ BETTER_AUTH_SECRET: secret, EMERGENCY_LINK_KEY: key }).emergencyLinkKey,
+    ).toHaveLength(32);
+    for (const bad of [Buffer.alloc(31).toString('base64url'), 'not+base64/url=', 'x'.repeat(44)]) {
+      expect(() => loadConfig({ BETTER_AUTH_SECRET: secret, EMERGENCY_LINK_KEY: bad })).toThrow(
+        ConfigError,
+      );
+    }
+    // The error names the key, never its value.
+    try {
+      loadConfig({ BETTER_AUTH_SECRET: secret, EMERGENCY_LINK_KEY: 'secretvalue' });
+    } catch (error) {
+      expect(String(error)).toContain('EMERGENCY_LINK_KEY');
+      expect(String(error)).not.toContain('secretvalue');
+    }
+  });
+
   it('refuses to start on an invalid value', () => {
     expect(() => loadConfig({ BETTER_AUTH_SECRET: 'short' })).toThrow(ConfigError);
     expect(() => loadConfig({ BETTER_AUTH_SECRET: secret, PORT: 'abc' })).toThrow(ConfigError);

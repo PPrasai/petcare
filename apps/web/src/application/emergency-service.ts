@@ -1,5 +1,12 @@
 import { EMERGENCY_FIELDS } from '@petcare/domain';
-import type { EmergencyApi, EmergencyLink, PublicEmergencyCard } from './ports/emergency-api';
+import type {
+  EmergencyApi,
+  EmergencyLink,
+  EmergencyActivity,
+  EmergencyLinkState,
+  FinderReply,
+  PublicEmergencyCard,
+} from './ports/emergency-api';
 import type { RecordStore, StoredRecord } from './ports/record-store';
 import { checkRecord, withoutEmptyValues } from './record-checks';
 
@@ -80,11 +87,24 @@ export class EmergencyService {
     return this.api.createLink(cardId);
   }
 
+  /** The active link again (the QR survives a reload); null when there is none. */
+  getLink(cardId: string): Promise<EmergencyLinkState | null> {
+    return this.api.getLink(cardId);
+  }
+
   revokeLink(cardId: string): Promise<void> {
     return this.api.revokeLink(cardId);
   }
 
   /** The public page for a token; null for an unknown or revoked link. */
+  listActivity(cardId: string): Promise<EmergencyActivity> {
+    return this.api.listActivity(cardId);
+  }
+
+  sendReply(token: string, reply: FinderReply): Promise<void> {
+    return this.api.sendReply(token, reply);
+  }
+
   publicCard(token: string): Promise<PublicEmergencyCard | null> {
     return this.api.publicCard(token);
   }

@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { PublicEmergencyCard } from '../../application/ports/emergency-api';
 import { t } from '../../i18n/t';
 import { en } from '../../i18n/en';
@@ -8,6 +8,7 @@ import { Avatar, Banner, Button, EmptyState, Icon, Line } from '../../ui';
 import { Brand } from '../auth/AuthSide';
 import { useServices } from '../shared/services-context';
 import { useWideScreen } from '../shared/use-wide-screen';
+import { FinderForm } from './FinderForm';
 
 const FACTS = ['colour', 'markings', 'microchipId'] as const;
 const LISTS = ['allergies', 'conditions', 'medications'] as const;
@@ -31,10 +32,12 @@ function CardView({
   card,
   token,
   wide,
+  onGone,
 }: {
   card: PublicEmergencyCard;
   token: string;
   wide: boolean;
+  onGone: () => void;
 }) {
   const own = { dateFormat: 'iso', timeZone: 'UTC' } as const;
   const subtitle = [card.breed, card.species ? species(card.species) : null]
@@ -122,6 +125,7 @@ function CardView({
           ) : null}
         </div>
       ) : null}
+      <FinderForm token={token} name={card.name} onGone={onGone} />
     </>
   );
   return (
@@ -145,6 +149,7 @@ function CardView({
 export function PublicEmergencyPage({ token }: { token: string }) {
   const { emergency } = useServices();
   const wide = useWideScreen();
+  const queryClient = useQueryClient();
   const card = useQuery({
     queryKey: ['publicEmergency', token],
     queryFn: () => emergency.publicCard(token),
@@ -171,7 +176,13 @@ export function PublicEmergencyPage({ token }: { token: string }) {
       </EmptyState>
     </main>
   ) : (
-    <CardView card={card.data} token={token} wide={wide} />
+    <CardView
+      card={card.data}
+      token={token}
+      wide={wide}
+      // A reply to a revoked link gets 404: the page shows Gone, as a fresh load would.
+      onGone={() => queryClient.setQueryData(['publicEmergency', token], null)}
+    />
   );
   // From 860 px a top bar sits above the page, which fills the window (S-04).
   return wide ? (

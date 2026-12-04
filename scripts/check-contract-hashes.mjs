@@ -4,15 +4,15 @@ import { readFileSync } from 'node:fs';
 
 const expected = {
   'packages/contracts/openapi.yaml':
-    'a021a9cee8253744629f1959fd3c50f2843c4361a696d7da80b0cc42d2e6f4ad',
+    'ee16170158a8642a653b2d6a395dce505414eba8e4421fad642e10d6b66260b9',
   'packages/contracts/redocly.yaml':
     'b91ca1ba8a2e95bf92bdc7b307911f234474c27d3a18f9e028365eb3486f2a25',
   'packages/contracts/samples/CON-petcare-001.samples.json':
-    '5c2c945764184997d801bb47ce39d7727fa13f1a769060b5d5516d9700e75681',
+    '118043446538f8cff48713c92a02be0b0c4b2eaef1cdf1ff31cb04051e42f7a6',
   'packages/contracts/records.schema.json':
     '2aea535dff90636f97111668acac73f5e8d933b5667bd9844194051a632a351c',
   'packages/contracts/schema.sql':
-    '270af748dc3a60bda1784ea36ffe7f4890efda45b7739ee79a0899cefae609f5',
+    '5b9c67c564746781a7cb73efdb352ea4863704c939b6a61b4cfa34cb49cdec67',
   'packages/contracts/samples/CON-petcare-002.samples.json':
     '8d1def51425110fa62de86b5b92f700f3d3cbe029bfd4817406f573f8e1a7d98',
 };

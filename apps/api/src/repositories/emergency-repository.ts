@@ -1,6 +1,12 @@
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, isNull, lt, or } from 'drizzle-orm';
 import type { Db } from '../db/connection';
-import { conditions, emergencyTokens, medications } from '../db/schema';
+import {
+  conditions,
+  emergencyReplies,
+  emergencyScans,
+  emergencyTokens,
+  medications,
+} from '../db/schema';
 
 export interface PetHealthNames {
   allergies: string[];
@@ -8,22 +14,84 @@ export interface PetHealthNames {
   medications: { name: string; endOn: string | null }[];
 }
 
-/** emergency_tokens (server-only link hashes) and the pet facts a public card may show. */
+export interface ScanRow {
+  at: Date;
+  device: 'android' | 'iphone' | 'ipad' | 'desktop' | 'other';
+}
+
+export interface ReplyRow {
+  id: string;
+  at: Date;
+  message: string | null;
+  contact: string | null;
+  lat: number | null;
+  lng: number | null;
+  accuracyM: number | null;
+}
+
+/** At most this many scans and replies are listed (CON-petcare-001 EmergencyActivity). */
+export const ACTIVITY_LIMIT = 100;
+const HOUR_MS = 3_600_000;
+
+export interface StoredLink {
+  createdAt: Date;
+  /** Null without EMERGENCY_LINK_KEY at creation, or for links made before it was stored. */
+  tokenCiphertext: Buffer | null;
+}
+
+/**
+ * emergency_tokens (server-only link hash and sealed token), the scans and finder replies of
+ * a card, and the pet facts a public card may show (CON-petcare-003 section 2.7).
+ */
 export function createEmergencyRepository(db: Db) {
+  /** Scans and replies belong to one link: they go when it is replaced or revoked (2.7.5). */
+  async function deleteActivity(cardIds: string[]): Promise<void> {
+    if (cardIds.length === 0) return;
+    await db.delete(emergencyScans).where(inArray(emergencyScans.cardId, cardIds));
+    await db.delete(emergencyReplies).where(inArray(emergencyReplies.cardId, cardIds));
+  }
+
   return {
-    /** Stores the hash of a new token for the card, replacing the old one. */
-    async replaceToken(cardId: string, tokenHash: Buffer): Promise<Date> {
-      const values = { tokenHash, createdAt: new Date() };
+    deleteActivity,
+
+    /**
+     * Stores a new token for the card, replacing the old one, and deletes the old link's
+     * scans and replies. Run it in a unit of work so both happen or neither.
+     */
+    async replaceToken(
+      cardId: string,
+      tokenHash: Buffer,
+      tokenCiphertext: Buffer | null,
+    ): Promise<Date> {
+      const values = { tokenHash, tokenCiphertext, scanNotifiedAt: null, createdAt: new Date() };
       const [row] = await db
         .insert(emergencyTokens)
         .values({ cardId, ...values })
         .onConflictDoUpdate({ target: emergencyTokens.cardId, set: values })
         .returning({ createdAt: emergencyTokens.createdAt });
+      await deleteActivity([cardId]);
       return row?.createdAt ?? values.createdAt;
     },
 
-    async deleteToken(cardId: string): Promise<void> {
-      await db.delete(emergencyTokens).where(eq(emergencyTokens.cardId, cardId));
+    /** Revokes the link with its scans and replies. Returns false when there was none. */
+    async deleteToken(cardId: string): Promise<boolean> {
+      const gone = await db
+        .delete(emergencyTokens)
+        .where(eq(emergencyTokens.cardId, cardId))
+        .returning({ cardId: emergencyTokens.cardId });
+      await deleteActivity([cardId]);
+      return gone.length > 0;
+    },
+
+    async linkOf(cardId: string): Promise<StoredLink | null> {
+      const [row] = await db
+        .select({
+          createdAt: emergencyTokens.createdAt,
+          tokenCiphertext: emergencyTokens.tokenCiphertext,
+        })
+        .from(emergencyTokens)
+        .where(eq(emergencyTokens.cardId, cardId));
+      return row ?? null;
     },
 
     async cardOfToken(tokenHash: Buffer): Promise<string | null> {
@@ -32,6 +100,74 @@ export function createEmergencyRepository(db: Db) {
         .from(emergencyTokens)
         .where(eq(emergencyTokens.tokenHash, tokenHash));
       return row?.cardId ?? null;
+    },
+
+    async insertScan(row: { id: string; cardId: string; at: Date } & Pick<ScanRow, 'device'>) {
+      await db.insert(emergencyScans).values(row);
+    },
+
+    /**
+     * Claims the card's scan push: true at most once an hour (CON-003 2.7.4). It updates the
+     * token row, so concurrent scans in other transactions wait on its lock and see the new time.
+     */
+    async claimScanNotice(cardId: string, now: Date): Promise<boolean> {
+      const claimed = await db
+        .update(emergencyTokens)
+        .set({ scanNotifiedAt: now })
+        .where(
+          and(
+            eq(emergencyTokens.cardId, cardId),
+            or(
+              isNull(emergencyTokens.scanNotifiedAt),
+              lt(emergencyTokens.scanNotifiedAt, new Date(now.getTime() - HOUR_MS)),
+            ),
+          ),
+        )
+        .returning({ cardId: emergencyTokens.cardId });
+      return claimed.length > 0;
+    },
+
+    /** lat and lng are rounded to 4 decimals by the column type, accuracy here. */
+    async insertReply(row: ReplyRow & { cardId: string }) {
+      await db.insert(emergencyReplies).values({
+        ...row,
+        accuracyM: row.accuracyM === null ? null : Math.round(row.accuracyM),
+      });
+    },
+
+    /** Newest first, at most ACTIVITY_LIMIT of each, and the count of every scan. */
+    async activity(
+      cardId: string,
+    ): Promise<{ scanCount: number; scans: ScanRow[]; replies: ReplyRow[] }> {
+      const [total] = await db
+        .select({ n: count() })
+        .from(emergencyScans)
+        .where(eq(emergencyScans.cardId, cardId));
+      const scans = await db
+        .select({ at: emergencyScans.at, device: emergencyScans.device })
+        .from(emergencyScans)
+        .where(eq(emergencyScans.cardId, cardId))
+        .orderBy(desc(emergencyScans.at), desc(emergencyScans.id))
+        .limit(ACTIVITY_LIMIT);
+      const replies = await db
+        .select({
+          id: emergencyReplies.id,
+          at: emergencyReplies.at,
+          message: emergencyReplies.message,
+          contact: emergencyReplies.contact,
+          lat: emergencyReplies.lat,
+          lng: emergencyReplies.lng,
+          accuracyM: emergencyReplies.accuracyM,
+        })
+        .from(emergencyReplies)
+        .where(eq(emergencyReplies.cardId, cardId))
+        .orderBy(desc(emergencyReplies.at), desc(emergencyReplies.id))
+        .limit(ACTIVITY_LIMIT);
+      return {
+        scanCount: Number(total?.n ?? 0),
+        scans: scans as ScanRow[],
+        replies,
+      };
     },
 
     /** Names only: allergies, other open conditions, and medications with their end dates. */
