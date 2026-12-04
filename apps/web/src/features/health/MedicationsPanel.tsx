@@ -22,6 +22,7 @@ import { errorsFor, useHealthList, useToday } from './hooks';
 import { RecordForm, RecordSheet } from './RecordForm';
 import type { FieldSpec } from './RecordForm';
 import { ScheduleFields } from './ScheduleFields';
+import { linkOf, linkOptions, shownLink } from './health-links';
 
 const UNITS = ['mg', 'ml', 'tablet', 'capsule', 'drop', 'puff', 'application', 'other'] as const;
 
@@ -57,9 +58,26 @@ function MedicationForm({
   const show = useToastStore((s) => s.show);
   const today = useToday();
   const stored = record ? scheduleSchema.safeParse(record.data.schedule) : null;
+  const conditions = useHealthList('condition', petId);
   const [values, setValues] = useState<Record<string, string>>(
-    record ? Object.fromEntries(FIELDS.map((f) => [f.name, text(record.data[f.name])])) : {},
+    record
+      ? Object.fromEntries(
+          [...FIELDS.map((f) => f.name), 'conditionId'].map((k) => [k, text(record.data[k])]),
+        )
+      : {},
   );
+  // "For" is optional: Not linked is the default, and a link to a condition that is gone shows
+  // (and saves) as Not linked.
+  const options = linkOptions(
+    conditions.data ?? [],
+    text(record?.data.conditionId),
+    t('med.forNone'),
+  );
+  const link = shownLink(options, values.conditionId ?? '');
+  const fields: FieldSpec[] = [
+    ...FIELDS,
+    { name: 'conditionId', label: t('med.for'), type: 'select', options },
+  ];
   const [schedule, setSchedule] = useState(
     stored?.success ? scheduleToForm(stored.data) : emptyScheduleForm(today),
   );
@@ -76,6 +94,7 @@ function MedicationForm({
         dose,
         doseUnit: values.doseUnit,
         note: values.note,
+        conditionId: link,
         schedule: scheduleFromForm(schedule, stored?.success ? stored.data.tz : tz),
       };
       if (record) {
@@ -100,8 +119,8 @@ function MedicationForm({
   return (
     <RecordForm
       title={record ? t('med.edit') : t('med.add')}
-      fields={FIELDS}
-      values={values}
+      fields={fields}
+      values={{ ...values, conditionId: link }}
       errors={errors}
       onChange={setValues}
       onSubmit={() => void submit()}
@@ -124,6 +143,7 @@ export function MedicationsPanel({ petId }: { petId: string }) {
   const removeRecord = useRemoval();
   const today = useToday();
   const meds = useHealthList('medication', petId);
+  const conditions = useHealthList('condition', petId);
   const doses = useHealthList('medicationDose', petId);
   const [sheet, setSheet] = useState<{ record?: StoredRecord } | null>(null);
   const canEdit = useCan('update', 'medication');
@@ -157,13 +177,18 @@ export function MedicationsPanel({ petId }: { petId: string }) {
             const dose = m.data.dose
               ? `${String(m.data.dose)} ${String(m.data.doseUnit ?? '')}`.trim()
               : '';
+            const link = linkOf(m);
+            const forName = (conditions.data ?? []).find((c) => c.id === link)?.data.name;
+            const sub = [dose, forName ? t('med.forLine', { name: String(forName) }) : '']
+              .filter(Boolean)
+              .join(' · ');
             return (
               <li key={m.id}>
                 <Line
                   titleProps={canEdit ? tap(name, () => setSheet({ record: m })) : undefined}
                   as="div"
                   title={name}
-                  {...(dose ? { sub: dose } : {})}
+                  {...(sub ? { sub } : {})}
                   aside={ended ? <Pill tone="ok">{t('med.finished')}</Pill> : null}
                   actions={
                     <>
