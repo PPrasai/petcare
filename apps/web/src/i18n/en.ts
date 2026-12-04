@@ -609,7 +609,16 @@ export const en = {
   'emergency.markFound': 'Turn off lost mode',
   'emergency.isLost': 'Marked as lost since {date}.',
   'emergency.linkNeedsCard': 'Save the card first.',
-  'emergency.linkHint': 'The link is shown once. Making a new one stops the old one working.',
+  'emergency.linkHint': 'Print this code on a tag. It stays the same until you make a new link.',
+  'emergency.activeSince': 'Active since {date}',
+  'emergency.linkHidden':
+    "This link works, but its code can't be shown again. Make a new link to see it.",
+  'emergency.confirmNewTitle': 'Make a new link?',
+  'emergency.confirmRevokeTitle': 'Revoke the link?',
+  'emergency.confirmBody':
+    'Printed tags with the old code will stop working. Scans and messages for this link are deleted.',
+  'emergency.newLinkToast': 'New link ready',
+  'emergency.cancel': 'Cancel',
   'emergency.createLink': 'Create link',
   'emergency.newLink': 'Make a new link',
   'emergency.revokeLink': 'Revoke link',

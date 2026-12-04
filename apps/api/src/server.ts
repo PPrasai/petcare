@@ -24,6 +24,7 @@ import { createAuth } from './infra/auth';
 import type { AuthDeps } from './infra/auth';
 import { createCache, createRedisClient } from './infra/cache';
 import { createFileStore } from './infra/file-store';
+import { createLinkCipher } from './infra/link-cipher';
 import { createLimiter } from './infra/limiter';
 import { createLogger } from './infra/logger';
 import { createMetrics } from './infra/metrics';
@@ -231,6 +232,7 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
       files: createFileStore(config.filesDir),
       clock,
       appOrigin: config.appOrigin,
+      cipher: config.emergencyLinkKey ? createLinkCipher(config.emergencyLinkKey) : null,
     }),
   );
   app.decorate('notifications', {

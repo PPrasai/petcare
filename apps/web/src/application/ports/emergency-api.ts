@@ -7,9 +7,15 @@ export class EmergencyError extends Error {
   }
 }
 
-/** Shown once, when the link is created. The address carries the secret token. */
+/** A newly created link. The address carries the secret token. */
 export interface EmergencyLink {
   url: string;
+  createdAt: string;
+}
+
+/** The active link; `url` is null when the server cannot show it again (no key, or an old link). */
+export interface EmergencyLinkState {
+  url: string | null;
   createdAt: string;
 }
 
@@ -36,6 +42,8 @@ export interface PublicEmergencyCard {
 /** The emergency-link endpoints. The card itself is an ordinary synced record. */
 export interface EmergencyApi {
   createLink(cardId: string): Promise<EmergencyLink>;
+  /** The card's active link, or null when it has none. */
+  getLink(cardId: string): Promise<EmergencyLinkState | null>;
   revokeLink(cardId: string): Promise<void>;
   /** The public card behind a token, or null when the link is unknown or revoked. */
   publicCard(token: string): Promise<PublicEmergencyCard | null>;

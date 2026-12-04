@@ -2,15 +2,17 @@ import { existsSync } from 'node:fs';
 import { loadConfig } from '../config/env';
 import { createDb } from '../db/connection';
 import { createAuth } from '../infra/auth';
+import { newLinkKey } from '../infra/link-cipher';
 import { generateVapidKeys } from '../infra/push-sender';
 
 /**
  * Operator commands: `pnpm --filter @petcare/api cli <command>`.
  *   reset-link <email>   print a one-time password-reset URL (valid 30 minutes)
  *   vapid                print a new VAPID key pair as .env lines (web push)
+ *   link-key             print a new EMERGENCY_LINK_KEY as an .env line (emergency QR)
  *   seed-envelope        fill an empty, migrated database with the QA-01 envelope
  */
-const USAGE = 'usage: cli reset-link <email> | cli vapid | cli seed-envelope';
+const USAGE = 'usage: cli reset-link <email> | cli vapid | cli link-key | cli seed-envelope';
 
 async function resetLink(email: string | undefined): Promise<number> {
   if (!email) {
@@ -56,6 +58,9 @@ if (command === 'reset-link') {
   console.log(`VAPID_PUBLIC_KEY=${keys.publicKey}`);
   console.log(`VAPID_PRIVATE_KEY=${keys.privateKey}`);
   console.log('VAPID_SUBJECT=mailto:you@example.com');
+} else if (command === 'link-key') {
+  // Printed to the terminal only. Keep it: a new key hides every QR until a new link is made.
+  console.log(`EMERGENCY_LINK_KEY=${newLinkKey()}`);
 } else {
   console.error(USAGE);
   process.exitCode = 2;

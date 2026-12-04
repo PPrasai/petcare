@@ -9,7 +9,10 @@ const limited = { config: { rateLimit: AUTHENTICATED_LIMIT } };
 const publicLimit = { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } };
 const iso = (d: Date) => d.toISOString().replace(/\.000Z$/, 'Z');
 
-/** createEmergencyLink, revokeEmergencyLink, getPublicEmergencyCard, getPublicEmergencyPhoto. */
+/**
+ * createEmergencyLink, getEmergencyLink, revokeEmergencyLink, listEmergencyActivity,
+ * getPublicEmergencyCard, sendEmergencyReply, getPublicEmergencyPhoto.
+ */
 export function registerEmergencyRoutes(app: FastifyInstance, emergency: EmergencyService): void {
   app.post('/api/emergency/:cardId/link', limited, async (request, reply) => {
     const link = await emergency.createLink(
@@ -17,6 +20,14 @@ export function registerEmergencyRoutes(app: FastifyInstance, emergency: Emergen
       uuidParam(request, 'cardId'),
     );
     return reply.code(201).send({ url: link.url, createdAt: iso(link.createdAt) });
+  });
+
+  app.get('/api/emergency/:cardId/link', limited, async (request) => {
+    const link = await emergency.getLink(
+      requireActor(request).userId,
+      uuidParam(request, 'cardId'),
+    );
+    return { url: link.url, createdAt: iso(link.createdAt) };
   });
 
   app.delete('/api/emergency/:cardId/link', limited, async (request, reply) => {

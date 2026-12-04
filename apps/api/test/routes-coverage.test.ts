@@ -38,7 +38,7 @@ describe('route coverage (I-03)', () => {
     const ids = operations.map((o) => o.operationId);
     expect(ids.every(Boolean)).toBe(true);
     expect(new Set(ids).size).toBe(ids.length);
-    expect(operations).toHaveLength(51);
+    expect(operations).toHaveLength(54);
   });
 
   it('every route under /api and /cal is an operation in openapi.yaml', () => {

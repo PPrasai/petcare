@@ -3,7 +3,7 @@ import { toEnvelope } from '../repositories';
 import { notFound } from './app-error';
 import { hashToken, isLinkToken, newLinkToken } from './invite-codes';
 import type { createMembershipDirectory } from './membership-directory';
-import type { HouseholdFiles } from './ports';
+import type { HouseholdFiles, LinkCipher } from './ports';
 
 export interface EmergencyServiceDeps {
   unitOfWork: UnitOfWork;
@@ -11,6 +11,14 @@ export interface EmergencyServiceDeps {
   files: HouseholdFiles;
   clock: () => Date;
   appOrigin: string;
+  /** Seals the token so the QR shows again; null without EMERGENCY_LINK_KEY (shown once). */
+  cipher: LinkCipher | null;
+}
+
+/** The card's active link; `url` is null when it cannot be shown again (CON-003 2.7.1). */
+export interface LinkState {
+  url: string | null;
+  createdAt: Date;
 }
 
 /** The public card: `isLost` always, everything else only if the owner switched it on. */
@@ -37,13 +45,22 @@ const text = (value: unknown): string | null => (typeof value === 'string' ? val
 
 /** The emergency card's public link and the minimal page behind it (CAP-14, AS I-08). */
 export function createEmergencyService(deps: EmergencyServiceDeps) {
-  const { unitOfWork, directory, files, clock, appOrigin } = deps;
+  const { unitOfWork, directory, files, clock, appOrigin, cipher } = deps;
+  const urlOf = (token: string) => `${appOrigin}/e/${token}`;
 
   /** Owner-only access to a live card; non-members get 404, other members 403. */
   async function ownedCard(userId: string, cardId: string) {
     const row = await unitOfWork.repositories.records.find('emergencyCard', cardId);
     if (!row || row.deletedAt) throw notFound();
     await directory.requireRole(userId, row.householdId, ['owner']);
+    return row;
+  }
+
+  /** Any member who can read the card (owner, caretaker, viewer); non-members get 404. */
+  async function readableCard(userId: string, cardId: string) {
+    const row = await unitOfWork.repositories.records.find('emergencyCard', cardId);
+    if (!row || row.deletedAt) throw notFound();
+    await directory.requireMember(userId, row.householdId);
     return row;
   }
 
@@ -69,19 +86,31 @@ export function createEmergencyService(deps: EmergencyServiceDeps) {
   }
 
   return {
+    /** A new token; the old one stops working and its scans and replies are deleted. */
     async createLink(userId: string, cardId: string): Promise<{ url: string; createdAt: Date }> {
       await ownedCard(userId, cardId);
       const token = newLinkToken();
-      const createdAt = await unitOfWork.repositories.emergency.replaceToken(
-        cardId,
-        hashToken(token),
+      const sealed = cipher ? cipher.seal(cardId, token) : null;
+      const createdAt = await unitOfWork.run((repos) =>
+        repos.emergency.replaceToken(cardId, hashToken(token), sealed),
       );
-      return { url: `${appOrigin}/e/${token}`, createdAt };
+      return { url: urlOf(token), createdAt };
+    },
+
+    /** The active link again, for every member who can read the card; 404 when there is none. */
+    async getLink(userId: string, cardId: string): Promise<LinkState> {
+      await readableCard(userId, cardId);
+      const stored = await unitOfWork.repositories.emergency.linkOf(cardId);
+      if (!stored) throw notFound();
+      // No key, another key, or a link made before v0.6.0: active, but not viewable.
+      const token =
+        cipher && stored.tokenCiphertext ? cipher.open(cardId, stored.tokenCiphertext) : null;
+      return { url: token ? urlOf(token) : null, createdAt: stored.createdAt };
     },
 
     async revokeLink(userId: string, cardId: string): Promise<void> {
       await ownedCard(userId, cardId);
-      await unitOfWork.repositories.emergency.deleteToken(cardId);
+      await unitOfWork.run((repos) => repos.emergency.deleteToken(cardId));
     },
 
     async publicCard(token: string): Promise<PublicCard> {

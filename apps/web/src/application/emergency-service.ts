@@ -1,5 +1,10 @@
 import { EMERGENCY_FIELDS } from '@petcare/domain';
-import type { EmergencyApi, EmergencyLink, PublicEmergencyCard } from './ports/emergency-api';
+import type {
+  EmergencyApi,
+  EmergencyLink,
+  EmergencyLinkState,
+  PublicEmergencyCard,
+} from './ports/emergency-api';
 import type { RecordStore, StoredRecord } from './ports/record-store';
 import { checkRecord, withoutEmptyValues } from './record-checks';
 
@@ -78,6 +83,11 @@ export class EmergencyService {
   /** Creates or regenerates the public link (the old one stops working). Needs a connection. */
   createLink(cardId: string): Promise<EmergencyLink> {
     return this.api.createLink(cardId);
+  }
+
+  /** The active link again (the QR survives a reload); null when there is none. */
+  getLink(cardId: string): Promise<EmergencyLinkState | null> {
+    return this.api.getLink(cardId);
   }
 
   revokeLink(cardId: string): Promise<void> {

@@ -1,6 +1,12 @@
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { Db } from '../db/connection';
-import { conditions, emergencyTokens, medications } from '../db/schema';
+import {
+  conditions,
+  emergencyReplies,
+  emergencyScans,
+  emergencyTokens,
+  medications,
+} from '../db/schema';
 
 export interface PetHealthNames {
   allergies: string[];
@@ -8,22 +14,65 @@ export interface PetHealthNames {
   medications: { name: string; endOn: string | null }[];
 }
 
-/** emergency_tokens (server-only link hashes) and the pet facts a public card may show. */
+export interface StoredLink {
+  createdAt: Date;
+  /** Null without EMERGENCY_LINK_KEY at creation, or for links made before it was stored. */
+  tokenCiphertext: Buffer | null;
+}
+
+/**
+ * emergency_tokens (server-only link hash and sealed token), the scans and finder replies of
+ * a card, and the pet facts a public card may show (CON-petcare-003 section 2.7).
+ */
 export function createEmergencyRepository(db: Db) {
+  /** Scans and replies belong to one link: they go when it is replaced or revoked (2.7.5). */
+  async function deleteActivity(cardIds: string[]): Promise<void> {
+    if (cardIds.length === 0) return;
+    await db.delete(emergencyScans).where(inArray(emergencyScans.cardId, cardIds));
+    await db.delete(emergencyReplies).where(inArray(emergencyReplies.cardId, cardIds));
+  }
+
   return {
-    /** Stores the hash of a new token for the card, replacing the old one. */
-    async replaceToken(cardId: string, tokenHash: Buffer): Promise<Date> {
-      const values = { tokenHash, createdAt: new Date() };
+    deleteActivity,
+
+    /**
+     * Stores a new token for the card, replacing the old one, and deletes the old link's
+     * scans and replies. Run it in a unit of work so both happen or neither.
+     */
+    async replaceToken(
+      cardId: string,
+      tokenHash: Buffer,
+      tokenCiphertext: Buffer | null,
+    ): Promise<Date> {
+      const values = { tokenHash, tokenCiphertext, scanNotifiedAt: null, createdAt: new Date() };
       const [row] = await db
         .insert(emergencyTokens)
         .values({ cardId, ...values })
         .onConflictDoUpdate({ target: emergencyTokens.cardId, set: values })
         .returning({ createdAt: emergencyTokens.createdAt });
+      await deleteActivity([cardId]);
       return row?.createdAt ?? values.createdAt;
     },
 
-    async deleteToken(cardId: string): Promise<void> {
-      await db.delete(emergencyTokens).where(eq(emergencyTokens.cardId, cardId));
+    /** Revokes the link with its scans and replies. Returns false when there was none. */
+    async deleteToken(cardId: string): Promise<boolean> {
+      const gone = await db
+        .delete(emergencyTokens)
+        .where(eq(emergencyTokens.cardId, cardId))
+        .returning({ cardId: emergencyTokens.cardId });
+      await deleteActivity([cardId]);
+      return gone.length > 0;
+    },
+
+    async linkOf(cardId: string): Promise<StoredLink | null> {
+      const [row] = await db
+        .select({
+          createdAt: emergencyTokens.createdAt,
+          tokenCiphertext: emergencyTokens.tokenCiphertext,
+        })
+        .from(emergencyTokens)
+        .where(eq(emergencyTokens.cardId, cardId));
+      return row ?? null;
     },
 
     async cardOfToken(tokenHash: Buffer): Promise<string | null> {

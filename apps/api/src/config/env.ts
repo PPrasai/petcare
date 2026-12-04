@@ -40,6 +40,13 @@ function schemaFor(isProduction: boolean) {
     VAPID_PUBLIC_KEY: optionalText(),
     VAPID_PRIVATE_KEY: optionalText(),
     VAPID_SUBJECT: text('mailto:admin@localhost'),
+    // 32 bytes as base64url (`cli link-key`); stores the emergency link so its QR shows again.
+    EMERGENCY_LINK_KEY: z
+      .string()
+      .refine((v) => /^[A-Za-z0-9_-]+$/.test(v) && Buffer.from(v, 'base64url').length === 32, {
+        message: 'must be 32 bytes as base64url (run cli link-key)',
+      })
+      .optional(),
     FILES_DIR: text(isProduction ? '/data/files' : './.data/files'),
     MAX_FILE_BYTES: int(10_485_760, 1),
     HOUSEHOLD_QUOTA_BYTES: int(524_288_000, 1),
@@ -77,6 +84,8 @@ export interface Config {
   providers: Record<Provider, { clientId: string; clientSecret: string; tenantId?: string } | null>;
   vapid: { publicKey: string; privateKey: string; subject: string } | null;
   vapidSubject: string;
+  /** EMERGENCY_LINK_KEY decoded (32 bytes), or null: links are then shown once. Never logged. */
+  emergencyLinkKey: Buffer | null;
   filesDir: string;
   maxFileBytes: number;
   householdQuotaBytes: number;
@@ -136,6 +145,7 @@ export function loadConfig(source: Record<string, string | undefined> = process.
           }
         : null,
     vapidSubject: e.VAPID_SUBJECT,
+    emergencyLinkKey: e.EMERGENCY_LINK_KEY ? Buffer.from(e.EMERGENCY_LINK_KEY, 'base64url') : null,
     filesDir: e.FILES_DIR,
     maxFileBytes: e.MAX_FILE_BYTES,
     householdQuotaBytes: e.HOUSEHOLD_QUOTA_BYTES,

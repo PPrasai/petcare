@@ -16,9 +16,15 @@ export default defineConfig({
       // SPEC-petcare-002 5.2 limits WebKit to layout-phone.spec.ts. The two matrices (QA-39, QA-40) also
       // run there only on request (WEBKIT_MATRICES=1): on CI they timed out at 15 minutes per cell and
       // failed on 390 px interactions (PR #28, run 43568476236), which is tracked as an open finding.
+      // QA-46 (DIS-petcare-010) names chromium + webkit for emergency-link.spec.ts.
       testMatch: process.env.WEBKIT_MATRICES
-        ? ['layout-phone.spec.ts', 'a11y-matrix.spec.ts', 'pebble-layout.spec.ts']
-        : ['layout-phone.spec.ts'],
+        ? [
+            'layout-phone.spec.ts',
+            'emergency-link.spec.ts',
+            'a11y-matrix.spec.ts',
+            'pebble-layout.spec.ts',
+          ]
+        : ['layout-phone.spec.ts', 'emergency-link.spec.ts'],
     },
   ],
   webServer: [

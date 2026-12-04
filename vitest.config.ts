@@ -17,7 +17,8 @@ export default defineConfig({
         test: {
           name: 'api',
           ...common,
-          include: ['apps/api/test/**/*.test.ts'],
+          // Pure modules keep their unit test next to them (link-cipher, device-class: AS-002 4.9).
+          include: ['apps/api/test/**/*.test.ts', 'apps/api/src/**/*.test.ts'],
           globalSetup: ['apps/api/test/global-setup.ts'],
           setupFiles: ['apps/api/test/setup.ts'],
           testTimeout: 60_000,

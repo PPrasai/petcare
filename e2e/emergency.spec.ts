@@ -27,6 +27,9 @@ test('an owner shares an emergency card, marks the pet lost, and revokes the lin
     page.getByRole('img', { name: 'QR code of the emergency link' }).locator('svg'),
   ).toBeVisible();
   await expect(page.getByRole('button', { name: 'Print card' })).toBeVisible();
+  // The link is stored (DIS-petcare-010): a reload shows the same one.
+  await page.reload();
+  await expect(page.getByTestId('emergency-link')).toHaveText(link);
 
   // A finder opens the page with no account.
   const guestContext = await browser.newContext();
@@ -60,6 +63,10 @@ test('an owner shares an emergency card, marks the pet lost, and revokes the lin
 
   // Revoking the link ends public access.
   await page.getByRole('button', { name: 'Revoke link' }).click();
+  await page
+    .getByRole('dialog', { name: 'Revoke the link?' })
+    .getByRole('button', { name: 'Revoke link' })
+    .click();
   await expect(page.getByText('The link no longer works.')).toBeVisible();
   await guest.reload();
   await expect(guest.getByText('This link is no longer active.')).toBeVisible();

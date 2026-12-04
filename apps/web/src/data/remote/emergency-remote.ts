@@ -2,6 +2,7 @@ import { EmergencyError } from '../../application/ports/emergency-api';
 import type {
   EmergencyApi,
   EmergencyLink,
+  EmergencyLinkState,
   PublicEmergencyCard,
 } from '../../application/ports/emergency-api';
 import { NetworkError } from '../../application/ports/remote-api';
@@ -27,6 +28,15 @@ export function createEmergencyRemote(): EmergencyApi {
     async createLink(cardId) {
       const { body } = await call('POST', `/api/emergency/${cardId}/link`, [201]);
       return body as EmergencyLink;
+    },
+    async getLink(cardId) {
+      try {
+        const { body } = await call('GET', `/api/emergency/${cardId}/link`, [200]);
+        return body as EmergencyLinkState;
+      } catch (error) {
+        if (error instanceof EmergencyError && error.kind === 'notFound') return null;
+        throw error;
+      }
     },
     async revokeLink(cardId) {
       await call('DELETE', `/api/emergency/${cardId}/link`, [204]);

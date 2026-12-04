@@ -649,11 +649,32 @@ export interface paths {
             };
             cookie?: never;
         };
-        get?: never;
+        /** The card's active link, for any member who can read the card; 404 when there is none */
+        get: operations["getEmergencyLink"];
         put?: never;
-        /** Create or regenerate the public link for an emergency card (owner) */
+        /** Create or regenerate the public link for an emergency card (owner); regenerating deletes the card's scans and replies */
         post: operations["createEmergencyLink"];
+        /** Revoke the link (owner); deletes the card's scans and replies */
         delete: operations["revokeEmergencyLink"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/emergency/{cardId}/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cardId: string;
+            };
+            cookie?: never;
+        };
+        /** Scans and finder replies since the link was made, newest first, at most 100 of each (any member who can read the card) */
+        get: operations["listEmergencyActivity"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -672,6 +693,25 @@ export interface paths {
         get: operations["getPublicEmergencyCard"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/public/emergency/{token}/reply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A finder's optional message, contact and location for the owner; 5 requests/hour per IP */
+        post: operations["sendEmergencyReply"];
         delete?: never;
         options?: never;
         head?: never;
@@ -931,11 +971,54 @@ export interface components {
         SecretLink: {
             /**
              * Format: uri
-             * @description Contains a 43-char base64url token; shown once
+             * @description Contains a 43-char base64url token. Shown again by getEmergencyLink while the server has EMERGENCY_LINK_KEY
              */
             url: string;
             /** Format: date-time */
             createdAt: string;
+        };
+        EmergencyLinkState: {
+            /**
+             * Format: uri
+             * @description null: the link works but cannot be shown again; make a new one to see it
+             */
+            url: string | null;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        EmergencyActivity: {
+            /** @description All scans since the link was made, even beyond the 100 listed */
+            scanCount: number;
+            scans: {
+                /** Format: date-time */
+                at: string;
+                /** @enum {unknown} */
+                device: "android" | "iphone" | "ipad" | "desktop" | "other";
+            }[];
+            replies: {
+                /** Format: uuid */
+                id: string;
+                /** Format: date-time */
+                at: string;
+                message: string | null;
+                contact: string | null;
+                location: null | components["schemas"]["FinderLocation"];
+            }[];
+        };
+        FinderLocation: {
+            /** @description Rounded to 4 decimals when stored */
+            lat: number;
+            /** @description Rounded to 4 decimals when stored */
+            lng: number;
+            /** @description Metres, rounded when stored */
+            accuracyM?: number;
+        };
+        /** @description At least one of message, contact or location. Strings are trimmed; an empty string after trimming is treated as absent */
+        FinderReply: {
+            message?: string;
+            /** @description Phone or email, free text */
+            contact?: string;
+            location?: components["schemas"]["FinderLocation"];
         };
         /** @description Each optional property is present only if its field is in visibleFields */
         PublicEmergencyCard: {
@@ -2590,6 +2673,30 @@ export interface operations {
             };
         };
     };
+    getEmergencyLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cardId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Active link. url is null when it cannot be shown again (no EMERGENCY_LINK_KEY, or made before it was stored) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmergencyLinkState"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
     createEmergencyLink: {
         parameters: {
             query?: never;
@@ -2638,6 +2745,30 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    listEmergencyActivity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cardId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Activity */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmergencyActivity"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
     getPublicEmergencyCard: {
         parameters: {
             query?: never;
@@ -2658,6 +2789,33 @@ export interface operations {
                     "application/json": components["schemas"]["PublicEmergencyCard"];
                 };
             };
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    sendEmergencyReply: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FinderReply"];
+            };
+        };
+        responses: {
+            /** @description Sent to the household */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["TooManyRequests"];
         };

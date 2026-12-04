@@ -849,6 +849,20 @@ export const SCREENS: Screen[] = [
     },
   },
   {
+    // DIS-petcare-010 E1: the link is stored, so this session's link is there after a load.
+    id: 'S-33 link dialog',
+    path: '/emergency',
+    session: 'account',
+    kind: 'overlay',
+    ready: async (page) => {
+      await expect(page.getByTestId('emergency-link')).toBeVisible();
+    },
+    open: async (page) => {
+      await page.getByRole('button', { name: 'Make a new link' }).click();
+      await expect(dialogNamed('Make a new link?')(page)).toBeVisible();
+    },
+  },
+  {
     id: 'S-35',
     path: '/emergency',
     session: 'account',
