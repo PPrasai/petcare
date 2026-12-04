@@ -13,6 +13,7 @@ export type ProblemCode =
   | 'tooLarge'
   | 'rateLimited'
   | 'cursorExpired'
+  | 'boardFull'
   | 'internal';
 
 export interface FieldProblem {

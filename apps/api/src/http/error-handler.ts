@@ -18,6 +18,7 @@ const TITLES: Record<ProblemCode, string> = {
   tooLarge: 'Request too large',
   rateLimited: 'Too many requests',
   cursorExpired: 'Cursor expired',
+  boardFull: 'The message board is full',
   internal: 'Internal error',
 };
 
