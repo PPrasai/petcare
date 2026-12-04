@@ -3,6 +3,7 @@ import type { Db } from '../db/connection';
 import {
   changeLog,
   conflicts,
+  emergencyNotes,
   emergencyReplies,
   emergencyScans,
   emergencyTokens,
@@ -181,12 +182,13 @@ export function createSyncRepository(db: Db) {
         .where(and(eq(conflicts.id, id), isNull(conflicts.resolvedAt)));
     },
 
-    /** An emergency card's public link stops working at once; its scans and replies go too. */
+    /** An emergency card's public link stops working at once; its scans, replies and notes go too. */
     async removeEmergencyTokens(cardIds: string[]): Promise<void> {
       if (cardIds.length === 0) return;
       await db.delete(emergencyTokens).where(inArray(emergencyTokens.cardId, cardIds));
       await db.delete(emergencyScans).where(inArray(emergencyScans.cardId, cardIds));
       await db.delete(emergencyReplies).where(inArray(emergencyReplies.cardId, cardIds));
+      await db.delete(emergencyNotes).where(inArray(emergencyNotes.cardId, cardIds));
     },
 
     // ---- files ----

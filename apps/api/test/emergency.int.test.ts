@@ -98,6 +98,7 @@ describe('the public card', () => {
     expect(res.statusCode).toBe(200);
     expect(res.headers['cache-control']).toBe('no-store');
     expect(res.json()).toEqual({
+      board: [],
       isLost: false,
       name: 'Momo',
       allergies: ['Chicken'],
@@ -127,6 +128,7 @@ describe('the public card', () => {
     expect((await pushOne(owner(), update)).status).toBe('applied');
     const res = await new ApiClient(api).get(publicPath(token));
     expect(res.json()).toEqual({
+      board: [],
       isLost: true,
       lostSince: '2026-06-01T10:00:00Z',
       lostMessage: 'Please call me',

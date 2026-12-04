@@ -23,7 +23,8 @@ const iso = (d: Date) => d.toISOString().replace(/\.000Z$/, 'Z');
 
 /**
  * createEmergencyLink, getEmergencyLink, revokeEmergencyLink, listEmergencyActivity,
- * getPublicEmergencyCard, sendEmergencyReply, getPublicEmergencyPhoto.
+ * getPublicEmergencyCard, sendEmergencyReply, getPublicEmergencyPhoto, createEmergencyNote,
+ * deleteEmergencyNote, hideEmergencyReply, showEmergencyReply.
  */
 export function registerEmergencyRoutes(app: FastifyInstance, emergency: EmergencyService): void {
   app.post('/api/emergency/:cardId/link', limited, async (request, reply) => {
@@ -56,7 +57,46 @@ export function registerEmergencyRoutes(app: FastifyInstance, emergency: Emergen
       scanCount: activity.scanCount,
       scans: activity.scans.map((s) => ({ at: iso(s.at), device: s.device })),
       replies: activity.replies.map((r) => ({ ...r, at: iso(r.at) })),
+      notes: activity.notes.map((n) => ({ ...n, at: iso(n.at) })),
     };
+  });
+
+  app.post('/api/emergency/:cardId/notes', limited, async (request, reply) => {
+    const note = await emergency.createNote(
+      requireActor(request).userId,
+      uuidParam(request, 'cardId'),
+      request.body,
+    );
+    return reply.code(201).send({ id: note.id, at: iso(note.at) });
+  });
+
+  app.delete('/api/emergency/:cardId/notes/:noteId', limited, async (request, reply) => {
+    await emergency.deleteNote(
+      requireActor(request).userId,
+      uuidParam(request, 'cardId'),
+      uuidParam(request, 'noteId'),
+    );
+    return reply.code(204).send();
+  });
+
+  app.put('/api/emergency/:cardId/replies/:replyId/hidden', limited, async (request, reply) => {
+    await emergency.setReplyHidden(
+      requireActor(request).userId,
+      uuidParam(request, 'cardId'),
+      uuidParam(request, 'replyId'),
+      true,
+    );
+    return reply.code(204).send();
+  });
+
+  app.delete('/api/emergency/:cardId/replies/:replyId/hidden', limited, async (request, reply) => {
+    await emergency.setReplyHidden(
+      requireActor(request).userId,
+      uuidParam(request, 'cardId'),
+      uuidParam(request, 'replyId'),
+      false,
+    );
+    return reply.code(204).send();
   });
 
   app.get<{ Params: { token: string } }>(
@@ -79,7 +119,8 @@ export function registerEmergencyRoutes(app: FastifyInstance, emergency: Emergen
     },
     async (request, reply) => {
       const card = await emergency.publicCard(request.params.token);
-      return reply.header('cache-control', 'no-store').send(card);
+      const board = card.board.map((e) => ({ ...e, at: iso(e.at) }));
+      return reply.header('cache-control', 'no-store').send({ ...card, board });
     },
   );
 

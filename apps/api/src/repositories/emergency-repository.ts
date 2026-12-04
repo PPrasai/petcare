@@ -1,7 +1,8 @@
-import { and, count, desc, eq, inArray, isNull, lt, or } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import type { Db } from '../db/connection';
 import {
   conditions,
+  emergencyNotes,
   emergencyReplies,
   emergencyScans,
   emergencyTokens,
@@ -29,6 +30,19 @@ export interface ReplyRow {
   accuracyM: number | null;
 }
 
+export interface ActivityReplyRow extends ReplyRow {
+  hidden: boolean;
+}
+
+export interface NoteRow {
+  id: string;
+  at: Date;
+  message: string;
+}
+
+/** A finder-facing board holds at most this many entries; a link holds at most this many notes. */
+export const BOARD_LIMIT = 50;
+
 /** At most this many scans and replies are listed (CON-petcare-001 EmergencyActivity). */
 export const ACTIVITY_LIMIT = 100;
 const HOUR_MS = 3_600_000;
@@ -49,6 +63,7 @@ export function createEmergencyRepository(db: Db) {
     if (cardIds.length === 0) return;
     await db.delete(emergencyScans).where(inArray(emergencyScans.cardId, cardIds));
     await db.delete(emergencyReplies).where(inArray(emergencyReplies.cardId, cardIds));
+    await db.delete(emergencyNotes).where(inArray(emergencyNotes.cardId, cardIds));
   }
 
   return {
@@ -81,6 +96,93 @@ export function createEmergencyRepository(db: Db) {
         .returning({ cardId: emergencyTokens.cardId });
       await deleteActivity([cardId]);
       return gone.length > 0;
+    },
+
+    /** Every card that has a link, lost or not (cli regenerate-links). */
+    async cardsWithLink(): Promise<string[]> {
+      const rows = await db.select({ cardId: emergencyTokens.cardId }).from(emergencyTokens);
+      return rows.map((r) => r.cardId);
+    },
+
+    /**
+     * The public board (CON-003 2.7.6): the 50 newest of the card's notes and its non-hidden
+     * finder replies with a message, sorted by (at, id), returned oldest first.
+     */
+    async board(
+      cardId: string,
+    ): Promise<{ kind: 'household' | 'finder'; at: Date; id: string; message: string }[]> {
+      const notes = await db
+        .select({ id: emergencyNotes.id, at: emergencyNotes.at, message: emergencyNotes.message })
+        .from(emergencyNotes)
+        .where(eq(emergencyNotes.cardId, cardId))
+        .orderBy(desc(emergencyNotes.at), desc(emergencyNotes.id))
+        .limit(BOARD_LIMIT);
+      const replies = await db
+        .select({
+          id: emergencyReplies.id,
+          at: emergencyReplies.at,
+          message: emergencyReplies.message,
+        })
+        .from(emergencyReplies)
+        .where(
+          and(
+            eq(emergencyReplies.cardId, cardId),
+            isNull(emergencyReplies.hiddenAt),
+            sql`${emergencyReplies.message} IS NOT NULL`,
+          ),
+        )
+        .orderBy(desc(emergencyReplies.at), desc(emergencyReplies.id))
+        .limit(BOARD_LIMIT);
+      const entries = [
+        ...notes.map((n) => ({ kind: 'household' as const, ...n })),
+        ...replies.map((r) => ({ kind: 'finder' as const, ...r, message: r.message ?? '' })),
+      ];
+      entries.sort((a, b) => b.at.getTime() - a.at.getTime() || (a.id < b.id ? 1 : -1));
+      return entries.slice(0, BOARD_LIMIT).reverse();
+    },
+
+    /**
+     * Adds a note under a lock on the card's token row, so two posts cannot make 51. Returns
+     * 'noLink' without a token row and 'full' at 50. Run it in a unit of work.
+     */
+    async insertNote(row: {
+      id: string;
+      cardId: string;
+      authorUserId: string;
+      message: string;
+      at: Date;
+    }): Promise<'ok' | 'noLink' | 'full'> {
+      const locked = await db
+        .select({ cardId: emergencyTokens.cardId })
+        .from(emergencyTokens)
+        .where(eq(emergencyTokens.cardId, row.cardId))
+        .for('update');
+      if (locked.length === 0) return 'noLink';
+      const [total] = await db
+        .select({ n: count() })
+        .from(emergencyNotes)
+        .where(eq(emergencyNotes.cardId, row.cardId));
+      if (Number(total?.n ?? 0) >= BOARD_LIMIT) return 'full';
+      await db.insert(emergencyNotes).values(row);
+      return 'ok';
+    },
+
+    async deleteNote(cardId: string, noteId: string): Promise<boolean> {
+      const gone = await db
+        .delete(emergencyNotes)
+        .where(and(eq(emergencyNotes.id, noteId), eq(emergencyNotes.cardId, cardId)))
+        .returning({ id: emergencyNotes.id });
+      return gone.length > 0;
+    },
+
+    /** Hide keeps the first `hidden_at`; show clears it. False when the reply is not on the card. */
+    async setReplyHidden(cardId: string, replyId: string, hidden: boolean): Promise<boolean> {
+      const rows = await db
+        .update(emergencyReplies)
+        .set({ hiddenAt: hidden ? sql`COALESCE(${emergencyReplies.hiddenAt}, now())` : null })
+        .where(and(eq(emergencyReplies.id, replyId), eq(emergencyReplies.cardId, cardId)))
+        .returning({ id: emergencyReplies.id });
+      return rows.length > 0;
     },
 
     async linkOf(cardId: string): Promise<StoredLink | null> {
@@ -136,9 +238,12 @@ export function createEmergencyRepository(db: Db) {
     },
 
     /** Newest first, at most ACTIVITY_LIMIT of each, and the count of every scan. */
-    async activity(
-      cardId: string,
-    ): Promise<{ scanCount: number; scans: ScanRow[]; replies: ReplyRow[] }> {
+    async activity(cardId: string): Promise<{
+      scanCount: number;
+      scans: ScanRow[];
+      replies: ActivityReplyRow[];
+      notes: NoteRow[];
+    }> {
       const [total] = await db
         .select({ n: count() })
         .from(emergencyScans)
@@ -158,15 +263,23 @@ export function createEmergencyRepository(db: Db) {
           lat: emergencyReplies.lat,
           lng: emergencyReplies.lng,
           accuracyM: emergencyReplies.accuracyM,
+          hiddenAt: emergencyReplies.hiddenAt,
         })
         .from(emergencyReplies)
         .where(eq(emergencyReplies.cardId, cardId))
         .orderBy(desc(emergencyReplies.at), desc(emergencyReplies.id))
         .limit(ACTIVITY_LIMIT);
+      const notes = await db
+        .select({ id: emergencyNotes.id, at: emergencyNotes.at, message: emergencyNotes.message })
+        .from(emergencyNotes)
+        .where(eq(emergencyNotes.cardId, cardId))
+        .orderBy(desc(emergencyNotes.at), desc(emergencyNotes.id))
+        .limit(BOARD_LIMIT);
       return {
         scanCount: Number(total?.n ?? 0),
         scans: scans as ScanRow[],
-        replies,
+        replies: replies.map(({ hiddenAt, ...r }) => ({ ...r, hidden: hiddenAt !== null })),
+        notes,
       };
     },
 
