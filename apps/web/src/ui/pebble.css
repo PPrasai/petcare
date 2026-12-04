@@ -411,6 +411,22 @@
   .ph .meta > .pill.lost {
     align-self: flex-start;
   }
+  /* A symptoms journal group heading: the name, and "Mark resolved" at the end of the line. */
+  .jh {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin: 14px 0 4px;
+  }
+  .sech + div > .jh:first-child {
+    margin-top: 0;
+  }
+  .jh h3 {
+    font: 800 13px/1.3 var(--fb);
+    color: var(--muted);
+    margin: 0;
+  }
   .btn {
     display: inline-flex;
     align-items: center;
@@ -2532,22 +2548,6 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 4px 10px;
-  }
-  /* A symptoms journal group heading: the name, and "Mark resolved" at the end of the line. */
-  .jh {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    margin: 14px 0 4px;
-  }
-  .sech + div > .jh:first-child {
-    margin-top: 0;
-  }
-  .jh h3 {
-    font: 800 13px/1.3 var(--fb);
-    color: var(--muted);
-    margin: 0;
   }
   .two[data-layout='health'] [data-area] {
     min-height: 160px;

@@ -1370,6 +1370,52 @@ export const SCREENS: Screen[] = [
     },
     desk: { layout: 'home' },
   },
+  // DIS-petcare-016 G2: the grouped symptoms journal. The demo seed has no conditions or symptoms,
+  // so its `open` makes an open issue with two symptoms, one symptom with no link, and a resolved
+  // issue with a symptom. Before `S-10 update ready`, which stays last in the demo session.
+  {
+    id: 'S-44 issues',
+    path: '/',
+    session: 'demo',
+    two: true,
+    desk: { layout: 'health' },
+    ready: profile,
+    open: async (page) => {
+      await profileTab('Health')(page);
+      const sym = page.locator('[data-area="sym"]');
+      const cond = page.locator('[data-area="cond"]');
+      const addIssue = async (name: string) => {
+        await cond.getByRole('button', { name: 'Add a condition' }).click();
+        const dialog = dialogNamed('Add condition')(page);
+        await dialog.getByLabel('Type').selectOption({ label: 'Short-term issue' });
+        await dialog.getByLabel('Condition name').fill(name);
+        await dialog.getByRole('button', { name: 'Add condition' }).click();
+        await expect(dialog).toBeHidden();
+      };
+      const addSymptom = async (description: string, partOf?: string) => {
+        await sym.getByRole('button', { name: 'Add a symptom' }).click();
+        const dialog = dialogNamed('Add symptom')(page);
+        await dialog.getByLabel('What you noticed').fill(description);
+        if (partOf) {
+          await dialog
+            .getByLabel('Part of')
+            .selectOption({ label: `${partOf} (Short-term issue)` });
+        }
+        await dialog.getByRole('button', { name: 'Add symptom' }).click();
+        await expect(dialog).toBeHidden();
+      };
+      await addIssue('Ear itch');
+      await addSymptom('Scratching the left ear', 'Ear itch');
+      await addSymptom('Shaking head', 'Ear itch');
+      await addSymptom('Limping a little');
+      await addIssue('Skin rash');
+      await addSymptom('Red patch on the belly', 'Skin rash');
+      await cond.getByRole('button', { name: 'Mark Skin rash resolved' }).click();
+      await expect(sym.getByRole('heading', { level: 3, name: 'Ear itch' })).toBeVisible();
+      await expect(sym.getByRole('heading', { level: 3, name: 'Other symptoms' })).toBeVisible();
+      await expect(sym.locator('summary').filter({ hasText: 'Resolved' })).toBeVisible();
+    },
+  },
   // DIS-petcare-015 F1: the update banner. Keep it last in its session: the waiting worker stays
   // in the registration, so every state after it would load with the banner.
   {

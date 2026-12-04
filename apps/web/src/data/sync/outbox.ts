@@ -1,3 +1,4 @@
+import { getEntity } from '@petcare/domain';
 import type { RecordType } from '@petcare/domain';
 import type { LocalDb, OutboxEntry } from '../local/local-db';
 
@@ -6,6 +7,26 @@ export type EnqueueOutcome = 'added' | 'coalesced' | 'eliminated';
 /** Outbox entries of one record, oldest first. */
 export function entriesFor(db: LocalDb, type: RecordType, id: string): Promise<OutboxEntry[]> {
   return db.outbox.where('[type+id]').equals([type, id]).sortBy('seq');
+}
+
+/**
+ * Whether an update carries a reference (for example a symptom's `conditionId`) to a record whose
+ * create is still queued after `last`. Merging the update into `last` would put the reference
+ * before that create, and the server would reject it as an invalid reference.
+ */
+async function namesLaterCreate(
+  db: LocalDb,
+  mutation: OutboxEntry,
+  last: OutboxEntry,
+): Promise<boolean> {
+  const refs = getEntity(mutation.type).refs;
+  for (const [field, target] of Object.entries(refs)) {
+    const id = mutation.fields[field];
+    if (typeof id !== 'string') continue;
+    const queued = await entriesFor(db, target, id);
+    if (queued.some((e) => e.op === 'create' && (e.seq ?? 0) > (last.seq ?? 0))) return true;
+  }
+  return false;
 }
 
 /**
@@ -20,7 +41,9 @@ export function entriesFor(db: LocalDb, type: RecordType, id: string): Promise<O
  *
  * With `append` an update is never merged: it becomes its own entry after the others. A
  * `writeMany` needs that, because merging would move the update before a create made in the
- * same call, and the server would reject the reference (CON-petcare-003 2.5.2).
+ * same call, and the server would reject the reference (CON-petcare-003 2.5.2). The same holds
+ * for any update that names a record whose create is queued after the entry it would merge into:
+ * it is appended too (`namesLaterCreate`).
  */
 export async function enqueue(
   db: LocalDb,
@@ -35,7 +58,8 @@ export async function enqueue(
     options.append !== true &&
     last &&
     !last.sending &&
-    last.op !== 'delete'
+    last.op !== 'delete' &&
+    !(await namesLaterCreate(db, mutation, last))
   ) {
     await db.outbox.put({
       ...last,

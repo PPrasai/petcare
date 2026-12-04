@@ -168,3 +168,30 @@ describe('writeMany', () => {
     expect(seen).toEqual([['condition', 'careLog']]);
   });
 });
+
+// An update that names a record created later in the outbox must not merge into an earlier entry.
+describe('update after a queued create it refers to', () => {
+  it('is appended, not merged into the symptom create that comes before the condition create', async () => {
+    const symptom = await store.create('symptomEntry', 'h1', { description: 'Shaking head' });
+    await store.create('condition', 'h1', { name: 'Ear itch' }, 'c1');
+    await store.update('symptomEntry', symptom.id, { conditionId: 'c1' });
+    const outbox = await db.outbox.orderBy('seq').toArray();
+    expect(outbox.map((o) => [o.type, o.op])).toEqual([
+      ['symptomEntry', 'create'],
+      ['condition', 'create'],
+      ['symptomEntry', 'update'],
+    ]);
+    expect(outbox[0]?.fields).toEqual({ description: 'Shaking head' });
+  });
+
+  it('still merges an update that names nothing queued', async () => {
+    const symptom = await store.create('symptomEntry', 'h1', { description: 'Shaking head' });
+    await store.create('condition', 'h1', { name: 'Ear itch' }, 'c1');
+    await store.update('symptomEntry', symptom.id, { severity: 'mild' });
+    expect(await db.outbox.count()).toBe(2);
+    expect((await db.outbox.orderBy('seq').first())?.fields).toEqual({
+      description: 'Shaking head',
+      severity: 'mild',
+    });
+  });
+});
