@@ -29,6 +29,8 @@ export async function createTestApp(
     relaxRateLimits?: boolean;
     pushSender?: BuildServerOptions['pushSender'];
     clock?: BuildServerOptions['clock'];
+    /** Wait until Redis is connected (default true); false for tests that run without Redis. */
+    waitForRedis?: boolean;
   } = {},
 ): Promise<TestApp> {
   const chunks: string[] = [];
@@ -68,6 +70,17 @@ export async function createTestApp(
       });
     },
   });
+  if (options.waitForRedis !== false) {
+    // The Redis client connects lazily; counting before it is ready splits rate-limit counts
+    // between memory and Redis, which makes the limit tests flaky.
+    const deadline = Date.now() + 10_000;
+    for (;;) {
+      const ready = await app.inject({ method: 'GET', url: '/api/ready' });
+      if (ready.json().redis === 'ok') break;
+      if (Date.now() > deadline) throw new Error('test app: Redis did not become ready');
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  }
   let redis: Redis | undefined;
   return {
     app,

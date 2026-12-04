@@ -842,6 +842,38 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+  /api/emergency/{cardId}/seen:
+    parameters:
+      - { name: cardId, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      tags: [emergency]
+      operationId: markEmergencySeen
+      summary: '(v0.4.0) Record that the caller has seen the card''s link activity up to upTo (any member who can read the card). The stored time is the greatest of the stored one and the lesser of upTo and the server''s clock (the same clock that stamps scans, replies and notes), so it never moves back. 404 when the card has no active link'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EmergencySeenInput' }
+      responses:
+        '204': { description: Stored }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/households/{householdId}/emergency-summary:
+    parameters:
+      - { name: householdId, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [emergency]
+      operationId: getEmergencySummary
+      summary: '(v0.4.0) For each emergency card of the household that has an active link, what is new for the caller since they last saw it: counts of scans, finder messages and finder locations (any member; non-member 404)'
+      responses:
+        '200':
+          description: Summary
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EmergencySummary' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /api/public/emergency/{token}:
     parameters:
       - { name: token, in: path, required: true, schema: { type: string, pattern: '^[A-Za-z0-9_-]{43}$' } }
@@ -874,6 +906,22 @@ paths:
       responses:
         '204': { description: Sent to the household }
         '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /api/public/emergency/{token}/board:
+    parameters:
+      - { name: token, in: path, required: true, schema: { type: string, pattern: '^[A-Za-z0-9_-]{43}$' } }
+    get:
+      tags: [emergency]
+      operationId: getPublicEmergencyBoard
+      security: []
+      summary: '(v0.4.0) The link''s message board and lost flag only, for the open finder page to refresh. Records no scan and sends no push. Shares the 60 requests/min per IP bucket of the public card; Cache-Control no-store'
+      responses:
+        '200':
+          description: Board
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PublicEmergencyBoard' }
         '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
   /api/public/emergency/{token}/photo:
@@ -1310,6 +1358,49 @@ components:
         message: { type: string, maxLength: 500 }
         contact: { type: string, maxLength: 100, description: 'Phone or email, free text' }
         location: { $ref: '#/components/schemas/FinderLocation' }
+
+    EmergencySeenInput:
+      type: object
+      additionalProperties: false
+      required: [upTo]
+      description: (v0.4.0) The newest scan or reply time the caller has been shown
+      properties:
+        upTo: { type: string, format: date-time }
+
+    EmergencySummary:
+      type: object
+      additionalProperties: false
+      required: [cards]
+      description: (v0.4.0) One entry per card of the household with an active link; cards without a link are absent
+      properties:
+        cards:
+          type: array
+          maxItems: 500
+          items:
+            type: object
+            additionalProperties: false
+            required: [cardId, petId, seenAt, newScans, newMessages, newLocations]
+            properties:
+              cardId: { type: string, format: uuid }
+              petId: { type: string, format: uuid }
+              seenAt: { type: [string, 'null'], format: date-time, description: 'The caller''s stored seen time for this card; null when never seen' }
+              newScans: { type: integer, minimum: 0, description: 'Scans after seenAt (all scans of the link when null)' }
+              newMessages: { type: integer, minimum: 0, description: 'Finder replies with a message after seenAt, hidden ones included' }
+              newLocations: { type: integer, minimum: 0, description: 'Finder replies with a location after seenAt' }
+
+    PublicEmergencyBoard:
+      type: object
+      additionalProperties: false
+      required: [isLost, board]
+      description: (v0.4.0) What the open finder page refreshes. Same board rules as PublicEmergencyCard.board. lostSince and lostMessage are present exactly when the card GET would send them, so a page that sees isLost turn true can show the full lost alert
+      properties:
+        isLost: { type: boolean }
+        board:
+          type: array
+          maxItems: 50
+          items: { $ref: '#/components/schemas/BoardEntry' }
+        lostSince: { type: [string, 'null'], format: date-time }
+        lostMessage: { type: [string, 'null'] }
 
     PublicEmergencyCard:
       type: object

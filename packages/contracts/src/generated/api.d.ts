@@ -740,6 +740,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/emergency/{cardId}/seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cardId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** (v0.4.0) Record that the caller has seen the card's link activity up to upTo (any member who can read the card). The stored time is the greatest of the stored one and the lesser of upTo and the server's clock (the same clock that stamps scans, replies and notes), so it never moves back. 404 when the card has no active link */
+        put: operations["markEmergencySeen"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/households/{householdId}/emergency-summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: string;
+            };
+            cookie?: never;
+        };
+        /** (v0.4.0) For each emergency card of the household that has an active link, what is new for the caller since they last saw it: counts of scans, finder messages and finder locations (any member; non-member 404) */
+        get: operations["getEmergencySummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/public/emergency/{token}": {
         parameters: {
             query?: never;
@@ -772,6 +810,25 @@ export interface paths {
         put?: never;
         /** A finder's optional message, contact and location for the owner; 5 requests/hour per IP */
         post: operations["sendEmergencyReply"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/public/emergency/{token}/board": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        /** (v0.4.0) The link's message board and lost flag only, for the open finder page to refresh. Records no scan and sends no push. Shares the 60 requests/min per IP bucket of the public card; Cache-Control no-store */
+        get: operations["getPublicEmergencyBoard"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1108,6 +1165,39 @@ export interface components {
             contact?: string;
             location?: components["schemas"]["FinderLocation"];
         };
+        /** @description (v0.4.0) The newest scan or reply time the caller has been shown */
+        EmergencySeenInput: {
+            /** Format: date-time */
+            upTo: string;
+        };
+        /** @description (v0.4.0) One entry per card of the household with an active link; cards without a link are absent */
+        EmergencySummary: {
+            cards: {
+                /** Format: uuid */
+                cardId: string;
+                /** Format: uuid */
+                petId: string;
+                /**
+                 * Format: date-time
+                 * @description The caller's stored seen time for this card; null when never seen
+                 */
+                seenAt: string | null;
+                /** @description Scans after seenAt (all scans of the link when null) */
+                newScans: number;
+                /** @description Finder replies with a message after seenAt, hidden ones included */
+                newMessages: number;
+                /** @description Finder replies with a location after seenAt */
+                newLocations: number;
+            }[];
+        };
+        /** @description (v0.4.0) What the open finder page refreshes. Same board rules as PublicEmergencyCard.board. lostSince and lostMessage are present exactly when the card GET would send them, so a page that sees isLost turn true can show the full lost alert */
+        PublicEmergencyBoard: {
+            isLost: boolean;
+            board: components["schemas"]["BoardEntry"][];
+            /** Format: date-time */
+            lostSince?: string | null;
+            lostMessage?: string | null;
+        };
         /** @description Each optional property is present only if its field is in visibleFields. board is always present */
         PublicEmergencyCard: {
             isLost: boolean;
@@ -1183,6 +1273,7 @@ export interface components {
             archivedAt?: components["schemas"]["Instant"] | null;
             /** @enum {unknown} */
             archivedReason?: "deceased" | "rehomed" | "lost" | "other" | null;
+            passedOn?: components["schemas"]["NullableDate"];
         };
         PetRecord: components["schemas"]["Envelope"] & {
             /** @constant */
@@ -1249,6 +1340,7 @@ export interface components {
             schedule: components["schemas"]["Schedule"];
             prescribedByContactId?: components["schemas"]["NullableUuid"];
             note?: components["schemas"]["Note"];
+            conditionId?: components["schemas"]["NullableUuid"];
         };
         MedicationRecord: components["schemas"]["Envelope"] & {
             /** @constant */
@@ -1293,7 +1385,7 @@ export interface components {
         ConditionData: {
             petId: components["schemas"]["Uuid"];
             /** @enum {unknown} */
-            kind: "allergy" | "chronic" | "other";
+            kind: "allergy" | "chronic" | "other" | "issue";
             name: components["schemas"]["ShortText"];
             /** @enum {unknown} */
             severity?: "mild" | "moderate" | "severe" | null;
@@ -1313,6 +1405,7 @@ export interface components {
             /** @enum {unknown} */
             severity?: "mild" | "moderate" | "severe" | null;
             fileIds?: components["schemas"]["FileIds"];
+            conditionId?: components["schemas"]["NullableUuid"];
         };
         SymptomEntryRecord: components["schemas"]["Envelope"] & {
             /** @constant */
@@ -2970,6 +3063,57 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    markEmergencySeen: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cardId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmergencySeenInput"];
+            };
+        };
+        responses: {
+            /** @description Stored */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getEmergencySummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Summary */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmergencySummary"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
     getPublicEmergencyCard: {
         parameters: {
             query?: never;
@@ -3017,6 +3161,30 @@ export interface operations {
                 content?: never;
             };
             400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    getPublicEmergencyBoard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Board */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicEmergencyBoard"];
+                };
+            };
             404: components["responses"]["NotFound"];
             429: components["responses"]["TooManyRequests"];
         };

@@ -97,7 +97,7 @@ export function createHouseholdService(deps: HouseholdServiceDeps) {
       await directory.requireRole(userId, householdId, ['owner']);
       if (targetId === userId) throw new AppError('forbidden', 403, 'use leave to remove yourself');
       if (!(await repos.households.findMember(householdId, targetId))) throw notFound();
-      await repos.households.removeMember(householdId, targetId);
+      await unitOfWork.run((tx) => tx.households.removeMember(householdId, targetId));
       await directory.invalidate(targetId);
     },
 
@@ -119,7 +119,7 @@ export function createHouseholdService(deps: HouseholdServiceDeps) {
           throw new AppError('lastOwner', 409, detail);
         }
       }
-      await repos.households.removeMember(householdId, userId);
+      await unitOfWork.run((tx) => tx.households.removeMember(householdId, userId));
       await directory.invalidate(userId);
     },
 
