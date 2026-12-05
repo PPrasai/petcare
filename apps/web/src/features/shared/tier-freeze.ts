@@ -44,8 +44,7 @@ function restoreFocus(before: Element | null, released: boolean): void {
   // Focus was on `before` and is gone (swapped out, or hidden by the new tier). With none recorded,
   // only a dialog release looks at the last element that had focus: a dialog that closed or was
   // removed leaves focus on body whatever it was on before. A plain tier change leaves body alone.
-  const from =
-    before !== null && before !== document.body ? before : released ? lastFocus : null;
+  const from = before !== null && before !== document.body ? before : released ? lastFocus : null;
   if (from !== null && from === lastFocus) lastFocus = null; // do not hold a detached subtree
   const lost = from !== null && (!from.isConnected || from === before);
   if (!lost && !released) return;

@@ -146,7 +146,8 @@ describe('focus after a tier change', () => {
   });
 
   it('a tier change with no dialog does not use the last focused element: body stays, no scroll', async () => {
-    document.body.innerHTML = '<main id="content"><h1 id="h">T</h1><button id="gone">a</button></main>';
+    document.body.innerHTML =
+      '<main id="content"><h1 id="h">T</h1><button id="gone">a</button></main>';
     const gone = document.getElementById('gone') as HTMLElement;
     gone.focus(); // recorded as the last focused element
     gone.remove(); // detached: focus is back on body
@@ -160,7 +161,8 @@ describe('focus after a tier change', () => {
   });
 
   it('a release that lands while a plain check is pending is carried into that check', async () => {
-    document.body.innerHTML = '<main id="content"><h1 id="h">T</h1><button id="gone">a</button></main>';
+    document.body.innerHTML =
+      '<main id="content"><h1 id="h">T</h1><button id="gone">a</button></main>';
     const gone = document.getElementById('gone') as HTMLElement;
     gone.focus();
     gone.remove();
@@ -171,7 +173,8 @@ describe('focus after a tier change', () => {
   });
 
   it('holds no last focused element after a release used it', async () => {
-    document.body.innerHTML = '<main id="content"><h1 id="h">T</h1><button id="gone">a</button></main>';
+    document.body.innerHTML =
+      '<main id="content"><h1 id="h">T</h1><button id="gone">a</button></main>';
     const gone = document.getElementById('gone') as HTMLElement;
     gone.focus();
     gone.remove();
