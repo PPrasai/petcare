@@ -46,7 +46,9 @@ export function FinderForm({
   const [location, setLocation] = useState<LocationState>({ kind: 'none' });
   const [locating, setLocating] = useState(false);
   const [sending, setSending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [sendError, setError] = useState<string | null>(null);
+  // The link went away: an older send error (a 429) no longer applies under the Gone banner.
+  const error = closed ? null : sendError;
   const [sent, setSent] = useState(false);
   const errorId = `${id}-error`;
   const messageBox = useRef<HTMLTextAreaElement>(null);
@@ -66,10 +68,6 @@ export function FinderForm({
       messageBox.current?.focus();
     }
   }, [sent]);
-  // The link went away: an older send error (a 429) no longer applies under the Gone banner.
-  useEffect(() => {
-    if (closed) setError(null);
-  }, [closed]);
   const title = name ? t('public.helpTitle', { name }) : t('public.helpTitleNoName');
 
   function shareLocation() {

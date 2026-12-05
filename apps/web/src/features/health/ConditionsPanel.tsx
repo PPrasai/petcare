@@ -343,7 +343,7 @@ function GroupHeading({
 }: {
   children: string;
   action?: ReactNode;
-  id: string;
+  id?: string;
 }) {
   return (
     <div className="jh">
