@@ -77,10 +77,13 @@ test('a pet that passed away: Remembered, the look, no due items, lost off, link
   await expect(page.locator('[data-area="reminders"]').getByText('Brush Momo')).toBeVisible();
   await expect(page.locator('[data-area="today"]').getByText('Brush Momo')).toHaveCount(0);
 
-  // The emergency card is reachable from the banner; lost mode is off.
+  // The emergency card is reachable from the banner; lost mode is off and cannot be turned on
+  // again, and no link can be made (SPEC-petcare-003 5.9.5, P1-5).
   await page.getByRole('tab', { name: 'Overview' }).click();
   await page.getByRole('link', { name: 'Emergency card' }).first().click();
-  await expect(page.getByRole('button', { name: 'Mark Momo as lost' })).toBeVisible();
+  await expect(page.getByText('Momo has no tag link.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Mark Momo as lost' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Create link' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Turn off lost mode' })).toHaveCount(0);
 
   // The old tag URL shows Gone.
