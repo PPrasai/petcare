@@ -74,11 +74,7 @@ for (const [name, tokens] of [
       });
     }
 
-    // P1-4.5: .pill.new is --accent on the 14% --accent tint.
-    it('accent on its 14% tint (.pill.new) is at least 4.5:1', () => {
-      expect(ratio(c('accent'), mix(c('accent'), c('surface'), 0.14))).toBeGreaterThanOrEqual(4.5);
-    });
-
+    // P1-4.5: .pill.new (accent on its 14% tint) is the 'accent' case of the loop below.
     for (const tone of ['ok', 'warn', 'bad', 'accent']) {
       it(`${tone} text on its 14% pill tint is at least 4.5:1`, () => {
         expect(ratio(c(tone), mix(c(tone), c('surface'), 0.14))).toBeGreaterThanOrEqual(4.5);

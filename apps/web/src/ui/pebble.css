@@ -460,16 +460,18 @@
     inset: -11px -4px;
   }
   /* The LOST text starts clear of the rounded corner and ends clear of the badge (36 px at right -8 px,
-     28 px inside) or the care dot (17 px at right -4 px, 13 px inside) (SPEC-petcare-004 5.7.1). */
+     28 px inside) or the care dot (17 px at right -4 px, 13 px inside) (SPEC-petcare-004 5.7.1).
+     The 0.09 x s inset clears the corner only up to about 120 px; above that, raise the factor.
+     The badge padding comes last so an avatar with both a badge and a dot gets the badge's 30 px. */
   .avwrap.hasbadge .avtag,
   .avwrap.hasdot .avtag {
     padding-left: max(4px, calc(var(--s) * 0.09));
   }
-  .avwrap.hasbadge .avtag {
-    padding-right: 30px;
-  }
   .avwrap.hasdot .avtag {
     padding-right: 15px;
+  }
+  .avwrap.hasbadge .avtag {
+    padding-right: 30px;
   }
   .prow > .pill.lost {
     flex: none;
