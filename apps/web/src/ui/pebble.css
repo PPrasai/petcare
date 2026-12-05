@@ -1943,6 +1943,28 @@
   }
 }
 
+/* Installed app: no long-press menu (SPEC-petcare-004 5.7.3). The browser tab is unchanged. Copyable
+   values carry data-copyable, so the fingerprint ignores them. */
+@media (display-mode: standalone) {
+  body {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+  img {
+    -webkit-user-drag: none;
+  }
+  input,
+  textarea,
+  [contenteditable],
+  code,
+  [data-copyable] {
+    -webkit-user-select: text;
+    user-select: text;
+    -webkit-touch-callout: default;
+  }
+}
+
 @media (max-width: 859px), (pointer: coarse) {
   html,
   body {
