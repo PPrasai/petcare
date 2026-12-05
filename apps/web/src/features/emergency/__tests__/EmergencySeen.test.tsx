@@ -8,7 +8,7 @@ import type { EmergencyActivity as Activity } from '../../../application/ports/e
 import type { Services } from '../../../application/services';
 import { useSessionStore } from '../../../state/session';
 import { ServicesProvider } from '../../shared/services-context';
-import { EmergencyActivity } from '../EmergencyActivity';
+import { EmergencyActivity, useComposerDrafts } from '../EmergencyActivity';
 
 // QA-52 (b), SPEC-petcare-003 5.7.2 and 5.7.5: marking seen, and Reply.
 afterEach(() => {
@@ -40,13 +40,17 @@ const activity = (over: Partial<Activity> = {}): Activity => ({
 let client: QueryClient;
 let invalidate: MockInstance<QueryClient['invalidateQueries']>;
 
+function Host({ id }: { id: string }) {
+  return <EmergencyActivity cardId={id} wide={false} drafts={useComposerDrafts()} />;
+}
+
 function mount(cardId = 'c1') {
   client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   invalidate = vi.spyOn(client, 'invalidateQueries');
   const ui = (id: string) => (
     <QueryClientProvider client={client}>
       <ServicesProvider value={{ emergency: api } as unknown as Services}>
-        <EmergencyActivity cardId={id} wide={false} />
+        <Host id={id} />
       </ServicesProvider>
     </QueryClientProvider>
   );

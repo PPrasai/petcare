@@ -146,21 +146,49 @@ function EntryLine({ entry, now, actions }: { entry: Entry; now: Date; actions: 
   );
 }
 
+export interface ComposerDraft {
+  text: string;
+  error: string | null;
+}
+
+export interface ComposerDrafts {
+  get: (cardId: string) => ComposerDraft;
+  set: (cardId: string, patch: Partial<ComposerDraft>) => void;
+}
+
+const EMPTY_DRAFT: ComposerDraft = { text: '', error: null };
+
+/**
+ * The composer's text and error, per card, held above `Flow` by `EmergencyPanel`: a tier change
+ * that remounts the panel keeps what was typed (SPEC-petcare-003 5.9.1).
+ */
+export function useComposerDrafts(): ComposerDrafts {
+  const [drafts, setDrafts] = useState<Record<string, ComposerDraft>>({});
+  return {
+    get: (cardId) => drafts[cardId] ?? EMPTY_DRAFT,
+    set: (cardId, patch) =>
+      setDrafts((all) => ({ ...all, [cardId]: { ...(all[cardId] ?? EMPTY_DRAFT), ...patch } })),
+  };
+}
+
 /** The composer: a household note for the public board (SPEC-petcare-003 5.6.7). */
 function NoteComposer({
   cardId,
   inputRef,
+  drafts,
 }: {
   cardId: string;
   inputRef: RefObject<HTMLTextAreaElement | null>;
+  drafts: ComposerDrafts;
 }) {
   const { emergency } = useServices();
   const queries = useQueryClient();
   const showToast = useToastStore((s) => s.show);
   const id = useId();
-  const [text, setText] = useState('');
+  const { text, error } = drafts.get(cardId);
+  const setText = (value: string) => drafts.set(cardId, { text: value });
+  const setError = (value: string | null) => drafts.set(cardId, { error: value });
   const [posting, setPosting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const errorId = `${id}-error`;
   const hintId = `${id}-hint`;
   const countId = `${id}-count`;
@@ -202,6 +230,7 @@ function NoteComposer({
         <textarea
           id={`${id}-note`}
           ref={inputRef}
+          data-focus="composer"
           rows={3}
           maxLength={NOTE_MAX}
           value={text}
@@ -239,7 +268,15 @@ function NoteComposer({
  * "Scans and messages" of the active link (S-33, SPEC-petcare-003 5.6.4), for every member who
  * can read the card. Refetched on focus and every minute while the screen is open.
  */
-export function EmergencyActivity({ cardId, wide }: { cardId: string; wide: boolean }) {
+export function EmergencyActivity({
+  cardId,
+  wide,
+  drafts,
+}: {
+  cardId: string;
+  wide: boolean;
+  drafts: ComposerDrafts;
+}) {
   const { emergency } = useServices();
   const now = useNow();
   const queries = useQueryClient();
@@ -376,7 +413,7 @@ export function EmergencyActivity({ cardId, wide }: { cardId: string; wide: bool
   return (
     <Card data-area="activity">
       <SectionHeader title={t('emergency.activityTitle')} />
-      {canAct ? <NoteComposer cardId={cardId} inputRef={composer} /> : null}
+      {canAct ? <NoteComposer cardId={cardId} inputRef={composer} drafts={drafts} /> : null}
       {activity.isPending ? (
         <EmptyState busy>{t('ui.loading')}</EmptyState>
       ) : activity.isError ? (

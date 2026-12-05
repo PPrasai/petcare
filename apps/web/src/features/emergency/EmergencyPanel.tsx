@@ -33,7 +33,7 @@ import { useCan, useHouseholdId } from '../shared/permissions';
 import { useServices } from '../shared/services-context';
 import { useToastStore } from '../shared/toast';
 import { useWideScreen } from '../shared/use-wide-screen';
-import { EmergencyActivity } from './EmergencyActivity';
+import { EmergencyActivity, useComposerDrafts } from './EmergencyActivity';
 import { EmergencyCardSheet } from './EmergencyCardSheet';
 import { FinderPreview } from './FinderPreview';
 import { ReunionDialog } from './ReunionDialog';
@@ -140,6 +140,7 @@ export function EmergencyPanel({ pet }: { pet: StoredRecord }) {
   const [confirming, setConfirming] = useState<'new' | 'revoke' | null>(null);
   const [error, setError] = useState('');
   const [reunion, setReunion] = useState(false);
+  const drafts = useComposerDrafts();
   // The microchip number sheet (SPEC-petcare-003 5.7.9). The button is gone once a number is
   // saved, so focus goes to the hero's heading once a save has closed the sheet and the number
   // has arrived; a cancel leaves focus to the sheet's own return. No timing is involved.
@@ -484,7 +485,7 @@ export function EmergencyPanel({ pet }: { pet: StoredRecord }) {
   );
   // Shown while a link exists, to every member who can read the card (SPEC-petcare-003 5.6.4).
   const activityPanel =
-    linkState && !demo ? <EmergencyActivity cardId={cardId} wide={wide} /> : null;
+    linkState && !demo ? <EmergencyActivity cardId={cardId} wide={wide} drafts={drafts} /> : null;
   const previewPanel = (
     <Card data-area="preview">
       <SectionHeader
