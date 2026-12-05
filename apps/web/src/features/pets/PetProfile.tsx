@@ -165,7 +165,7 @@ export function PetProfile({ petId, tab, onTab, headingLevel, strip }: PetProfil
       ) : null}
       <StripNews petId={petId} pets={strip} />
       <div className="ph" ref={header}>
-        <PetAvatar pet={record} size={wide ? 64 : 96} badge={photo.badge} labelled />
+        <PetAvatar pet={record} size={wide ? 64 : 72} badge={photo.badge} labelled />
         <div className="meta">
           {wide || passed ? (
             <div className="hrow">

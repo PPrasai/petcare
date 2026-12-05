@@ -32,6 +32,25 @@ describe('Avatar lost flag', () => {
     expect(container.querySelector('span.vh')?.textContent).toBe('Lost');
   });
 
+  // P1-4.4 (SPEC-petcare-003 5.9.4): with the care dot the tag needs 56 px.
+  it('lost with the care dot: no tag at 44 px (ring and hidden Lost remain), the tag from 56 px', () => {
+    const small = render(<Avatar {...base} size={44} lost dot="ok" />).container;
+    expect(small.querySelector('.avtag')).toBeNull();
+    expect(small.querySelector('.avwrap.lost')).not.toBeNull();
+    expect(small.querySelector('.av > span.vh')?.textContent).toBe('Lost');
+    cleanup();
+    const mid = render(<Avatar {...base} size={55} lost dot="ok" />).container;
+    expect(mid.querySelector('.avtag')).toBeNull();
+    cleanup();
+    const big = render(<Avatar {...base} size={56} lost dot="ok" />).container;
+    expect(big.querySelector('.av > b.avtag')?.textContent).toBe('LOST');
+  });
+
+  it('lost without the care dot keeps the tag from 44 px', () => {
+    const { container } = render(<Avatar {...base} size={44} lost />);
+    expect(container.querySelector('.av > b.avtag')?.textContent).toBe('LOST');
+  });
+
   it('marks a badge or a care dot, so the LOST text can move clear of it', () => {
     const plain = render(<Avatar {...base} size={96} lost />).container;
     expect(plain.querySelector('.avwrap.hasbadge, .avwrap.hasdot')).toBeNull();

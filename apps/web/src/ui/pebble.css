@@ -373,6 +373,7 @@
     border-radius: 50%;
     opacity: 0.9;
     pointer-events: none;
+    box-shadow: var(--halo-glow);
   }
   .halo.small {
     border-width: 1.5px;
@@ -458,12 +459,17 @@
     position: absolute;
     inset: -11px -4px;
   }
-  /* A badge or a care dot covers the lower right of the avatar: the LOST text moves left of it. */
+  /* The LOST text starts clear of the rounded corner and ends clear of the badge (36 px at right -8 px,
+     28 px inside) or the care dot (17 px at right -4 px, 13 px inside) (SPEC-petcare-004 5.7.1). */
+  .avwrap.hasbadge .avtag,
+  .avwrap.hasdot .avtag {
+    padding-left: max(4px, calc(var(--s) * 0.09));
+  }
   .avwrap.hasbadge .avtag {
-    padding-right: calc(var(--s) * 0.4);
+    padding-right: 30px;
   }
   .avwrap.hasdot .avtag {
-    padding-right: calc(var(--s) * 0.3);
+    padding-right: 15px;
   }
   .prow > .pill.lost {
     flex: none;
@@ -1972,11 +1978,6 @@
   }
   .ph {
     gap: 14px;
-  }
-  .ph .av {
-    --s: 72px;
-    width: 72px;
-    height: 72px;
   }
   .ph .tags {
     flex-wrap: nowrap;
