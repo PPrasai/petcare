@@ -76,8 +76,8 @@ test('installed app: no selection or long-press menu except fields and copyable 
   browserName,
 }) => {
   test.skip(browserName !== 'chromium', 'CDP media emulation is Chromium only');
-  await setUp(page);
-  await recordMenus(page);
+  // Probe first, so a Chromium that ignores the emulation skips before the sign-up and set-up.
+  await page.goto('/');
   // Installed: display-mode standalone, as Chromium emulates it.
   const cdp = await context.newCDPSession(page);
   await cdp.send('Emulation.setEmulatedMedia', {
@@ -88,6 +88,8 @@ test('installed app: no selection or long-press menu except fields and copyable 
     !honoured,
     'Chromium ignores an emulated display-mode [A]: P1-5.2 and P1-5.3 carry it; the owner checks on the phone',
   );
+  await setUp(page);
+  await recordMenus(page);
   expect(await computed(page, 'body', 'user-select')).toBe('none');
   expect(await computed(page, 'body', '-webkit-touch-callout')).toBe('none');
 

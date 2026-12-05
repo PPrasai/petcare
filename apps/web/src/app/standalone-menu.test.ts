@@ -18,12 +18,12 @@ beforeEach(() => {
   uninstall = installStandaloneMenu();
   document.body.innerHTML = `
     <main>
-      <button id="btn"><span id="btn-child">Save</span></button>
+      <button id="btn"><span id="btn-child">Save</span><svg id="btn-svg"></svg></button>
       <ul><li class="line" id="row"><b id="row-title">Momo</b></li></ul>
       <img id="img" alt="">
       <input id="input"><textarea id="area"></textarea>
       <code id="code"><b id="code-child">https://x.test/e/t</b></code>
-      <span data-copyable id="copy"><i id="copy-child">0123</i></span>
+      <span data-copyable id="copy"><i id="copy-child">0123</i><svg id="copy-svg"></svg></span>
       <div contenteditable id="edit"><p id="edit-child">x</p></div>
     </main>`;
 });
@@ -41,16 +41,39 @@ const prevented = (id: string) => {
 };
 
 describe('standalone', () => {
-  it.each(['btn', 'btn-child', 'row', 'row-title', 'img'])('prevents the menu on #%s', (id) => {
-    expect(prevented(id)).toBe(true);
-  });
-
-  it.each(['input', 'area', 'code', 'code-child', 'copy', 'copy-child', 'edit', 'edit-child'])(
-    'leaves the menu on #%s',
+  it.each(['btn', 'btn-child', 'btn-svg', 'row', 'row-title', 'img'])(
+    'prevents the menu on #%s',
     (id) => {
-      expect(prevented(id)).toBe(false);
+      expect(prevented(id)).toBe(true);
     },
   );
+
+  it.each([
+    'input',
+    'area',
+    'code',
+    'code-child',
+    'copy',
+    'copy-child',
+    'copy-svg',
+    'edit',
+    'edit-child',
+  ])('leaves the menu on #%s', (id) => {
+    expect(prevented(id)).toBe(false);
+  });
+});
+
+describe('a Text node target', () => {
+  it('is judged by its parent element', () => {
+    const text = document.getElementById('code-child')?.firstChild as Node;
+    const inCode = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+    text.dispatchEvent(inCode);
+    expect(inCode.defaultPrevented).toBe(false);
+    const label = document.getElementById('btn-child')?.firstChild as Node;
+    const inButton = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+    label.dispatchEvent(inButton);
+    expect(inButton.defaultPrevented).toBe(true);
+  });
 });
 
 describe('the browser tab', () => {

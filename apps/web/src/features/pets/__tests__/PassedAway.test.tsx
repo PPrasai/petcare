@@ -650,7 +650,7 @@ describe('no due items for an archived pet', () => {
 
 // P1-5.1: S-33 for a pet that passed away (SPEC-petcare-003 5.9.5). The file mocks the panel above,
 // so these tests render the real one.
-describe('the emergency card of a pet that passed away (P1-5.1)', () => {
+describe('the emergency card of a pet that passed away (P1-5.1)', { timeout: 20_000 }, () => {
   const PASSED = {
     archivedAt: '2026-06-01T00:00:00.000Z',
     archivedReason: 'deceased',

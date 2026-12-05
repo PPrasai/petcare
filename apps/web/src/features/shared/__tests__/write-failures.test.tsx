@@ -5,6 +5,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { DEFAULT_PREFERENCES } from '@petcare/domain';
 import type { StoredRecord } from '../../../application/ports/record-store';
 import type { Services } from '../../../application/services';
+import type { MessageKey } from '../../../i18n/en';
 import { t } from '../../../i18n/t';
 import { useSessionStore } from '../../../state/session';
 import { EmergencyPanel } from '../../emergency/EmergencyPanel';
@@ -14,7 +15,8 @@ import { useToastStore } from '../toast';
 // QA-63 (SPEC-petcare-003 5.9.5 and 5.9.6, P1-5.5 and P1-6.5): a write that rejects is never silent.
 // The file is table-driven: each row is one local write call site with a service whose write
 // rejects, and says what the user then sees. P1-5 made the table and its two lost-mode rows; P1-6
-// adds a row per remaining call site to ROWS and needs nothing else (R-PR1-29).
+// adds a row per remaining call site to ROWS (R-PR1-29): each row names the message key it
+// expects, and may add `nothingWritten` to assert that its store holds no new or changed record.
 //
 // A row runs after the shared setup below. It mounts what it tests, performs the action, and checks
 // its message with `inlineFailure` (a form that stays open with its values) or `toastFailure`. The
@@ -23,7 +25,12 @@ import { useToastStore } from '../toast';
 interface Row {
   /** The call site, as the spec names it. */
   site: string;
-  run: () => Promise<void>;
+  /** The message key the row expects to see (`form.saveFailed`, `wizard.saveFailed`, ...). */
+  message: MessageKey;
+  /** Mounts, acts, and checks the message with `inlineFailure(scope, message)` or `toastFailure(message)`. */
+  run: (message: MessageKey) => Promise<void>;
+  /** Asserts the store holds no new or changed record; runs after `run`. Omit when the service is a rejecting mock. */
+  nothingWritten?: () => Promise<void> | void;
 }
 
 beforeAll(() => {
@@ -55,15 +62,15 @@ afterEach(async () => {
   expect(unhandled, 'a rejected write was left unhandled').toEqual([]);
 });
 
-/** The inline message of a form that stays open: `form.saveFailed` as an alert inside `scope`. */
-async function inlineFailure(scope: HTMLElement) {
+/** The inline message of a form that stays open: the row's message as an alert inside `scope`. */
+async function inlineFailure(scope: HTMLElement, key: MessageKey) {
   const alert = await within(scope).findByRole('alert');
-  expect(alert.textContent).toBe(t('form.saveFailed'));
+  expect(alert.textContent).toBe(t(key));
 }
 
-/** The toast `form.saveFailed`. */
-async function toastFailure() {
-  await waitFor(() => expect(useToastStore.getState().message).toBe(t('form.saveFailed')));
+/** The row's message as the toast. */
+async function toastFailure(key: MessageKey) {
+  await waitFor(() => expect(useToastStore.getState().message).toBe(t(key)));
 }
 
 // ---- The two lost-mode writes of S-33 (P1-5.5) -----------------------------------------------
@@ -123,7 +130,8 @@ function mountEmergency(lost: boolean, emergency: Record<string, unknown>) {
 const ROWS: Row[] = [
   {
     site: 'EmergencyPanel: LostSheet markLost',
-    run: async () => {
+    message: 'form.saveFailed',
+    run: async (message) => {
       const markLost = vi.fn().mockRejectedValue(new Error('store'));
       mountEmergency(false, { markLost });
       fireEvent.click(await screen.findByRole('button', { name: 'Mark Momo as lost' }));
@@ -132,7 +140,7 @@ const ROWS: Row[] = [
         target: { value: 'Please call me' },
       });
       fireEvent.click(within(sheet).getByRole('button', { name: 'Mark as lost' }));
-      await inlineFailure(sheet);
+      await inlineFailure(sheet, message);
       expect(markLost).toHaveBeenCalledWith('h1', 'p1', 'Please call me');
       // The sheet stays open and keeps the typed message; no success toast.
       expect(sheet.hasAttribute('open')).toBe(true);
@@ -144,12 +152,13 @@ const ROWS: Row[] = [
   },
   {
     site: 'EmergencyPanel: Turn off lost mode markFound',
-    run: async () => {
+    message: 'form.saveFailed',
+    run: async (message) => {
       const markFound = vi.fn().mockRejectedValue(new Error('store'));
       mountEmergency(true, { markFound });
       await screen.findByTestId('emergency-link'); // a link exists, so a success would open the dialog
       fireEvent.click(screen.getByRole('button', { name: 'Turn off lost mode' }));
-      await toastFailure();
+      await toastFailure(message);
       expect(markFound).toHaveBeenCalledTimes(1);
       expect(screen.getByRole('button', { name: 'Turn off lost mode' })).toBeTruthy();
       expect(screen.queryByRole('dialog', { name: 'Momo is home!' })).toBeNull();
@@ -158,7 +167,8 @@ const ROWS: Row[] = [
 ];
 
 describe('a failed local write speaks (QA-63)', () => {
-  it.each(ROWS)('$site', async ({ run }) => {
-    await run();
+  it.each(ROWS)('$site', async ({ message, run, nothingWritten }) => {
+    await run(message);
+    await nothingWritten?.();
   });
 });

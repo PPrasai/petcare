@@ -12,7 +12,10 @@ export function installStandaloneMenu(): () => void {
   const listener = (event: Event) => {
     if (!window.matchMedia(STANDALONE).matches) return;
     const target = event.target;
-    if (target instanceof Element && target.closest(KEEPS_MENU)) return;
+    // A Text node (or another non-Element target) is judged by its parent element.
+    const el =
+      target instanceof Element ? target : target instanceof Node ? target.parentElement : null;
+    if (el?.closest(KEEPS_MENU)) return;
     event.preventDefault();
   };
   document.addEventListener('contextmenu', listener, { capture: true });
