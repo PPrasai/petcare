@@ -1565,6 +1565,32 @@ export const SCREENS: Screen[] = [
       await expect(dialog.getByLabel('Date')).toBeVisible();
     },
   },
+  {
+    // SPEC-petcare-003 5.9.5 (P1-5): S-33 for a pet that passed away, by `?pet=` as the archived
+    // banner's link opens it. It leaves Pip archived, so the state after it gives Pip back.
+    id: 'S-33 passed away',
+    path: '/',
+    session: 'demo',
+    two: true,
+    desk: { layout: 'emergency' },
+    ready: async (page) => {
+      await expect(page.getByTestId('pet-row').first()).toBeVisible();
+    },
+    open: async (page) => {
+      await restoreIfArchived(page, 'Pip');
+      await passAway(page, 'Pip');
+      // The Remembered row links to the pet's profile, which carries its id.
+      await page.goto('/');
+      await openRemembered(page);
+      const href = await page.getByRole('link').filter({ hasText: 'Pip' }).getAttribute('href');
+      const id = new URL(href ?? '', page.url()).pathname.split('/').pop();
+      await page.goto(`/emergency?pet=${id}`);
+      await emergencyReady(page);
+      await expect(page.locator('.emhero h2')).toHaveText('Pip');
+      await expect(page.locator('.emhero .halo')).toHaveCount(1);
+      await expect(page.getByText('Pip has no tag link.')).toBeVisible();
+    },
+  },
   // DIS-petcare-015 F1: the update banner. Keep it last in its session: the waiting worker stays
   // in the registration, so every state after it would load with the banner.
   {
@@ -1575,6 +1601,11 @@ export const SCREENS: Screen[] = [
     ready: async (page) => {
       await expect(page.getByTestId('pet-row').first()).toBeVisible();
     },
-    open: offerUpdate,
+    open: async (page) => {
+      // `S-33 passed away` leaves Pip archived: this state has no Remembered group.
+      await restoreIfArchived(page, 'Pip');
+      await page.goto('/');
+      await offerUpdate(page);
+    },
   },
 ];

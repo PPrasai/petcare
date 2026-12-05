@@ -13,6 +13,8 @@ const STATES = [
   'S-33 lost',
   // The only fingerprinted state with a lost pet in the profile strip (44 px, with the care dot).
   'S-11 news elsewhere',
+  // The passed-away hero (96 px, halo) on S-33 (IF-012, review P14-04).
+  'S-33 passed away',
 ];
 
 // 820 is the tablet width of the spec; the matrix's own middle width is 900.
@@ -149,6 +151,7 @@ for (const width of WIDTHS) {
                 ],
                 'S-10 remembered': [!!document.querySelector('.halo'), 'a .halo'],
                 'S-11 passed away': [!!document.querySelector('.halo'), 'a .halo'],
+                'S-33 passed away': [!!document.querySelector('.emhero .halo'), 'an .emhero .halo'],
               };
               const need = needs[id];
               if (need && !need[0]) problems.push(`nothing to check: expected ${need[1]}`);
