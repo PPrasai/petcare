@@ -1386,6 +1386,69 @@ export const SCREENS: Screen[] = [
       await expect(row.locator('.news')).toContainText('Location shared');
     },
   },
+  // SPEC-petcare-003 5.9.2, P1-2: the last two account states. Momo still has an unseen finder
+  // message here, and "Bean" is added (first by name) so the default pet is a real choice. Both come
+  // last, so no earlier account state has a second pet in its strip, list or sidebar.
+  {
+    id: 'S-11 news elsewhere',
+    path: '/',
+    session: 'account',
+    two: true,
+    desk: { layout: 'overview' },
+    ready: async (page) => {
+      await expect(page.getByTestId('pet-row').filter({ hasText: 'Momo' })).toBeVisible();
+    },
+    open: async (page) => {
+      const bean = page.getByTestId('pet-row').filter({ hasText: 'Bean' });
+      if ((await bean.count()) === 0) {
+        await addPet(page, 'Bean');
+        await waitSynced(page);
+        await page.getByRole('link', { name: 'Home', exact: true }).first().click();
+      }
+      await expect(bean).toBeVisible();
+      await bean.click();
+      await expect(page.getByRole('tablist')).toBeVisible();
+      await expect(page.locator('.ph').getByRole('heading', { name: 'Bean' })).toBeVisible();
+      // On a phone the strip holds Bean and Momo, and Momo's news is under it. From 860 px the
+      // strip is hidden and the sidebar carries each pet's dot.
+      const phone = (page.viewportSize()?.width ?? 0) < 860;
+      const line = page.locator('.detail > .stack a.news');
+      if (phone) {
+        await expect(page.locator('nav.strip a')).toHaveCount(2);
+        await expect(line).toHaveCount(1);
+        await expect(line).toContainText('Momo: ');
+      } else {
+        await expect(line).toHaveCount(0);
+        await expect(
+          page.getByRole('complementary', { name: 'Sidebar' }).locator('.ndot'),
+        ).toBeVisible();
+      }
+    },
+  },
+  // The Emergency tab (no ?pet=) opens Momo, who has news, not Bean, who is first by name. The
+  // hero line and the "New" pills show, and the state is reached once the seen request is done.
+  {
+    id: 'S-33 news',
+    path: '/',
+    session: 'account',
+    two: true,
+    desk: { layout: 'emergency' },
+    ready: async (page) => {
+      const row = page.getByTestId('pet-row').filter({ hasText: 'Momo' });
+      await expect(row).toBeVisible();
+      await expect(row.locator('.ndot')).toBeVisible();
+    },
+    open: async (page) => {
+      const seen = seenResponse(page);
+      await page.getByRole('link', { name: 'Emergency', exact: true }).first().click();
+      await expect(page).toHaveURL(/\/emergency$/);
+      await expect(page.getByRole('heading', { level: 2, name: 'Momo' })).toBeVisible();
+      await expect(page.locator('.emhero p.news')).toBeVisible();
+      await expect(page.locator('[data-area="activity"] .pill.new').first()).toBeVisible();
+      expect((await seen).status()).toBe(204);
+      await expect(page.locator('.emhero p.news')).toBeVisible();
+    },
+  },
   // Last in the demo: ticking a task changes the order of the pets for the states after it.
   {
     id: 'S-08',

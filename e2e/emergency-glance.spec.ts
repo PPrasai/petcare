@@ -243,11 +243,16 @@ test('the Emergency tab opens the pet with news, shows it and clears the dot (P1
   await expect(page).toHaveURL(/\/emergency$/);
   await expect(page.getByRole('heading', { level: 2, name: 'Zuzu' })).toBeVisible();
   await expect(page.getByRole('heading', { level: 2, name: 'Momo' })).toHaveCount(0);
-  await expect(page.locator('.emhero p.news')).toHaveText('1 new message');
-  await expect(page.locator('[data-area="activity"] .pill.new')).toHaveText('New');
+  // The finder's page view is a scan too, so the line is "Tag opened · 1 new message".
+  const hero = page.locator('.emhero p.news');
+  await expect(hero).toHaveText('Tag opened · 1 new message');
+  // The scan and the reply, both after the snapshot's time.
+  const pills = page.locator('[data-area="activity"] .pill.new');
+  await expect(pills).toHaveText(['New', 'New']);
   expect((await seen).status()).toBe(204);
   // The line and the pill stay for this visit, although the news is marked seen.
-  await expect(page.locator('.emhero p.news')).toHaveText('1 new message');
+  await expect(hero).toHaveText('Tag opened · 1 new message');
+  await expect(pills).toHaveCount(2);
 
   await page.getByRole('link', { name: 'Home', exact: true }).first().click();
   await expect(zuzu).toBeVisible();
