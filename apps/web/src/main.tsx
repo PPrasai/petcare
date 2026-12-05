@@ -22,6 +22,8 @@ if (import.meta.env.VITE_OTEL_ENABLED !== 'false') {
 
 // Decide who is signed in before the first render so the router never flashes the wrong page.
 const runtime = createRuntime();
+// Listen from the start so a message sent while the app boots is not lost.
+installPushMessages(runtime.queryClient, router);
 await runtime.bootstrap();
 createRoot(container).render(
   <StrictMode>
@@ -29,4 +31,3 @@ createRoot(container).render(
   </StrictMode>,
 );
 registerServiceWorker();
-installPushMessages(runtime.queryClient, router);

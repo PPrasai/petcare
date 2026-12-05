@@ -1,6 +1,5 @@
 import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
-import { addPet, signUp, waitSynced } from './support/app';
+import { addPet, api, signUp, waitSynced } from './support/app';
 
 // CAP-07: device notifications are opt-in from Settings; iOS needs the app installed first.
 test('a device can be registered for push from Settings', async ({ page }) => {
@@ -57,10 +56,6 @@ test('iPhone users are told to add the app to the Home Screen', async ({ browser
   await context.close();
 });
 
-/** The e2e API, by the app's port: 4173 -> 3100 (CI), 4273 -> 3200 (local config). */
-const api = (page: Page) =>
-  new URL(page.url()).port === '4273' ? 'http://127.0.0.1:3200' : 'http://127.0.0.1:3100';
-
 // QA-61 (c), SPEC-petcare-003 5.9.3 P1-3.4: a push reaches the open page and Home shows the dot at
 // once. The notification tap is not tested here (Playwright cannot click a system notification);
 // push-sw.test.ts carries the click logic and the owner checks the tap on the phone.
@@ -112,16 +107,24 @@ test('a push makes the dot appear on an open Home with no timer (QA-61)', async 
     await page.goto('/');
     await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
     const cdp = await context.newCDPSession(page);
-    const registration = new Promise<{ registrationId: string; scopeURL: string }>((resolve) => {
-      cdp.on('ServiceWorker.workerRegistrationUpdated', ({ registrations }) => {
-        const found = registrations.find((r: { scopeURL: string }) =>
-          r.scopeURL.startsWith(origin),
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const registration = new Promise<{ registrationId: string; scopeURL: string }>(
+      (resolve, reject) => {
+        cdp.on('ServiceWorker.workerRegistrationUpdated', ({ registrations }) => {
+          const found = registrations.find(
+            (r: { scopeURL: string; isDeleted: boolean }) =>
+              !r.isDeleted && r.scopeURL.startsWith(origin),
+          );
+          if (found) resolve(found);
+        });
+        timer = setTimeout(
+          () => reject(new Error('no SW registration reported by CDP within 10 s')),
+          10_000,
         );
-        if (found) resolve(found);
-      });
-    });
+      },
+    );
     await cdp.send('ServiceWorker.enable');
-    const { registrationId } = await registration;
+    const { registrationId } = await registration.finally(() => clearTimeout(timer));
 
     const row = page.getByTestId('pet-row').filter({ hasText: 'Momo' });
     await expect(row).toBeVisible();
@@ -149,6 +152,9 @@ test('a push makes the dot appear on an open Home with no timer (QA-61)', async 
     await expect.poll(async () => (await recorded()).length).toBeGreaterThanOrEqual(2);
     const reply = (await recorded()).find((p) => p.payload.tag.startsWith('emergency-reply-'));
     if (!reply) throw new Error('the server sent no reply push');
+
+    // The news is on the server but the page has not been told: the dot must come from the push.
+    await expect(row.locator('.ndot')).toHaveCount(0);
 
     // Deliver the server's payload as a real (trusted) push event; no clock is moved.
     await cdp.send('ServiceWorker.deliverPushMessage', {

@@ -106,6 +106,31 @@ describe('notificationclick', () => {
     expect(openWindow).not.toHaveBeenCalled();
   });
 
+  it('closes the notification once and focuses and posts to the first window only', async () => {
+    windows = [win(), win()];
+    const event = click('/emergency?pet=p1', 'emergency-scan-p1');
+    await fire('notificationclick', event);
+    expect(event.notification.close).toHaveBeenCalledTimes(1);
+    const [first, second] = windows as [FakeWindow, FakeWindow];
+    expect(first.focus).toHaveBeenCalledTimes(1);
+    expect(first.postMessage).toHaveBeenCalledTimes(1);
+    expect(second.focus).not.toHaveBeenCalled();
+    expect(second.postMessage).not.toHaveBeenCalled();
+    expect(openWindow).not.toHaveBeenCalled();
+  });
+
+  it('still posts petcare:open when focus() rejects', async () => {
+    const w = win();
+    w.focus = vi.fn().mockRejectedValue(new Error('closed'));
+    windows = [w];
+    await fire('notificationclick', click('/emergency?pet=p1', 'emergency-scan-p1'));
+    expect(w.postMessage).toHaveBeenCalledWith({
+      type: 'petcare:open',
+      tag: 'emergency-scan-p1',
+      url: '/emergency?pet=p1',
+    });
+  });
+
   it('with no window: opens one at the url', async () => {
     await fire('notificationclick', click('/emergency?pet=p1'));
     expect(openWindow).toHaveBeenCalledWith('/emergency?pet=p1');

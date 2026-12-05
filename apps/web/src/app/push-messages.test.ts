@@ -75,11 +75,18 @@ describe('petcare:open', () => {
     expect(navigate).toHaveBeenCalledWith({ href: '/today' });
   });
 
+  it('navigates to the path, query and hash of a same-origin url', () => {
+    send({ type: 'petcare:open', tag: 'x', url: '/emergency?pet=p1#top' });
+    expect(navigate).toHaveBeenCalledWith({ href: '/emergency?pet=p1#top' });
+  });
+
   it.each([
     'https://evil.test/emergency',
     '//evil.test/x',
     '/' + String.fromCharCode(92) + 'evil.test',
     'javascript:alert(1)',
+    '/\t/evil.test',
+    '/\n/evil.test',
     '',
     5,
     undefined,

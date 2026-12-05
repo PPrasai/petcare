@@ -35,7 +35,11 @@ self.addEventListener('notificationclick', (event) => {
         // No navigate(): it reloads the page and rejects for a window this worker does not control.
         // The page moves itself in-app when it gets the message.
         if ('focus' in client)
-          return client.focus().then(() => client.postMessage({ type: 'petcare:open', tag, url }));
+          // Post even if focus() is refused or the window just closed.
+          return client
+            .focus()
+            .catch(() => undefined)
+            .then(() => client.postMessage({ type: 'petcare:open', tag, url }));
       }
       return self.clients.openWindow(url);
     }),

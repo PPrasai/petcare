@@ -260,3 +260,7 @@ export async function createInvite(page: Page, role: 'Viewer' | 'Caretaker' = 'C
   await page.getByRole('group', { name: 'Invite as' }).getByRole('button', { name: role }).click();
   await page.getByRole('button', { name: 'Create invite' }).click();
 }
+
+/** The e2e API, by the app's port: 4173 -> 3100 (CI), 4273 -> 3200 (local config). */
+export const api = (page: Page) =>
+  new URL(page.url()).port === '4273' ? 'http://127.0.0.1:3200' : 'http://127.0.0.1:3100';

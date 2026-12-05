@@ -1,12 +1,22 @@
 import type { QueryClient } from '@tanstack/react-query';
 
-interface Navigator {
+interface InAppNavigator {
   navigate(options: { href: string }): unknown;
 }
 
-/** A path on this origin: it starts with one slash, so not `//host`, `/\host` or a full URL. */
-function isLocalPath(url: unknown): url is string {
-  return typeof url === 'string' && url[0] === '/' && url[1] !== '/' && url[1] !== '\\';
+/**
+ * The in-app target of a same-origin path, or undefined. The URL parser strips tabs and newlines,
+ * so the prefix alone is not enough: resolve the url and compare the origin.
+ */
+function localTarget(url: unknown): string | undefined {
+  if (typeof url !== 'string' || !url.startsWith('/')) return undefined;
+  try {
+    const resolved = new URL(url, location.origin);
+    if (resolved.origin !== location.origin) return undefined;
+    return resolved.pathname + resolved.search + resolved.hash;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -14,7 +24,7 @@ function isLocalPath(url: unknown): url is string {
  * refreshes the summary (dots, lines) and the open activity lists at once; a tap on the
  * notification (`petcare:open`) also moves this page there without a reload. Installed once.
  */
-export function installPushMessages(queries: QueryClient, router: Navigator): void {
+export function installPushMessages(queries: QueryClient, router: InAppNavigator): void {
   const container = typeof navigator === 'undefined' ? undefined : navigator.serviceWorker;
   if (!container) return;
   container.addEventListener('message', (event) => {
@@ -26,7 +36,10 @@ export function installPushMessages(queries: QueryClient, router: Navigator): vo
       void queries.invalidateQueries({ queryKey: ['emergency-summary'] });
       void queries.invalidateQueries({ queryKey: ['emergency-activity'] });
     }
-    if (type === 'petcare:open' && isLocalPath(url)) void router.navigate({ href: url });
+    if (type === 'petcare:open') {
+      const href = localTarget(url);
+      if (href) void router.navigate({ href });
+    }
   });
   container.startMessages();
 }
