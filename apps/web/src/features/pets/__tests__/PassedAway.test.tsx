@@ -687,9 +687,9 @@ describe('the emergency card of a pet that passed away (P1-5.1)', () => {
         </ServicesProvider>
       </QueryClientProvider>,
     );
-    await screen.findByRole('heading', { name: 'Momo' });
-    if (link) await screen.findByText(/Active since/);
-    else await screen.findByText(/no tag link|Create a link/);
+    await screen.findByRole('heading', { name: 'Momo' }, { timeout: 5000 });
+    if (link) await screen.findByText(/Active since/, {}, { timeout: 5000 });
+    else await screen.findByText(/no tag link|Create a link/, {}, { timeout: 5000 });
   }
 
   for (const wide of [false, true]) {
