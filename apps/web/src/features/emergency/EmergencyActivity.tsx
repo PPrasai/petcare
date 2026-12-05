@@ -31,9 +31,19 @@ const PHONE = /^\+?[\d\s().-]{5,}$/;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function Contact({ value }: { value: string }) {
-  if (EMAIL.test(value)) return <a href={`mailto:${value}`}>{value}</a>;
-  if (PHONE.test(value)) return <a href={`tel:${value.replace(/[^+\d]/g, '')}`}>{value}</a>;
-  return <span>{value}</span>;
+  if (EMAIL.test(value))
+    return (
+      <a href={`mailto:${value}`} data-copyable>
+        {value}
+      </a>
+    );
+  if (PHONE.test(value))
+    return (
+      <a href={`tel:${value.replace(/[^+\d]/g, '')}`} data-copyable>
+        {value}
+      </a>
+    );
+  return <span data-copyable>{value}</span>;
 }
 
 /** The finder's location on OpenStreetMap; nothing loads until it is tapped. */
@@ -96,7 +106,9 @@ function EntryLine({
         title={t('emergency.noteTitle')}
         sub={
           <span className="reply">
-            <span className="msg">{message}</span>
+            <span className="msg" data-copyable>
+              {message}
+            </span>
           </span>
         }
         aside={when}
@@ -135,7 +147,11 @@ function EntryLine({
       }
       sub={
         <span className="reply">
-          {message ? <span className="msg">{message}</span> : null}
+          {message ? (
+            <span className="msg" data-copyable>
+              {message}
+            </span>
+          ) : null}
           {contact ? <Contact value={contact} /> : null}
           {location ? (
             <a href={mapUrl(location)} target="_blank" rel="noopener noreferrer">

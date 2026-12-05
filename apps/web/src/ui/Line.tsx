@@ -8,6 +8,8 @@ interface LineProps {
   /** A pill or an amount, right-aligned. */
   aside?: ReactNode;
   actions?: ReactNode;
+  /** The sub line is a value to copy: it keeps text selection in the installed app. */
+  subCopyable?: boolean;
   /** Attributes for the title, to make it a tap target (the phone edit action). */
   titleProps?: HTMLAttributes<HTMLElement> | undefined;
   as?: 'li' | 'div';
@@ -22,6 +24,7 @@ export function Line({
   aside,
   actions,
   titleProps,
+  subCopyable,
   as = 'li',
   testId,
 }: LineProps) {
@@ -31,7 +34,7 @@ export function Line({
       {lead}
       <div className="l">
         <b {...titleProps}>{title}</b>
-        {sub ? <span>{sub}</span> : null}
+        {sub ? <span data-copyable={subCopyable ? '' : undefined}>{sub}</span> : null}
       </div>
       {aside}
       {actions}

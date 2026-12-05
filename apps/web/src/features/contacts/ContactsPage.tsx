@@ -171,6 +171,7 @@ function ContactDetail({
         key={key}
         title={label}
         sub={field(c, key)}
+        subCopyable
         actions={
           <>
             {link}
@@ -415,6 +416,7 @@ export function ContactsPage() {
                   titleProps={canEdit ? tap(name, () => setSheet({ record: c })) : undefined}
                   key={c.id}
                   testId="contact-row"
+                  subCopyable
                   title={name}
                   sub={
                     <>

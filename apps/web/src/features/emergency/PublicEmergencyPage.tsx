@@ -98,7 +98,7 @@ function CardView({
             {facts.map((key) => (
               <div key={key}>
                 <dt className="label">{t(`public.${key}` as MessageKey)}</dt>
-                <dd>{String(card[key])}</dd>
+                <dd data-copyable={key === 'microchipId' ? '' : undefined}>{String(card[key])}</dd>
               </div>
             ))}
           </dl>

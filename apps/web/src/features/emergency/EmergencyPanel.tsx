@@ -331,7 +331,7 @@ export function EmergencyPanel({
           </h2>
           {snapshot.news ? <p className="news">{newsText(snapshot.news)}</p> : null}
           {breed ? <span className="muted">{breed}</span> : null}
-          <span className="chip-id">
+          <span className="chip-id" data-copyable={microchip ? '' : undefined}>
             {microchip ? (
               t('emergency.microchipLine', { id: microchip })
             ) : canEditPet ? (
@@ -384,7 +384,9 @@ export function EmergencyPanel({
         <div className="l">
           {url ? (
             <>
-              <code data-testid="emergency-link">{url}</code>
+              <code data-testid="emergency-link" data-copyable>
+                {url}
+              </code>
               <div className="acts">
                 <CopyButton
                   value={url}
@@ -479,7 +481,7 @@ export function EmergencyPanel({
                 <Line
                   title={contactName || t('emergency.ownerRole')}
                   sub={contactName ? t('emergency.ownerRole') : undefined}
-                  aside={phone ? <span>{phone}</span> : undefined}
+                  aside={phone ? <span data-copyable>{phone}</span> : undefined}
                 />
               ) : null}
               {notes ? <Line title={t('emergency.field.notes')} sub={notes} /> : null}
