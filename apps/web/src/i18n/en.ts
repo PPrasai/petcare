@@ -1077,6 +1077,9 @@ export const en = {
   'emergency.editTitle': 'What a finder sees',
   'emergency.setUp': 'Set up card',
   'emergency.qrPlaceholder': 'Create a link to get the code.',
+  'emergency.passedNoLink': '{name} has no tag link.',
+  'emergency.passedLinkHidden':
+    "This link still works, but its code can't be shown again. Revoke it if the tag is no longer needed.",
   'emergency.copy': 'Copy public link',
   'emergency.copied': 'Link copied',
   // DIS-petcare-017: the S-33 microchip line (SPEC-petcare-003 5.7.9).
