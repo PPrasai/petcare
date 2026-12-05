@@ -4,7 +4,7 @@
 // and removed. With --expect it exits 1 when the union of those ids differs from the list.
 //   node scripts/fingerprint-diff.mjs <base-ref> [--expect id,id,...] [--current <file>]
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -27,8 +27,16 @@ if (!ref) {
 }
 
 const load = (text) => JSON.parse(text);
+// A git ref that happens to match a folder (a folder named "main") is not a file.
+const isFile = (path) => {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+};
 const before = load(
-  existsSync(ref)
+  isFile(ref)
     ? readFileSync(ref, 'utf8')
     : execFileSync('git', ['show', `${ref}:${REL}`], {
         cwd: root,
@@ -48,6 +56,11 @@ const cells = (map) => {
   }
   return out;
 };
+/** Same set of cell keys and an equal value in each, whatever the key order. */
+const sameCells = (a, b) => {
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((k) => k in b && a[k] === b[k]);
+};
 const was = cells(before);
 const now = cells(after);
 
@@ -57,7 +70,7 @@ const changed = [];
 for (const [id, cellsNow] of now) {
   const cellsWas = was.get(id);
   if (!cellsWas) added.push(id);
-  else if (JSON.stringify(cellsWas) !== JSON.stringify(cellsNow)) changed.push(id);
+  else if (!sameCells(cellsWas, cellsNow)) changed.push(id);
 }
 for (const id of was.keys()) if (!now.has(id)) removed.push(id);
 

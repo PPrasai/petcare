@@ -233,8 +233,8 @@ test('P1-1.5 the S-33 composer keeps its text and Post error across 1280 -> 820 
   const error = page.getByRole('alert').filter({ hasText: /./ });
   await expect(error.first()).toBeVisible();
   const text = (await error.first().textContent()) ?? '';
-  // The user goes back to the box to fix the message: focus is in the composer.
-  await composer(page).click();
+  // Focus went back to the box when the error showed (the error is about its text).
+  await expect(composer(page)).toBeFocused();
   await resize(page, PHONE);
   await expect(composer(page)).toHaveValue('Typed before resize');
   await expect(page.getByRole('alert').filter({ hasText: text })).toBeVisible();
@@ -245,36 +245,67 @@ test('P1-1.5 the S-33 composer keeps its text and Post error across 1280 -> 820 
   await expect(composer(page)).toBeFocused();
 });
 
-test('P1-1.6 Flow columns follow a fresh load: 820 -> 1280, sidebar collapsed, expanded', async ({
-  page,
-}) => {
+/** The column count once it has been the same for several frames in a row (no fixed sleep). */
+async function stableColumns(page: Page): Promise<number> {
+  const read = () => page.locator('[data-flow] > .col').count();
+  let last = await read();
+  let same = 0;
+  for (let i = 0; i < 100 && same < 5; i += 1) {
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => done(null))));
+    const now = await read();
+    same = now === last ? same + 1 : 0;
+    last = now;
+  }
+  expect(same, 'the column count settles').toBeGreaterThanOrEqual(5);
+  return last;
+}
+
+/**
+ * One continuous mount: 820 -> `width` -> sidebar collapsed/expanded by its button; then a fresh load
+ * at the same width and sidebar state must give the same count after each step.
+ */
+async function columnsFollowAFreshLoad(page: Page, width: number): Promise<number[]> {
   await page.setViewportSize({ width: PHONE, height: HEIGHT });
   await emergencyWithLink(page);
-  const columns = () => page.locator('[data-flow] > .col').count();
   const toggle = () => page.locator('#sidebar').getByRole('button', { name: /sidebar$/ });
   const steps: Array<[string, string | null, () => Promise<void>]> = [
-    ['1280 wide', null, () => resize(page, WIDE)],
-    ['collapsed', 'collapsed', () => toggle().click()],
-    ['expanded', 'expanded', () => toggle().click()],
+    [`${width} wide`, null, () => resize(page, width)],
+    ['toggled once', 'toggled', () => toggle().click()],
+    ['toggled twice', 'toggled', () => toggle().click()],
   ];
-  // One continuous mount: no reload between the steps.
-  expect(await columns()).toBe(0);
+  expect(await stableColumns(page)).toBe(0);
   const seen: number[] = [];
+  const states: Array<string | null> = [];
   for (const [, , act] of steps) {
     await act();
-    await page.waitForTimeout(400);
-    seen.push(await columns());
+    seen.push(await stableColumns(page));
+    // The stored choice is what the button wrote: read it, so the fresh load has the same state.
+    states.push(await page.evaluate(() => localStorage.getItem('pc:sidebar')));
   }
-  // Then a fresh load at the same width and sidebar state gives the same count after each step.
-  for (const [i, [name, stored]] of steps.entries()) {
+  for (const [i, [name]] of steps.entries()) {
     await page.evaluate((v) => {
       if (v === null) localStorage.removeItem('pc:sidebar');
       else localStorage.setItem('pc:sidebar', v);
-    }, stored);
+    }, states[i] ?? null);
     await page.reload();
     await expect(page.getByTestId('emergency-link')).toBeVisible();
-    await page.waitForTimeout(400);
-    expect(seen[i], name).toBe(await columns());
+    expect(seen[i], name).toBe(await stableColumns(page));
   }
+  return seen;
+}
+
+test('P1-1.6 Flow columns follow a fresh load: 820 -> 1280, sidebar collapsed, expanded', async ({
+  page,
+}) => {
+  const seen = await columnsFollowAFreshLoad(page, WIDE);
   expect(seen.some((n) => n > 0)).toBe(true);
+});
+
+test('P1-1.6 at a width where the sidebar changes the column count (1180), counts follow a fresh load and differ', async ({
+  page,
+}) => {
+  const seen = await columnsFollowAFreshLoad(page, 1180);
+  // [default, once, twice]: the two toggled states must give different counts, or the check is empty.
+  expect(seen[1], 'one toggle').not.toBe(seen[0]);
+  expect(seen[2], 'two toggles').toBe(seen[0]);
 });

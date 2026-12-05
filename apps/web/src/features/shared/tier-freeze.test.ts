@@ -144,4 +144,47 @@ describe('focus after a tier change', () => {
     expect(document.activeElement).toBe(document.getElementById('h'));
     off();
   });
+
+  it('a tier change with no dialog does not use the last focused element: body stays, no scroll', async () => {
+    document.body.innerHTML = '<main id="content"><h1 id="h">T</h1><button id="gone">a</button></main>';
+    const gone = document.getElementById('gone') as HTMLElement;
+    gone.focus(); // recorded as the last focused element
+    gone.remove(); // detached: focus is back on body
+    const heading = document.getElementById('h') as HTMLElement;
+    const focus = vi.spyOn(heading, 'focus');
+    beginTierChange();
+    await flush();
+    expect(document.activeElement).toBe(document.body);
+    expect(focus).not.toHaveBeenCalled();
+    expect(heading.hasAttribute('tabindex')).toBe(false);
+  });
+
+  it('a release that lands while a plain check is pending is carried into that check', async () => {
+    document.body.innerHTML = '<main id="content"><h1 id="h">T</h1><button id="gone">a</button></main>';
+    const gone = document.getElementById('gone') as HTMLElement;
+    gone.focus();
+    gone.remove();
+    beginTierChange(); // a plain change starts the check ...
+    beginTierChange(true); // ... and a release joins it
+    await flush();
+    expect(document.activeElement).toBe(document.getElementById('h'));
+  });
+
+  it('holds no last focused element after a release used it', async () => {
+    document.body.innerHTML = '<main id="content"><h1 id="h">T</h1><button id="gone">a</button></main>';
+    const gone = document.getElementById('gone') as HTMLElement;
+    gone.focus();
+    gone.remove();
+    beginTierChange(true);
+    await flush();
+    (document.activeElement as HTMLElement).blur();
+    expect(document.activeElement).toBe(document.body);
+    beginTierChange(true); // nothing recorded now: the heading still takes focus (dialog release)
+    await flush();
+    const spy = vi.spyOn(document.getElementById('h') as HTMLElement, 'focus');
+    (document.activeElement as HTMLElement).blur();
+    beginTierChange();
+    await flush();
+    expect(spy).not.toHaveBeenCalled();
+  });
 });

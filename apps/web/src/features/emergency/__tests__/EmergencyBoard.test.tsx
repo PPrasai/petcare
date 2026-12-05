@@ -143,6 +143,26 @@ describe('the composer', () => {
     expect(box().value).toBe('Hello');
   });
 
+  it('returns focus to the box when Post fails and its error shows (P1-1.5)', async () => {
+    api.createNote.mockRejectedValue(new EmergencyError('offline'));
+    mount();
+    await screen.findByText('No one has opened the tag yet.');
+    fireEvent.change(box(), { target: { value: 'Hello' } });
+    screen.getByRole('button', { name: 'Post' }).focus();
+    post();
+    await screen.findByRole('alert');
+    await waitFor(() => expect(document.activeElement).toBe(box()));
+  });
+
+  it('returns focus to the box when the message is empty', async () => {
+    mount();
+    await screen.findByText('No one has opened the tag yet.');
+    screen.getByRole('button', { name: 'Post' }).focus();
+    post();
+    expect(screen.getByRole('alert').textContent).toBe('Write a message first.');
+    expect(document.activeElement).toBe(box());
+  });
+
   it('on a 404 reloads the link and the activity, so the card goes with the link', async () => {
     api.createNote.mockRejectedValue(new EmergencyError('notFound'));
     const { invalidate } = mount();

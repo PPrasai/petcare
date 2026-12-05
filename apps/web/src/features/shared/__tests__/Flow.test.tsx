@@ -151,4 +151,50 @@ describe('Flow freeze (P1-1.3)', () => {
     });
     expect(columns(root)).toBe(3);
   });
+
+  it('follows a dialog that closes by its close event', async () => {
+    const { root } = setup();
+    render(flow, { container: root });
+    const dialog = document.createElement('dialog');
+    document.body.append(dialog);
+    dialog.setAttribute('open', '');
+    await act(async () => {
+      await Promise.resolve();
+    });
+    act(() => {
+      contentWidth = 1000;
+      resizeCallbacks.forEach((fn) => fn());
+    });
+    expect(columns(root)).toBe(2);
+    await act(async () => {
+      dialog.removeAttribute('open');
+      dialog.dispatchEvent(new Event('close'));
+      await Promise.resolve();
+    });
+    expect(columns(root)).toBe(3);
+    dialog.remove();
+  });
+});
+
+describe('Flow focus (P1-1.1)', () => {
+  it('a resize with the same tier leaves focus alone', async () => {
+    const { root } = setup();
+    document.getElementById('content')?.insertAdjacentHTML('afterbegin', '<h1 id="h">T</h1>');
+    render(flow, { container: root });
+    const gone = document.createElement('button');
+    document.getElementById('content')?.append(gone);
+    gone.focus();
+    gone.remove();
+    const heading = document.getElementById('h') as HTMLElement;
+    const focus = vi.spyOn(heading, 'focus');
+    act(() => {
+      contentWidth = 720; // still mid
+      resizeCallbacks.forEach((fn) => fn());
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(document.activeElement).toBe(document.body);
+    expect(focus).not.toHaveBeenCalled();
+  });
 });

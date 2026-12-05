@@ -198,6 +198,7 @@ function NoteComposer({
     const message = text.trim();
     if (!message) {
       setError(t('emergency.noteEmpty'));
+      inputRef.current?.focus();
       return;
     }
     setError(null);
@@ -215,6 +216,8 @@ function NoteComposer({
         void queries.invalidateQueries({ queryKey: ['emergency-activity', cardId] });
       } else {
         setError(t(kind === 'boardFull' ? 'emergency.boardFull' : 'emergency.noteError'));
+        // The error is about the text: focus goes back to it (the Post button is disabled while posting).
+        inputRef.current?.focus();
       }
     } finally {
       setPosting(false);

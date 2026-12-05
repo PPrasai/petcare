@@ -28,8 +28,15 @@ const tierNow = freezable((): Tier => {
 
 function subscribe(notify: () => void) {
   if (typeof window.matchMedia !== 'function') return () => undefined;
+  // The focus rule starts only when the tier really changes, not on every resize or on the first
+  // observer callback after mount.
+  let last = tierNow();
   const changed = () => {
-    beginTierChange();
+    const next = tierNow();
+    if (next !== last) {
+      last = next;
+      beginTierChange();
+    }
     notify();
   };
   const query = window.matchMedia(WIDE_QUERY);

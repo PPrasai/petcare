@@ -27,6 +27,8 @@ export function freezable<T>(read: () => T): () => T {
 // --- focus after a tier change (UQ-10) -------------------------------------------------------
 
 let pending: Element | null | undefined;
+/** A release joined the check that is pending (it may have been started by a plain tier change). */
+let pendingReleased = false;
 /** The last element that took focus: a tier change can swap a page more than once, a frame apart. */
 let lastFocus: Element | null = null;
 if (typeof document !== 'undefined') {
@@ -39,10 +41,12 @@ function restoreFocus(before: Element | null, released: boolean): void {
   const now = document.activeElement;
   // Focus still has a home: nothing to do.
   if (now !== null && now !== document.body) return;
-  // Focus was on `before` and is gone (swapped out, or hidden by the new tier); with none recorded,
-  // the last element that had it, if it was swapped out. A dialog that closed or was removed leaves
-  // focus on body whatever it was on before.
-  const from = before !== null && before !== document.body ? before : lastFocus;
+  // Focus was on `before` and is gone (swapped out, or hidden by the new tier). With none recorded,
+  // only a dialog release looks at the last element that had focus: a dialog that closed or was
+  // removed leaves focus on body whatever it was on before. A plain tier change leaves body alone.
+  const from =
+    before !== null && before !== document.body ? before : released ? lastFocus : null;
+  if (from !== null && from === lastFocus) lastFocus = null; // do not hold a detached subtree
   const lost = from !== null && (!from.isConnected || from === before);
   if (!lost && !released) return;
   const name = from instanceof HTMLElement ? from.dataset.focus : undefined;
@@ -72,12 +76,18 @@ function restoreFocus(before: Element | null, released: boolean): void {
  * the first record.
  */
 export function beginTierChange(released = false): void {
-  if (pending !== undefined) return;
+  if (pending !== undefined) {
+    pendingReleased ||= released;
+    return;
+  }
   pending = document.activeElement;
+  pendingReleased = released;
   const before = pending;
   const run = () => {
+    const carried = pendingReleased;
     pending = undefined;
-    restoreFocus(before, released);
+    pendingReleased = false;
+    restoreFocus(before, carried);
   };
   if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run);
   else setTimeout(run, 0);

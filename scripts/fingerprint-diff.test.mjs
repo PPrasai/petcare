@@ -1,7 +1,7 @@
 // node --test scripts/fingerprint-diff.test.mjs (SPEC-petcare-003 5.9.1)
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -59,4 +59,28 @@ test("--expect '' passes only when nothing changed", () => {
     encoding: 'utf8',
   });
   assert.equal(same.status, 0);
+});
+
+test('a reordered but equal file reports no change', () => {
+  const reordered = write('reordered.json', {
+    'S-03@390x844': ['main'],
+    'S-02@390x844': ['main', '  p'],
+    'S-01@820x1180': ['main'],
+    'S-01@390x844': ['main'],
+  });
+  const r = spawnSync('node', [script, base, '--current', reordered, '--expect', ''], {
+    encoding: 'utf8',
+  });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+});
+
+test('a git ref that matches a folder is read from git, not as a file', () => {
+  const work = join(dir, 'refdir');
+  mkdirSync(join(work, 'main'), { recursive: true });
+  const r = spawnSync('node', [script, 'main', '--expect', ''], {
+    encoding: 'utf8',
+    cwd: work,
+  });
+  assert.doesNotMatch(r.stderr, /EISDIR/);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
 });
