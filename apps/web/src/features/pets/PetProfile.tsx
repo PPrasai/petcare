@@ -10,6 +10,8 @@ import { EmptyState, Icon, Pill, Tabs, panelId, tabId } from '../../ui';
 import type { TabItem } from '../../ui';
 import { useHealthList } from '../health/hooks';
 import { PetAvatar } from '../shared/PetAvatar';
+import { LostPill, NewsLine, PassedLabel } from '../shared/PetFlags';
+import { usePetFlags } from '../shared/pet-flags';
 import { useCan, useHouseholdId } from '../shared/permissions';
 import { useServices } from '../shared/services-context';
 import { useWideScreen } from '../shared/use-wide-screen';
@@ -58,6 +60,7 @@ export function PetProfile({ petId, tab, onTab, headingLevel, strip }: PetProfil
     enabled: householdId !== '',
   });
   const conditions = useHealthList('condition', petId);
+  const { passed } = usePetFlags(petId, pet.data ?? undefined);
   const wide = useWideScreen();
   const canEdit = useCan('update', 'pet');
   const [editing, setEditing] = useState(false);
@@ -161,20 +164,26 @@ export function PetProfile({ petId, tab, onTab, headingLevel, strip }: PetProfil
         </nav>
       ) : null}
       <div className="ph" ref={header}>
-        <PetAvatar pet={record} size={wide ? 64 : 96} badge={photo.badge} />
+        <PetAvatar pet={record} size={wide ? 64 : 96} badge={photo.badge} labelled />
         <div className="meta">
-          {wide ? (
+          {wide || passed ? (
             <div className="hrow">
               {title}
-              {dot === 'overdue' || dot === 'today' ? (
+              <PassedLabel petId={petId} />
+              <LostPill petId={petId} mode="link" />
+              {wide && (dot === 'overdue' || dot === 'today') ? (
                 <Pill tone={dot}>
                   {t(dot === 'overdue' ? 'task.tag.overdue' : 'task.tag.today')}
                 </Pill>
               ) : null}
             </div>
           ) : (
-            title
+            <>
+              {title}
+              <LostPill petId={petId} mode="link" />
+            </>
           )}
+          <NewsLine petId={petId} mode="link" />
           <p className="muted">{facts.join(' · ')}</p>
           {active.length > 0 ? (
             <div className="tags">

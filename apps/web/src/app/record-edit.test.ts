@@ -54,6 +54,7 @@ beforeEach(async () => {
       return row ? present(row) : undefined;
     },
     create: async (type, householdId, data) => present(await store.create(type, householdId, data)),
+    writeMany: () => Promise.reject(new Error('unused')),
     createMany: () => Promise.reject(new Error('not used')),
     update: async (type, id, fields) => present(await store.update(type, id, fields)),
     remove: (type, id) => store.remove(type, id),
@@ -70,7 +71,7 @@ async function markSynced(type: Parameters<LocalStore['get']>[0], id: string, ve
 
 describe('editing a vaccination', () => {
   it('queues one update with only the changed fields, and null for a cleared one', async () => {
-    const health = new HealthService(records);
+    const health = new HealthService(records, { next: () => 'id' });
     const made = await health.add('vaccination', HOUSEHOLD, {
       petId: PET,
       vaccineName: 'Rabies',
@@ -98,7 +99,7 @@ describe('editing a vaccination', () => {
   });
 
   it('folds an edit of a record that was never sent into its create', async () => {
-    const health = new HealthService(records);
+    const health = new HealthService(records, { next: () => 'id' });
     const made = await health.add('vaccination', HOUSEHOLD, {
       petId: PET,
       vaccineName: 'Rabies',
@@ -111,7 +112,7 @@ describe('editing a vaccination', () => {
   });
 
   it('writes nothing when nothing changed', async () => {
-    const health = new HealthService(records);
+    const health = new HealthService(records, { next: () => 'id' });
     const made = await health.add('vaccination', HOUSEHOLD, {
       petId: PET,
       vaccineName: 'Rabies',
@@ -123,7 +124,7 @@ describe('editing a vaccination', () => {
   });
 
   it('rejects an invalid record without writing, naming the field', async () => {
-    const health = new HealthService(records);
+    const health = new HealthService(records, { next: () => 'id' });
     const made = await health.add('vaccination', HOUSEHOLD, {
       petId: PET,
       vaccineName: 'Rabies',
@@ -142,7 +143,7 @@ describe('editing a vaccination', () => {
 
 describe('editing other health records', () => {
   it('changes a medication schedule as a whole value', async () => {
-    const health = new HealthService(records);
+    const health = new HealthService(records, { next: () => 'id' });
     const schedule = { tz: 'UTC', kind: 'daily', times: ['08:00'], startOn: '2026-06-01' };
     const made = await health.add('medication', HOUSEHOLD, { petId: PET, name: 'Pill', schedule });
     await markSynced('medication', made.id);
@@ -156,7 +157,7 @@ describe('editing other health records', () => {
   });
 
   it('edits a vet visit, a condition and a symptom', async () => {
-    const health = new HealthService(records);
+    const health = new HealthService(records, { next: () => 'id' });
     const visit = await health.add('vetVisit', HOUSEHOLD, {
       petId: PET,
       visitedOn: '2026-05-01',

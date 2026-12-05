@@ -22,6 +22,7 @@ import { errorsFor, useHealthList, useToday } from './hooks';
 import { RecordForm, RecordSheet } from './RecordForm';
 import type { FieldSpec } from './RecordForm';
 import { ScheduleFields } from './ScheduleFields';
+import { linkOf, linkOptions, shownLink } from './health-links';
 
 const UNITS = ['mg', 'ml', 'tablet', 'capsule', 'drop', 'puff', 'application', 'other'] as const;
 
@@ -57,9 +58,29 @@ function MedicationForm({
   const show = useToastStore((s) => s.show);
   const today = useToday();
   const stored = record ? scheduleSchema.safeParse(record.data.schedule) : null;
+  const conditions = useHealthList('condition', petId);
   const [values, setValues] = useState<Record<string, string>>(
-    record ? Object.fromEntries(FIELDS.map((f) => [f.name, text(record.data[f.name])])) : {},
+    record
+      ? Object.fromEntries(
+          [...FIELDS.map((f) => f.name), 'conditionId'].map((k) => [k, text(record.data[k])]),
+        )
+      : {},
   );
+  // "For" is optional: Not linked is the default, and a link to a condition that is gone shows
+  // (and saves) as Not linked.
+  const options = linkOptions(
+    conditions.data ?? [],
+    text(record?.data.conditionId),
+    t('med.forNone'),
+  );
+  // Until the conditions are loaded the stored link stands: "no match" must not wipe it.
+  const link = conditions.isSuccess
+    ? shownLink(options, values.conditionId ?? '')
+    : (values.conditionId ?? '');
+  const fields: FieldSpec[] = [
+    ...FIELDS,
+    { name: 'conditionId', label: t('med.for'), type: 'select', options },
+  ];
   const [schedule, setSchedule] = useState(
     stored?.success ? scheduleToForm(stored.data) : emptyScheduleForm(today),
   );
@@ -76,6 +97,7 @@ function MedicationForm({
         dose,
         doseUnit: values.doseUnit,
         note: values.note,
+        conditionId: link,
         schedule: scheduleFromForm(schedule, stored?.success ? stored.data.tz : tz),
       };
       if (record) {
@@ -100,8 +122,8 @@ function MedicationForm({
   return (
     <RecordForm
       title={record ? t('med.edit') : t('med.add')}
-      fields={FIELDS}
-      values={values}
+      fields={fields}
+      values={{ ...values, conditionId: link }}
       errors={errors}
       onChange={setValues}
       onSubmit={() => void submit()}
@@ -114,7 +136,14 @@ function MedicationForm({
 }
 
 /** Medications of one pet: courses, a dose list to tick off, and an add sheet. */
-export function MedicationsPanel({ petId }: { petId: string }) {
+export function MedicationsPanel({
+  petId,
+  archived = false,
+}: {
+  petId: string;
+  /** An archived pet has no dose slots to tick off (SPEC-petcare-003 5.8.5). */
+  archived?: boolean;
+}) {
   const { health } = useServices();
   const householdId = useHouseholdId();
   const tz = useSessionStore((s) => s.preferences.timeZone);
@@ -124,6 +153,7 @@ export function MedicationsPanel({ petId }: { petId: string }) {
   const removeRecord = useRemoval();
   const today = useToday();
   const meds = useHealthList('medication', petId);
+  const conditions = useHealthList('condition', petId);
   const doses = useHealthList('medicationDose', petId);
   const [sheet, setSheet] = useState<{ record?: StoredRecord } | null>(null);
   const canEdit = useCan('update', 'medication');
@@ -153,17 +183,22 @@ export function MedicationsPanel({ petId }: { petId: string }) {
           {rows.map((m) => {
             const name = String(m.data.name);
             const ended = courseEnded(m, today);
-            const slots = ended ? [] : doseSlots(m, doses.data ?? [], new Date());
+            const slots = ended || archived ? [] : doseSlots(m, doses.data ?? [], new Date());
             const dose = m.data.dose
               ? `${String(m.data.dose)} ${String(m.data.doseUnit ?? '')}`.trim()
               : '';
+            const link = linkOf(m);
+            const forName = (conditions.data ?? []).find((c) => c.id === link)?.data.name;
+            const sub = [dose, forName ? t('med.forLine', { name: String(forName) }) : '']
+              .filter(Boolean)
+              .join(' · ');
             return (
               <li key={m.id}>
                 <Line
                   titleProps={canEdit ? tap(name, () => setSheet({ record: m })) : undefined}
                   as="div"
                   title={name}
-                  {...(dose ? { sub: dose } : {})}
+                  {...(sub ? { sub } : {})}
                   aside={ended ? <Pill tone="ok">{t('med.finished')}</Pill> : null}
                   actions={
                     <>

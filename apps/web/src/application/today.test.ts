@@ -151,4 +151,33 @@ describe('buildToday audience (PO-002 Q-08)', () => {
     expect(titles(buildToday(all, opts))).toEqual(['everyone', 'mine']);
     expect(titles(buildToday(all, { ...opts, userId: 'u2' }))).toEqual(['everyone', 'theirs']);
   });
+
+  it('shows no item, done or due, for an archived pet; a pet-less reminder still shows', () => {
+    const archived = { ...pet, data: { ...pet.data, archivedAt: '2026-06-09T00:00:00Z' } };
+    const done = rec('careCompletion', {
+      routineId: 'r1',
+      petId: 'pet1',
+      occurrenceAt: '2026-06-10T08:00:00Z',
+      completedAt: '2026-06-10T08:30:00Z',
+      skipped: false,
+    });
+    const loose = rec(
+      'reminder',
+      {
+        title: 'Renew licence',
+        active: true,
+        schedule: { tz: 'UTC', kind: 'daily', times: ['09:00'], startOn: '2026-06-01' },
+      },
+      { id: 'loose' },
+    );
+    const view = buildToday(
+      [archived, daily('r1', 'Breakfast'), daily('r2', 'Supper'), done, loose],
+      opts,
+    );
+    const all = [...view.overdue, ...view.today, ...view.upcoming, ...view.snoozed, ...view.done];
+    expect(all.filter((i) => i.petId === 'pet1')).toEqual([]);
+    expect(all.map((i) => i.sourceId)).toContain('loose');
+    // Restored: the same records are due again.
+    expect(buildToday([pet, daily('r1', 'Breakfast')], opts).today).toHaveLength(1);
+  });
 });

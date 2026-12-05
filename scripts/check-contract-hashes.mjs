@@ -4,17 +4,17 @@ import { readFileSync } from 'node:fs';
 
 const expected = {
   'packages/contracts/openapi.yaml':
-    '25dec1839549654db5731c41265786c3649c21be5d495ab026419e423894e267',
+    'bc72d7c86f6c26ad06d084903a035e069de39b9f8dfcb287c5f5d62cf57e83f8',
   'packages/contracts/redocly.yaml':
     'b91ca1ba8a2e95bf92bdc7b307911f234474c27d3a18f9e028365eb3486f2a25',
   'packages/contracts/samples/CON-petcare-001.samples.json':
-    'f8cd4b4465c5be2ac88aa57571d8b220acf011e4e9db0b43a295ffffb73d7d42',
+    'b3269f263d205df13512426aaaf11de2487ea2e0559f1ab31b7d787b60aebd28',
   'packages/contracts/records.schema.json':
-    '2aea535dff90636f97111668acac73f5e8d933b5667bd9844194051a632a351c',
+    'f20c3bdd7450524918c715439584b0d9e496ac98f11700efd3be2e6949e95469',
   'packages/contracts/schema.sql':
-    'a5f4699cdcdca1b202e0b0076c7789f57f00b41732a271cec6df512b0ad72500',
+    'a1e2d2a27ca3716ad09547613692453693e93455e89fc99adda3463f7288a4e0',
   'packages/contracts/samples/CON-petcare-002.samples.json':
-    '8d1def51425110fa62de86b5b92f700f3d3cbe029bfd4817406f573f8e1a7d98',
+    '65a19deca857e525d46a33accfc387fe0f3cf1ecebe531a9c50a7eb9f415531d',
 };
 
 let bad = 0;

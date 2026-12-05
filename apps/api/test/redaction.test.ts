@@ -13,7 +13,9 @@ const NOTES = 'private vet notes about Momo';
 
 let api: TestApp;
 beforeAll(async () => {
-  api = await createTestApp(testConfig({ RUN_MIGRATIONS: 'false' }), 'trace');
+  api = await createTestApp(testConfig({ RUN_MIGRATIONS: 'false' }), 'trace', {
+    waitForRedis: false, // no Redis in this test
+  });
 });
 afterAll(async () => {
   await api.close();
@@ -40,6 +42,11 @@ describe('log redaction', () => {
       method: 'GET',
       url: '/api/public/emergency/EMERGTOKEN-abcdefghijklmnop',
     });
+    // CON-petcare-001 v0.4.0 (I-06): the board read keeps its path out of the logs too.
+    await api.app.inject({
+      method: 'GET',
+      url: '/api/public/emergency/BOARDTOKEN-abcdefghijklmnopqrstuvwxyz012345678/board',
+    });
     // CON-petcare-001 v0.2.0: the finder reply, whose body holds a message and a contact.
     await api.app.inject({
       method: 'POST',
@@ -59,6 +66,7 @@ describe('log redaction', () => {
       'CALTOKEN',
       'EMERGTOKEN',
       'REPLYTOKEN',
+      'BOARDTOKEN',
       'FINDERMESSAGE',
       'FINDERCONTACT',
     ]) {

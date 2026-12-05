@@ -346,6 +346,109 @@
      "notBefore": "2026-11-09T07:00:00Z"
     }
    }
+  },
+  {
+   "id": "01930f6e-7c2a-7b3e-8a11-2f4c5d6e7fc0",
+   "type": "condition",
+   "householdId": "01930f6e-0000-7000-8000-000000000001",
+   "version": 2,
+   "createdAt": "2026-12-04T09:00:00Z",
+   "createdBy": "usr_a1",
+   "updatedAt": "2026-12-04T09:00:00Z",
+   "updatedBy": "usr_a1",
+   "deletedAt": null,
+   "data": {
+    "petId": "01930f6e-7c2a-7b3e-8a11-2f4c5d6e7f80",
+    "kind": "issue",
+    "name": "Upset stomach",
+    "severity": "mild",
+    "diagnosedOn": null,
+    "resolvedOn": "2026-12-04"
+   }
+  },
+  {
+   "id": "01930f6e-7c2a-7b3e-8a11-2f4c5d6e7fc1",
+   "type": "symptomEntry",
+   "householdId": "01930f6e-0000-7000-8000-000000000001",
+   "version": 1,
+   "createdAt": "2026-12-04T09:00:00Z",
+   "createdBy": "usr_a1",
+   "updatedAt": "2026-12-04T09:00:00Z",
+   "updatedBy": "usr_a1",
+   "deletedAt": null,
+   "data": {
+    "petId": "01930f6e-7c2a-7b3e-8a11-2f4c5d6e7f80",
+    "observedAt": "2026-12-01T19:30:00Z",
+    "description": "Vomited after dinner",
+    "severity": "moderate",
+    "fileIds": [],
+    "conditionId": "01930f6e-7c2a-7b3e-8a11-2f4c5d6e7fc0"
+   }
+  },
+  {
+   "id": "01930f6e-7c2a-7b3e-8a11-2f4c5d6e7fc2",
+   "type": "symptomEntry",
+   "householdId": "01930f6e-0000-7000-8000-000000000001",
+   "version": 1,
+   "createdAt": "2026-12-04T09:00:00Z",
+   "createdBy": "usr_a1",
+   "updatedAt": "2026-12-04T09:00:00Z",
+   "updatedBy": "usr_a1",
+   "deletedAt": null,
+   "data": {
+    "petId": "01930f6e-7c2a-7b3e-8a11-2f4c5d6e7f80",
+    "observedAt": "2026-12-02T08:00:00Z",
+    "description": "Scratching left ear",
+    "severity": null,
+    "fileIds": [],
+    "conditionId": null
+   }
+  },
+  {
+   "id": "01930f6e-7c2a-7b3e-8a11-2f4c5d6e7fc3",
+   "type": "medication",
+   "householdId": "01930f6e-0000-7000-8000-000000000001",
+   "version": 1,
+   "createdAt": "2026-12-04T09:00:00Z",
+   "createdBy": "usr_a1",
+   "updatedAt": "2026-12-04T09:00:00Z",
+   "updatedBy": "usr_a1",
+   "deletedAt": null,
+   "data": {
+    "petId": "01930f6e-7c2a-7b3e-8a11-2f4c5d6e7f80",
+    "name": "Probiotic paste",
+    "dose": 1,
+    "doseUnit": "application",
+    "schedule": {
+     "kind": "daily",
+     "times": [
+      "08:00"
+     ],
+     "tz": "Asia/Kathmandu",
+     "startOn": "2026-12-01",
+     "endOn": "2026-12-04"
+    },
+    "prescribedByContactId": null,
+    "conditionId": "01930f6e-7c2a-7b3e-8a11-2f4c5d6e7fc0"
+   }
+  },
+  {
+   "id": "01930f6e-7c2a-7b3e-8a11-2f4c5d6e7fc4",
+   "type": "pet",
+   "householdId": "01930f6e-0000-7000-8000-000000000001",
+   "version": 4,
+   "createdAt": "2026-12-04T09:00:00Z",
+   "createdBy": "usr_a1",
+   "updatedAt": "2026-12-04T09:00:00Z",
+   "updatedBy": "usr_a1",
+   "deletedAt": null,
+   "data": {
+    "name": "Biscuit",
+    "species": "cat",
+    "archivedAt": "2026-12-04T09:00:00Z",
+    "archivedReason": "deceased",
+    "passedOn": "2026-12-03"
+   }
   }
  ],
  "invalid": [
@@ -555,6 +658,65 @@
      "kind": "grooming",
      "occurredAt": "2026-11-09T13:00:00Z",
      "groomingTasks": []
+    }
+   }
+  },
+  {
+   "why": "symptom conditionId not a uuid",
+   "record": {
+    "id": "01930f6e-7c2a-7b3e-8a11-2f4c5d6e7fc5",
+    "type": "symptomEntry",
+    "householdId": "01930f6e-0000-7000-8000-000000000001",
+    "version": 1,
+    "createdAt": "2026-12-04T09:00:00Z",
+    "createdBy": "usr_a1",
+    "updatedAt": "2026-12-04T09:00:00Z",
+    "updatedBy": "usr_a1",
+    "deletedAt": null,
+    "data": {
+     "petId": "01930f6e-7c2a-7b3e-8a11-2f4c5d6e7f80",
+     "observedAt": "2026-12-01T19:30:00Z",
+     "description": "Vomited",
+     "conditionId": "upset-stomach"
+    }
+   }
+  },
+  {
+   "why": "pet passedOn not a date",
+   "record": {
+    "id": "01930f6e-7c2a-7b3e-8a11-2f4c5d6e7fc6",
+    "type": "pet",
+    "householdId": "01930f6e-0000-7000-8000-000000000001",
+    "version": 1,
+    "createdAt": "2026-12-04T09:00:00Z",
+    "createdBy": "usr_a1",
+    "updatedAt": "2026-12-04T09:00:00Z",
+    "updatedBy": "usr_a1",
+    "deletedAt": null,
+    "data": {
+     "name": "Biscuit",
+     "species": "cat",
+     "archivedReason": "deceased",
+     "passedOn": "yesterday"
+    }
+   }
+  },
+  {
+   "why": "condition kind not in the enum",
+   "record": {
+    "id": "01930f6e-7c2a-7b3e-8a11-2f4c5d6e7fc7",
+    "type": "condition",
+    "householdId": "01930f6e-0000-7000-8000-000000000001",
+    "version": 1,
+    "createdAt": "2026-12-04T09:00:00Z",
+    "createdBy": "usr_a1",
+    "updatedAt": "2026-12-04T09:00:00Z",
+    "updatedBy": "usr_a1",
+    "deletedAt": null,
+    "data": {
+     "petId": "01930f6e-7c2a-7b3e-8a11-2f4c5d6e7f80",
+     "kind": "illness",
+     "name": "Upset stomach"
     }
    }
   }

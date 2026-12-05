@@ -140,6 +140,30 @@
       "commit": "bc4c0f0",
       "precacheBytes": 1218529,
       "entryChunkGzipBytes": 164236
+    },
+    {
+      "slice": "dis-015-f1",
+      "commit": "7c37af3",
+      "precacheBytes": 1222981,
+      "entryChunkGzipBytes": 163217
+    },
+    {
+      "slice": "dis-015-f3",
+      "commit": "ee5e2d1",
+      "precacheBytes": 1229659,
+      "entryChunkGzipBytes": 164201
+    },
+    {
+      "slice": "dis-016-g2",
+      "commit": "eb8c18b",
+      "precacheBytes": 1237525,
+      "entryChunkGzipBytes": 164683
+    },
+    {
+      "slice": "dis-016-g3",
+      "commit": "31dff79",
+      "precacheBytes": 1243585,
+      "entryChunkGzipBytes": 164998
     }
   ]
 }

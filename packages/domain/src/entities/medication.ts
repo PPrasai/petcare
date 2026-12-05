@@ -14,13 +14,14 @@ export const medicationData = z.strictObject({
   schedule: scheduleSchema,
   prescribedByContactId: nullableUuid.optional(),
   note: note.optional(),
+  conditionId: nullableUuid.optional(),
 });
 
 export const medication = defineEntity({
   type: 'medication',
   kind: 'mergeable',
   schema: medicationData,
-  refs: { petId: 'pet', prescribedByContactId: 'contact' },
+  refs: { petId: 'pet', prescribedByContactId: 'contact', conditionId: 'condition' },
   fileRefs: [],
   parent: 'petId',
   dueSource: { kind: 'schedule' },

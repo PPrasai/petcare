@@ -6,6 +6,7 @@ import { Icon } from '../../ui';
 import { LogSheet } from '../log/LogSheet';
 import { useLogSheet } from '../log/log-sheet';
 import { useCan } from '../shared/permissions';
+import { useEmergencySummaryPoll } from '../shared/pet-flags';
 import { useDemo } from '../shared/demo';
 import { useWideScreen } from '../shared/use-wide-screen';
 import { SyncIndicator } from '../sync/SyncIndicator';
@@ -14,6 +15,7 @@ import { EMERGENCY, EXPENSES, HOME, MORE, isCurrent, openPetId } from './destina
 import type { Destination } from './destinations';
 import { Sidebar } from './Sidebar';
 import { ToastHost } from './ToastHost';
+import { UpdateBanner } from './UpdateBanner';
 import { useSidebarState } from './use-sidebar-state';
 
 /**
@@ -29,6 +31,7 @@ export function AppShell({ children }: { children?: ReactNode }): ReactNode {
   const logSheet = useLogSheet();
   const canLog = useCan('create', 'measurement');
   const sidebar = useSidebarState();
+  useEmergencySummaryPoll();
 
   if (wide) {
     // One grid, locked to the window: the sidebar, then the banner above the content column.
@@ -41,6 +44,7 @@ export function AppShell({ children }: { children?: ReactNode }): ReactNode {
           <Sidebar collapsed={sidebar.collapsed} onToggle={sidebar.toggle} />
           {demo ? <DemoBanner /> : null}
           <main id="content" className="main">
+            <UpdateBanner />
             {children ?? <Outlet />}
           </main>
         </div>
@@ -105,6 +109,7 @@ export function AppShell({ children }: { children?: ReactNode }): ReactNode {
           </nav>
         </div>
         <main id="content" className="main">
+          <UpdateBanner />
           {children ?? <Outlet />}
         </main>
       </div>

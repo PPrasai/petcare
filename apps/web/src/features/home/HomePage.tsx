@@ -14,7 +14,7 @@ import { useServices } from '../shared/services-context';
 import { useToastStore } from '../shared/toast';
 import { useNow } from '../shared/use-now';
 import { useWideScreen } from '../shared/use-wide-screen';
-import { HomeDashboard } from './HomeDashboard';
+import { HomeDashboard, Remembered } from './HomeDashboard';
 import { PetRow } from './PetRow';
 import { NOTHING, useHomeData } from './use-home-data';
 
@@ -112,7 +112,8 @@ export function HomePage({ petId, tab }: { petId?: string; tab?: ProfileTab }) {
     },
     [active, today, householdId, view.data, showToast, dismissToast],
   );
-  const archived = homePets.filter((p) => p.archived);
+  const archived = homePets.filter((p) => p.archived && !p.passed);
+  const remembered = homePets.filter((p) => p.passed);
   // A new account has no pets at all: the page invites the first one instead of showing a bare list.
   const firstRun = list.isSuccess && homePets.length === 0;
   const summary = useMemo(() => summarize(ranked), [ranked]);
@@ -238,6 +239,7 @@ export function HomePage({ petId, tab }: { petId?: string; tab?: ProfileTab }) {
             </ul>
           </Disclosure>
         ) : null}
+        <Remembered pets={remembered} />
       </div>
       {selectedId ? (
         <PetProfile

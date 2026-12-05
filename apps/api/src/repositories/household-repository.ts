@@ -1,5 +1,6 @@
 import { and, count, eq, sql } from 'drizzle-orm';
 import type { Db } from '../db/connection';
+import { createEmergencyRepository } from './emergency-repository';
 import { households, memberships, scheduledNotifications, user } from '../db/schema';
 
 export type Role = 'owner' | 'caretaker' | 'viewer';
@@ -20,6 +21,7 @@ export interface Member {
 }
 
 export function createHouseholdRepository(db: Db) {
+  const emergency = createEmergencyRepository(db);
   const memberCount = (householdId: unknown) =>
     sql<number>`(SELECT count(*)::int FROM memberships m WHERE m.household_id = ${householdId})`;
 
@@ -142,6 +144,7 @@ export function createHouseholdRepository(db: Db) {
 
     /** Removes the membership and the member's queued notifications for that household. */
     async removeMember(householdId: string, userId: string): Promise<void> {
+      await emergency.deleteSeenOfMember(householdId, userId);
       await db
         .delete(scheduledNotifications)
         .where(

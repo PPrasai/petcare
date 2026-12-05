@@ -43,6 +43,7 @@ export const petData = z.strictObject({
   sizeCategory: z.enum(['toy', 'small', 'medium', 'large', 'giant']).nullable().optional(),
   archivedAt: instant.nullable().optional(),
   archivedReason: z.enum(['deceased', 'rehomed', 'lost', 'other']).nullable().optional(),
+  passedOn: nullableDate.optional(),
 });
 
 export const pet = defineEntity({

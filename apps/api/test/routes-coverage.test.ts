@@ -27,7 +27,9 @@ const operations = Object.entries(doc.paths).flatMap(([path, item]) =>
 
 let api: TestApp;
 beforeAll(async () => {
-  api = await createTestApp(testConfig({ RUN_MIGRATIONS: 'false' }));
+  api = await createTestApp(testConfig({ RUN_MIGRATIONS: 'false' }), undefined, {
+    waitForRedis: false, // no Redis in this test
+  });
 });
 afterAll(async () => {
   await api.close();
@@ -38,7 +40,7 @@ describe('route coverage (I-03)', () => {
     const ids = operations.map((o) => o.operationId);
     expect(ids.every(Boolean)).toBe(true);
     expect(new Set(ids).size).toBe(ids.length);
-    expect(operations).toHaveLength(58);
+    expect(operations).toHaveLength(61);
   });
 
   it('every route under /api and /cal is an operation in openapi.yaml', () => {

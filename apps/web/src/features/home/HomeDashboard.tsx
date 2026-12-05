@@ -10,6 +10,7 @@ import { Disclosure, EmptyState, Icon } from '../../ui';
 import { Flow } from '../shared/Flow';
 import type { FlowPlan } from '../shared/Flow';
 import { PetAvatar } from '../shared/PetAvatar';
+import { PassedLabel } from '../shared/PetFlags';
 import { useCan } from '../shared/permissions';
 import { whenText } from '../shared/when';
 import { PetRow } from './PetRow';
@@ -80,6 +81,34 @@ function TodayRow({
   );
 }
 
+/** The pets that passed away (SPEC-petcare-003 5.8.3), after "Archived pets"; hidden when empty. */
+export function Remembered({ pets }: { pets: HomePet[] }) {
+  if (pets.length === 0) return null;
+  return (
+    <Disclosure
+      title={t('home.remembered')}
+      hint={t('home.rememberedCount', { count: pets.length })}
+    >
+      <ul className="plist" aria-label={t('home.remembered')}>
+        {pets.map((x) => (
+          <li key={x.id} className="line">
+            <Link
+              to="/pets/$petId"
+              params={{ petId: x.id }}
+              search={{ tab: 'overview' }}
+              className="rowmain remembered"
+            >
+              <PetAvatar pet={x.record} size={28} />
+              <b>{x.name}</b>
+              <PassedLabel petId={x.id} hidden />
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </Disclosure>
+  );
+}
+
 /**
  * Home from 860 px (SPEC-petcare-004 S-10): the pets, what is due today, the week ahead and the
  * household's recent care, in panels that fit the window without scrolling the page.
@@ -107,7 +136,8 @@ export function HomeDashboard(p: Props) {
   const byTime = (a: RankedItem, b: RankedItem) => a.occurrenceAt.localeCompare(b.occurrenceAt);
   const total = open.filter((i) => i.status !== 'soon').length + done.length;
   const week = weekAhead(p.view, p.now);
-  const archived = p.pets.filter((x) => x.archived);
+  const archived = p.pets.filter((x) => x.archived && !x.passed);
+  const remembered = p.pets.filter((x) => x.passed);
 
   const group = (title: string, items: RankedItem[], tone: string) =>
     items.length === 0 ? null : (
@@ -224,6 +254,7 @@ export function HomeDashboard(p: Props) {
           </ul>
         </Disclosure>
       ) : null}
+      <Remembered pets={remembered} />
     </div>
   );
   const todayCard = (

@@ -4,6 +4,7 @@ import type { RankedItem, RankedPet } from '../../application/ranking';
 import { t } from '../../i18n/t';
 import { Icon } from '../../ui';
 import { PetAvatar } from '../shared/PetAvatar';
+import { LostPill, NewsLine } from '../shared/PetFlags';
 import { useCan } from '../shared/permissions';
 import { whenText } from '../shared/when';
 import type { HomePet } from './use-home-data';
@@ -57,9 +58,11 @@ export function PetRow({
           ) : (
             <span className="l2 ok">{t(`home.label.${label}`)}</span>
           )}
+          <NewsLine petId={pet.id} />
           {more > 0 ? <span className="more">{t('home.more', { count: more })}</span> : null}
         </span>
       </Link>
+      <LostPill petId={pet.id} mode="link" />
       {tickable ? (
         <button
           type="button"

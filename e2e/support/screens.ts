@@ -10,6 +10,7 @@ import {
   signUp,
   waitSynced,
 } from './app';
+import { offerUpdate } from './sw-update';
 
 /**
  * The table of screen states that QA-39 (axe), QA-40 (layout) and QA-32 walk. One entry per
@@ -175,6 +176,36 @@ const profileDetails = async (page: Page) => {
   await profile(page);
   await openDisclosure(page, 'Details');
 };
+/** Archives the named pet as "Passed away" from its profile, unless it is archived already. */
+const passAway = async (page: Page, name: string) => {
+  const row = page.getByTestId('pet-row').filter({ hasText: name });
+  if ((await row.count()) === 0) return;
+  await row.click();
+  await openDisclosure(page, 'Details');
+  await page.getByRole('button', { name: 'Archive pet' }).click();
+  const dialog = dialogNamed(/^Archive .+[?]$/)(page);
+  await dialog.getByLabel('Reason').selectOption({ label: 'Passed away' });
+  await dialog.getByRole('button', { name: 'Archive', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText(new RegExp(`^${name} passed away on `))).toBeVisible();
+};
+/** Restores the named pet from Remembered when an earlier state archived it, and returns to Home. */
+const restoreIfArchived = async (page: Page, name: string) => {
+  if ((await page.getByTestId('pet-row').filter({ hasText: name }).count()) > 0) return;
+  await page.goto('/');
+  await openRemembered(page);
+  await page.getByRole('link').filter({ hasText: name }).click();
+  await openDisclosure(page, 'Details');
+  await page.getByRole('button', { name: 'Restore pet' }).click();
+  await expect(page.getByText(new RegExp(`^${name} passed away on `))).toHaveCount(0);
+  await page.goto('/');
+  await expect(page.getByTestId('pet-row').filter({ hasText: name })).toBeVisible();
+  await profile(page);
+};
+/** Home's "Remembered" group, open (a phone starts it closed). */
+const openRemembered = async (page: Page) => {
+  await openDisclosure(page, 'Remembered');
+};
 /** A pet's profile in a fresh account, on one tab. */
 const newPetTab = (tab: string) => async (page: Page) => {
   await withPet(page);
@@ -229,8 +260,15 @@ const withLink = async (page: Page) => {
   await expect(link).toBeVisible();
 };
 
+/** The response to the owner's "seen" mark for an emergency card. Start it before the page load. */
+const seenResponse = (page: Page) =>
+  page.waitForResponse(
+    (r) => /\/api\/emergency\/[^/]+\/seen$/.test(r.url()) && r.request().method() === 'PUT',
+  );
+
 // DIS-petcare-013: one household note and one hidden finder reply, made once per session.
 const boards = new WeakSet<Page>();
+const newsMade = new WeakSet<Page>();
 const withBoard = async (page: Page, browser: Browser) => {
   await withLink(page);
   if (boards.has(page)) return;
@@ -239,9 +277,14 @@ const withBoard = async (page: Page, browser: Browser) => {
   await page.getByRole('button', { name: 'Post', exact: true }).click();
   await expect(page.getByText("Your household's message")).toBeVisible();
   await sendFinderMessage(browser, path, 'Found near the park');
+  // Opening S-33 marks the scan and the message seen (PUT .../seen); wait for that and for the
+  // dot to go, so the state is the same on every run (SPEC-petcare-003 5.7.8).
+  const seen = seenResponse(page);
   await page.goto('/emergency');
+  await seen;
   await page.getByRole('button', { name: 'Hide from the tag page' }).click();
   await expect(page.getByText('Hidden', { exact: true })).toBeVisible();
+  await expect(page.locator('.ndot')).toHaveCount(0);
   boards.add(page);
 };
 
@@ -293,6 +336,24 @@ export const SCREENS: Screen[] = [
     ready: async (page) => {
       await expect(page.getByRole('heading', { name: 'Messages' })).toBeVisible();
       await expect(page.getByText('Found near the park')).toBeVisible();
+    },
+  },
+  {
+    // DIS-petcare-015 F3: after a finder sends (the page reads the board again, not the card):
+    // the sent line, the check-back line and "Send another message". A card made for the state
+    // each time (not the cached ones), because sending changes its board.
+    id: 'S-04 sent',
+    path: (browser) => shareEmergencyCard(browser, { board: true }),
+    session: 'none',
+    ready: async (page) => {
+      await expect(page.getByRole('heading', { name: 'Messages' })).toBeVisible();
+    },
+    open: async (page) => {
+      await page.getByLabel('Message (anyone with this tag can read it)').fill('I am on my way');
+      await page.getByRole('button', { name: 'Send to the owner' }).click();
+      await expect(page.getByRole('status').filter({ hasText: 'Sent.' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Send another message' })).toBeVisible();
+      await expect(page.locator('ul.msgs li').filter({ hasText: 'I am on my way' })).toBeVisible();
     },
   },
   {
@@ -938,6 +999,32 @@ export const SCREENS: Screen[] = [
     },
   },
   {
+    // DIS-petcare-015 F1: Momo is lost, so the profile header carries the Lost pill (no news yet).
+    id: 'S-11 lost',
+    path: '/',
+    session: 'account',
+    two: true,
+    desk: { layout: 'overview' },
+    ready: async (page) => {
+      await withPet(page);
+      await page.goto('/emergency');
+      await expect(
+        markLost(page).or(page.getByRole('button', { name: 'Turn off lost mode' })),
+      ).toBeVisible();
+      if (await markLost(page).isVisible()) {
+        await markLost(page).click();
+        await page.getByLabel('Message for a finder').fill('Please call me');
+        await page.getByRole('button', { name: 'Mark as lost', exact: true }).click();
+        await expect(
+          page.getByRole('status').filter({ hasText: 'Lost mode is on.' }),
+        ).toBeVisible();
+      }
+      await page.goto('/');
+      await profile(page);
+      await expect(page.getByRole('link', { name: 'Lost: open the emergency card' })).toBeVisible();
+    },
+  },
+  {
     // DIS-petcare-013: the composer, a household note with Delete, a hidden finder reply.
     id: 'S-33 messages',
     desk: { layout: 'emergency' },
@@ -1266,6 +1353,39 @@ export const SCREENS: Screen[] = [
       await expect(dialogNamed('You have changes that are not synced')(page)).toBeVisible();
     },
   },
+  // DIS-petcare-015 F3: last in the account session, so the unseen activity it makes (the dot on
+  // Momo) is in no other state. It lost-marks Momo again if the reunion state turned it off.
+  {
+    id: 'S-10 lost and news',
+    path: '/',
+    session: 'account',
+    desk: { layout: 'home' },
+    ready: async (page) => {
+      await expect(page.getByTestId('pet-row').filter({ hasText: 'Momo' })).toBeVisible();
+    },
+    open: async (page, browser) => {
+      if (!newsMade.has(page)) {
+        await withLink(page);
+        // `S-33 reunion dialog` turned lost mode off; the news state is about a lost pet.
+        if (await markLost(page).isVisible()) {
+          await markLost(page).click();
+          await page.getByLabel('Message for a finder').fill('Please call me');
+          await page.getByRole('button', { name: 'Mark as lost', exact: true }).click();
+          await expect(page.getByRole('button', { name: 'Turn off lost mode' })).toBeVisible();
+          await waitSynced(page);
+        }
+        const path = new URL((await page.getByTestId('emergency-link').textContent()) ?? '')
+          .pathname;
+        await sendFinderMessage(browser, path, 'Still looking, any news?', { location: true });
+        newsMade.add(page);
+      }
+      await page.goto('/');
+      const row = page.getByTestId('pet-row').filter({ hasText: 'Momo' });
+      await expect(row.getByRole('link', { name: 'Lost: open the emergency card' })).toBeVisible();
+      await expect(row.locator('.ndot')).toBeVisible();
+      await expect(row.locator('.news')).toContainText('Location shared');
+    },
+  },
   // Last in the demo: ticking a task changes the order of the pets for the states after it.
   {
     id: 'S-08',
@@ -1279,5 +1399,119 @@ export const SCREENS: Screen[] = [
       await expect(page.locator('.toast')).toBeVisible();
     },
     desk: { layout: 'home' },
+  },
+  // DIS-petcare-016 G2: the grouped symptoms journal. The demo seed has no conditions or symptoms,
+  // so its `open` makes an open issue with two symptoms, one symptom with no link, and a resolved
+  // issue with a symptom. Before `S-10 update ready`, which stays last in the demo session.
+  {
+    id: 'S-44 issues',
+    path: '/',
+    session: 'demo',
+    two: true,
+    desk: { layout: 'health' },
+    ready: profile,
+    open: async (page) => {
+      await profileTab('Health')(page);
+      const sym = page.locator('[data-area="sym"]');
+      const cond = page.locator('[data-area="cond"]');
+      const addIssue = async (name: string) => {
+        await cond.getByRole('button', { name: 'Add a condition' }).click();
+        const dialog = dialogNamed('Add condition')(page);
+        await dialog.getByLabel('Type').selectOption({ label: 'Short-term issue' });
+        await dialog.getByLabel('Condition name').fill(name);
+        await dialog.getByRole('button', { name: 'Add condition' }).click();
+        await expect(dialog).toBeHidden();
+      };
+      const addSymptom = async (description: string, partOf?: string) => {
+        await sym.getByRole('button', { name: 'Add a symptom' }).click();
+        const dialog = dialogNamed('Add symptom')(page);
+        await dialog.getByLabel('What you noticed').fill(description);
+        if (partOf) {
+          await dialog
+            .getByLabel('Part of')
+            .selectOption({ label: `${partOf} (Short-term issue)` });
+        }
+        await dialog.getByRole('button', { name: 'Add symptom' }).click();
+        await expect(dialog).toBeHidden();
+      };
+      await addIssue('Ear itch');
+      await addSymptom('Scratching the left ear', 'Ear itch');
+      await addSymptom('Shaking head', 'Ear itch');
+      await addSymptom('Limping a little');
+      await addIssue('Skin rash');
+      await addSymptom('Red patch on the belly', 'Skin rash');
+      await cond.getByRole('button', { name: 'Mark resolved: Skin rash' }).click();
+      await expect(sym.getByRole('heading', { level: 3, name: 'Ear itch' })).toBeVisible();
+      await expect(sym.getByRole('heading', { level: 3, name: 'Other symptoms' })).toBeVisible();
+      await expect(sym.locator('summary').filter({ hasText: 'Resolved' })).toBeVisible();
+    },
+  },
+  // DIS-petcare-016 G3: pets that passed away. The demo has no archived pet, so each state's own
+  // steps archive Pip as "Passed away" when it is not archived yet, and S-39 only opens the
+  // dialog for another pet. Before `S-10 update ready`, which stays last in the demo session.
+  {
+    id: 'S-10 remembered',
+    path: '/',
+    session: 'demo',
+    desk: { layout: 'home' },
+    ready: async (page) => {
+      await expect(page.getByTestId('pet-row').first()).toBeVisible();
+    },
+    open: async (page) => {
+      await passAway(page, 'Pip');
+      await page.goto('/');
+      await openRemembered(page);
+      const row = page.getByRole('link').filter({ hasText: 'Pip' });
+      await expect(row.locator('.avwrap.passed .halo')).toHaveCount(1);
+      await expect(row.locator('.passed-label')).toHaveText('Passed away');
+    },
+  },
+  {
+    id: 'S-11 passed away',
+    path: '/',
+    session: 'demo',
+    two: true,
+    desk: { layout: 'overview' },
+    ready: async (page) => {
+      await expect(page.getByTestId('pet-row').first()).toBeVisible();
+    },
+    open: async (page) => {
+      await passAway(page, 'Pip');
+      await page.goto('/');
+      await openRemembered(page);
+      await page.getByRole('link').filter({ hasText: 'Pip' }).click();
+      await expect(page.locator('.ph .hrow .passed-label')).toHaveText('Passed away');
+      await openDisclosure(page, 'Details');
+      await expect(page.getByText(/^Pip passed away on .+ Every record is kept\./)).toBeVisible();
+    },
+  },
+  {
+    id: 'S-39 passed away',
+    path: '/',
+    session: 'demo',
+    kind: 'overlay',
+    ready: profile,
+    open: async (page) => {
+      // The last of the three: it gives Pip back first, so the demo is as it was for the states
+      // after it (the fingerprint of `S-10 update ready` has no Remembered group).
+      await restoreIfArchived(page, 'Pip');
+      await profileDetails(page);
+      await page.getByRole('button', { name: 'Archive pet' }).click();
+      const dialog = dialogNamed(/^Archive .+[?]$/)(page);
+      await dialog.getByLabel('Reason').selectOption({ label: 'Passed away' });
+      await expect(dialog.getByLabel('Date')).toBeVisible();
+    },
+  },
+  // DIS-petcare-015 F1: the update banner. Keep it last in its session: the waiting worker stays
+  // in the registration, so every state after it would load with the banner.
+  {
+    id: 'S-10 update ready',
+    path: '/',
+    session: 'demo',
+    desk: { layout: 'home' },
+    ready: async (page) => {
+      await expect(page.getByTestId('pet-row').first()).toBeVisible();
+    },
+    open: offerUpdate,
   },
 ];

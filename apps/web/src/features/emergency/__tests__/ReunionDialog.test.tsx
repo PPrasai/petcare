@@ -72,6 +72,7 @@ function mount(role: 'owner' | 'caretaker' | 'viewer' = 'owner', demo = false) {
             measurements: { list: async () => [] },
             health: { list: async () => [] },
             files: { open: async () => null },
+            pets: { formValues: () => ({}) },
           } as unknown as Services
         }
       >

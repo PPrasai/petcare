@@ -19,16 +19,22 @@ export function checkRecord(type: RecordType, data: Record<string, unknown>): vo
 /**
  * What to send to turn `current` into `next` (the whole new record data, empty values already
  * left out): the values that differ, and `null` for a field that is no longer there.
+ * With `owned` (the keys the form has), only those keys are compared and sent: a stored key the
+ * form does not know (a link added by a newer device) is never nulled or overwritten (CON-003 4).
  */
 export function changedFields(
   current: Record<string, unknown>,
   next: Record<string, unknown>,
+  owned?: readonly string[],
 ): Record<string, unknown> {
   const fields: Record<string, unknown> = {};
+  const mine = (key: string) => owned === undefined || owned.includes(key);
   for (const [key, value] of Object.entries(next)) {
+    if (!mine(key)) continue;
     if (JSON.stringify(current[key]) !== JSON.stringify(value)) fields[key] = value;
   }
   for (const key of Object.keys(current)) {
+    if (!mine(key)) continue;
     // Lists (attached files) are managed outside the edit forms: absent there means unchanged.
     if (Array.isArray(current[key])) continue;
     if (!(key in next) && current[key] !== null && current[key] !== undefined) fields[key] = null;
@@ -36,20 +42,29 @@ export function changedFields(
   return fields;
 }
 
+/** The keys the entity schema of this bundle declares (undefined when it is not an object schema). */
+function declaredKeys(type: RecordType): string[] | undefined {
+  const shape = (getEntity(type).schema as { shape?: Record<string, unknown> }).shape;
+  return shape ? Object.keys(shape) : undefined;
+}
+
 /**
  * Saves an edited record: validates the whole new data, then writes only what changed (so the
- * outbox sends a small update). Nothing is written when nothing changed.
+ * outbox sends a small update). Nothing is written when nothing changed. `owned` is as in
+ * `changedFields`; without it only the keys this bundle's schema declares are compared, so a key
+ * from a newer bundle is never nulled.
  */
 export async function updateRecord(
   records: RecordStore,
   type: RecordType,
   id: string,
   next: Record<string, unknown>,
+  owned?: readonly string[],
 ): Promise<StoredRecord> {
   const current = await records.get(type, id);
   if (!current || current.deletedAt !== null) throw new InvalidInput('id');
   checkRecord(type, next);
-  const fields = changedFields(current.data, next);
+  const fields = changedFields(current.data, next, owned ?? declaredKeys(type));
   // A cleared field is sent as null where the schema allows it, else as an empty string (notes).
   const schema = getEntity(type).schema;
   for (const [key, value] of Object.entries(fields)) {

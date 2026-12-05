@@ -176,11 +176,28 @@ export async function openDetails(page: Page) {
 }
 
 /** A finder with no account opens the public page at `path` and sends a message. */
-export async function sendFinderMessage(browser: Browser, path: string, message: string) {
-  const context = await browser.newContext({ baseURL: 'http://localhost:4173' });
+export async function sendFinderMessage(
+  browser: Browser,
+  path: string,
+  message: string,
+  options: { location?: boolean } = {},
+) {
+  const context = await browser.newContext({
+    baseURL: 'http://localhost:4173',
+    ...(options.location
+      ? {
+          geolocation: { latitude: 27.7, longitude: 85.3, accuracy: 25 },
+          permissions: ['geolocation' as const],
+        }
+      : {}),
+  });
   try {
     const finder = await context.newPage();
     await finder.goto(path);
+    if (options.location) {
+      await finder.getByRole('button', { name: 'Share my location' }).click();
+      await expect(finder.locator('.located')).toBeVisible();
+    }
     await finder.getByLabel('Message (anyone with this tag can read it)').fill(message);
     await finder.getByRole('button', { name: 'Send to the owner' }).click();
     await expect(finder.getByText('Sent. Thank you for helping.')).toBeVisible();

@@ -5,6 +5,7 @@ import {
   emergencyNotes,
   emergencyReplies,
   emergencyScans,
+  emergencySeen,
   emergencyTokens,
   medications,
 } from '../db/schema';
@@ -47,6 +48,15 @@ export const BOARD_LIMIT = 50;
 export const ACTIVITY_LIMIT = 100;
 const HOUR_MS = 3_600_000;
 
+export interface SummaryRow {
+  cardId: string;
+  petId: string;
+  seenAt: Date | null;
+  newScans: number;
+  newMessages: number;
+  newLocations: number;
+}
+
 export interface StoredLink {
   createdAt: Date;
   /** Null without EMERGENCY_LINK_KEY at creation, or for links made before it was stored. */
@@ -64,6 +74,7 @@ export function createEmergencyRepository(db: Db) {
     await db.delete(emergencyScans).where(inArray(emergencyScans.cardId, cardIds));
     await db.delete(emergencyReplies).where(inArray(emergencyReplies.cardId, cardIds));
     await db.delete(emergencyNotes).where(inArray(emergencyNotes.cardId, cardIds));
+    await db.delete(emergencySeen).where(inArray(emergencySeen.cardId, cardIds));
   }
 
   return {
@@ -205,6 +216,68 @@ export function createEmergencyRepository(db: Db) {
       return rows.length > 0;
     },
 
+    /**
+     * Stores the member's seen time for the card (CON-003 2.7.7): the greatest of the stored time
+     * and the lesser of `upTo` and `now`, where `now` is the service clock, not the database's.
+     */
+    async markSeen(cardId: string, userId: string, upTo: Date, now: Date): Promise<void> {
+      const capped = new Date(Math.min(upTo.getTime(), now.getTime()));
+      await db
+        .insert(emergencySeen)
+        .values({ cardId, userId, seenAt: capped })
+        .onConflictDoUpdate({
+          target: [emergencySeen.cardId, emergencySeen.userId],
+          set: {
+            seenAt: sql`GREATEST(${emergencySeen.seenAt}, ${capped.toISOString()}::timestamptz)`,
+          },
+        });
+    },
+
+    /** Deletes the user's seen rows for every card of the household (leave, removal, account deletion). */
+    async deleteSeenOfMember(householdId: string, userId: string): Promise<void> {
+      await db.execute(sql`
+        DELETE FROM emergency_seen s
+        USING emergency_cards c
+        WHERE s.user_id = ${userId} AND s.card_id = c.id AND c.household_id = ${householdId}`);
+    },
+
+    /**
+     * One statement over the household's live cards that have a link: the caller's seen time and
+     * the counts of scans, finder messages (hidden included) and finder locations after it.
+     */
+    async summary(householdId: string, userId: string): Promise<SummaryRow[]> {
+      const result = await db.execute<{
+        card_id: string;
+        pet_id: string;
+        seen_at: Date | null;
+        new_scans: number;
+        new_messages: number;
+        new_locations: number;
+      }>(sql`
+        SELECT c.id AS card_id, c.pet_id, s.seen_at,
+          (SELECT count(*)::int FROM emergency_scans x
+             WHERE x.card_id = c.id AND (s.seen_at IS NULL OR x.at > s.seen_at)) AS new_scans,
+          (SELECT count(*)::int FROM emergency_replies x
+             WHERE x.card_id = c.id AND x.message IS NOT NULL
+               AND (s.seen_at IS NULL OR x.at > s.seen_at)) AS new_messages,
+          (SELECT count(*)::int FROM emergency_replies x
+             WHERE x.card_id = c.id AND x.lat IS NOT NULL
+               AND (s.seen_at IS NULL OR x.at > s.seen_at)) AS new_locations
+        FROM emergency_cards c
+        JOIN emergency_tokens t ON t.card_id = c.id
+        LEFT JOIN emergency_seen s ON s.card_id = c.id AND s.user_id = ${userId}
+        WHERE c.household_id = ${householdId} AND c.deleted_at IS NULL
+        ORDER BY c.id`);
+      return result.rows.map((r) => ({
+        cardId: r.card_id,
+        petId: r.pet_id,
+        seenAt: r.seen_at === null ? null : new Date(r.seen_at),
+        newScans: r.new_scans,
+        newMessages: r.new_messages,
+        newLocations: r.new_locations,
+      }));
+    },
+
     async linkOf(cardId: string): Promise<StoredLink | null> {
       const [row] = await db
         .select({
@@ -321,7 +394,9 @@ export function createEmergencyRepository(db: Db) {
         .where(and(eq(medications.petId, petId), isNull(medications.deletedAt)));
       return {
         allergies: found.filter((c) => c.kind === 'allergy').map((c) => c.name),
-        conditions: found.filter((c) => c.kind !== 'allergy').map((c) => c.name),
+        conditions: found
+          .filter((c) => c.kind === 'chronic' || c.kind === 'other')
+          .map((c) => c.name),
         medications: meds.map((m) => {
           const endOn = (m.schedule as { endOn?: string | null } | null)?.endOn;
           return { name: m.name, endOn: endOn ?? null };

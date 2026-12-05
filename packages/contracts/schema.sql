@@ -1,4 +1,4 @@
--- PetCare Postgres schema (CON-petcare-003 v0.3.0, normative; supersedes CON-petcare-002, expand-only deltas; v0.2.0 adds the DIS-petcare-010 emergency link, scans and replies; v0.3.0 adds the DIS-petcare-013 message board). Target: PostgreSQL 17, database "petcare".
+-- PetCare Postgres schema (CON-petcare-003 v0.5.0, normative; supersedes CON-petcare-002, expand-only deltas; v0.2.0 adds the DIS-petcare-010 emergency link, scans and replies; v0.3.0 adds the DIS-petcare-013 message board; v0.4.0 adds DIS-petcare-015 seen times; v0.5.0 adds DIS-petcare-016 health links and the passed-away date). Target: PostgreSQL 17, database "petcare".
 -- Implementation expresses this in Drizzle (apps/api/src/db/schema/*.ts); the generated migration must produce
 -- an equivalent schema (checked by the schema-diff test, SPEC §5). Better Auth's own tables (user, session,
 -- account, verification) are created by its Drizzle adapter schema and are NOT redefined here; "user".id is text.
@@ -65,7 +65,8 @@ CREATE TABLE pets (
   name text NOT NULL, species text NOT NULL, species_other text, breed text, is_mixed_breed boolean NOT NULL DEFAULT false,
   sex text NOT NULL DEFAULT 'unknown', neutered boolean, birth_date date, birth_date_estimated boolean NOT NULL DEFAULT false,
   colour text, markings text, microchip_id text, photo_file_id uuid, adopted_on date, insurance jsonb, diet text,
-  blood_type text, size_category text, archived_at timestamptz, archived_reason text
+  blood_type text, size_category text, archived_at timestamptz, archived_reason text,
+  passed_on date
 );
 CREATE INDEX pets_household_idx ON pets (household_id);
 
@@ -92,7 +93,8 @@ CREATE TABLE medications (
   version integer NOT NULL CHECK (version >= 1), created_at timestamptz NOT NULL, created_by text NOT NULL,
   updated_at timestamptz NOT NULL, updated_by text NOT NULL, deleted_at timestamptz,
   pet_id uuid NOT NULL, name text NOT NULL, dose numeric(12,4), dose_unit text, schedule jsonb NOT NULL,
-  prescribed_by_contact_id uuid, note text
+  prescribed_by_contact_id uuid, note text,
+  condition_id uuid
 );
 CREATE INDEX medications_pet_idx ON medications (pet_id);
 
@@ -128,7 +130,8 @@ CREATE TABLE symptom_entries (
   version integer NOT NULL CHECK (version >= 1), created_at timestamptz NOT NULL, created_by text NOT NULL,
   updated_at timestamptz NOT NULL, updated_by text NOT NULL, deleted_at timestamptz,
   pet_id uuid NOT NULL, observed_at timestamptz NOT NULL, description text NOT NULL, severity text,
-  file_ids uuid[] NOT NULL DEFAULT '{}'
+  file_ids uuid[] NOT NULL DEFAULT '{}',
+  condition_id uuid
 );
 CREATE INDEX symptom_entries_pet_idx ON symptom_entries (pet_id, observed_at);
 
@@ -276,6 +279,14 @@ CREATE TABLE emergency_notes (
   at             timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX emergency_notes_card_idx ON emergency_notes (card_id, at DESC);
+
+-- What each member has seen of a card's link activity (v0.4.0, DIS-petcare-015). Server-only, never synced.
+CREATE TABLE emergency_seen (
+  card_id      uuid NOT NULL REFERENCES emergency_cards(id) ON DELETE CASCADE,
+  user_id      text NOT NULL,
+  seen_at      timestamptz NOT NULL,
+  PRIMARY KEY (card_id, user_id)
+);
 
 -- ---------- Sync bookkeeping ----------
 CREATE TABLE change_log (

@@ -51,17 +51,22 @@ export function createCalendarService(deps: CalendarServiceDeps) {
         toEnvelope(type, r),
       );
       const pets = new Map<string, string>();
+      const archivedPets = new Set<string>();
       for (const record of records) {
         const petId = typeof record.data.petId === 'string' ? record.data.petId : null;
         if (petId && !pets.has(petId)) {
           const pet = await repos.records.find('pet', petId);
-          pets.set(petId, pet ? String(toEnvelope('pet', pet).data.name) : '');
+          const petData = pet ? toEnvelope('pet', pet).data : null;
+          pets.set(petId, petData ? String(petData.name) : '');
+          if (petData && petData.archivedAt != null) archivedPets.add(petId);
         }
       }
       const byId = new Map(records.map((r) => [r.id, r]));
       for (const o of dueOccurrences(records, window, prefs.timeZone, userId)) {
         const source = byId.get(o.sourceId);
         if (!source || source.data.active === false) continue;
+        if (o.petId && archivedPets.has(o.petId)) continue; // CON-003 2.6: archived pets
+
         const name = String(
           source.data.title ?? source.data.name ?? source.data.vaccineName ?? label[type],
         );

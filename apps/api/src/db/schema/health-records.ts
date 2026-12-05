@@ -40,6 +40,7 @@ export const pets = pgTable(
     sizeCategory: text('size_category'),
     archivedAt: timestamp('archived_at', tz),
     archivedReason: text('archived_reason'),
+    passedOn: date('passed_on', { mode: 'string' }),
   },
   (t) => [index('pets_household_idx').on(t.householdId), versionCheck('pets', t.version)],
 );
@@ -94,6 +95,7 @@ export const medications = pgTable(
     schedule: jsonb('schedule').notNull(),
     prescribedByContactId: uuid('prescribed_by_contact_id'),
     note: text('note'),
+    conditionId: uuid('condition_id'),
   },
   (t) => [index('medications_pet_idx').on(t.petId), versionCheck('medications', t.version)],
 );
@@ -168,6 +170,7 @@ export const symptomEntries = pgTable(
       .array()
       .notNull()
       .default(sql`'{}'`),
+    conditionId: uuid('condition_id'),
   },
   (t) => [
     index('symptom_entries_pet_idx').on(t.petId, t.observedAt),

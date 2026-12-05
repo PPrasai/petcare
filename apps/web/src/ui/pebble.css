@@ -310,6 +310,7 @@
     overflow: hidden;
     background: color-mix(in srgb, var(--pc) 38%, var(--surface));
     display: block;
+    position: relative;
   }
   .av svg,
   .av img {
@@ -332,6 +333,159 @@
     border-radius: 50%;
     background: var(--c);
     border: 3px solid var(--surface);
+  }
+  /* Pet flags, at every width (SPEC-petcare-004 5.7.1). The ring is a shadow: no layout moves. */
+  .avwrap.lost .av {
+    box-shadow:
+      0 0 0 2px var(--surface),
+      0 0 0 4px var(--bad);
+  }
+  /* New tag activity: the mirror of .sdot at the top right, above the LOST tag. */
+  .ndot {
+    position: absolute;
+    right: -4px;
+    top: -4px;
+    z-index: 2;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(--accent);
+    border: 3px solid var(--surface);
+  }
+  .ndot.small {
+    width: 10px;
+    height: 10px;
+    border-width: 2px;
+  }
+  /* A pet that passed away (SPEC-petcare-004 5.7.2): the photo fades and a halo sits over its top
+     edge. The halo is a child of .avwrap, not .av, so .av's overflow does not clip it. */
+  .avwrap.passed .av {
+    opacity: 0.55;
+    filter: grayscale(0.7);
+  }
+  .halo {
+    position: absolute;
+    left: 20%;
+    right: 20%;
+    top: max(-8%, -4px);
+    height: 16%;
+    border: 2px solid var(--warn);
+    border-radius: 50%;
+    opacity: 0.9;
+    pointer-events: none;
+  }
+  .halo.small {
+    border-width: 1.5px;
+  }
+  .passed-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+    margin-left: 6px;
+    white-space: nowrap;
+  }
+  /* The header row also exists on a phone for a pet that passed away, so the label stays beside
+     the name (the desktop block repeats this rule). */
+  .hrow {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 10px;
+  }
+  .hrow > .passed-label {
+    margin-left: 0;
+  }
+  /* Both home lists (Archived pets, Remembered): a 44 px hit area (AS-002 6); 32 px under a fine pointer below. */
+  .plist > .line > .rowmain {
+    min-height: 44px;
+  }
+  .rowmain.remembered {
+    gap: 10px;
+  }
+  /* The archived banner: the emergency link and Restore sit apart, on one even text line each. */
+  .banner > .acts {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+    margin-top: 4px;
+  }
+  .news {
+    display: block;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--accent);
+    margin: 2px 0 0;
+  }
+  a.news {
+    text-decoration: none;
+    position: relative;
+  }
+  /* The link looks the same, but its hit area reaches 44 px (AS-petcare-002 6). */
+  a.news::after {
+    content: '';
+    position: absolute;
+    inset: -14px 0;
+  }
+  a.news:hover,
+  a.news:focus-visible {
+    text-decoration: underline;
+  }
+  .avtag {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: color-mix(in srgb, var(--bad) 88%, transparent);
+    color: var(--surface);
+    font: 800 10px/1.6 var(--fb);
+    letter-spacing: 0.08em;
+    text-align: center;
+    text-transform: uppercase;
+  }
+  .pill.lost {
+    --c: var(--bad);
+  }
+  a.pill {
+    text-decoration: none;
+  }
+  /* The link pill looks the same, but its hit area reaches 44 px (AS-petcare-002 6). */
+  a.pill.lost {
+    position: relative;
+  }
+  a.pill.lost::after {
+    content: '';
+    position: absolute;
+    inset: -11px -4px;
+  }
+  /* A badge or a care dot covers the lower right of the avatar: the LOST text moves left of it. */
+  .avwrap.hasbadge .avtag {
+    padding-right: calc(var(--s) * 0.4);
+  }
+  .avwrap.hasdot .avtag {
+    padding-right: calc(var(--s) * 0.3);
+  }
+  .prow > .pill.lost {
+    flex: none;
+  }
+  .ph .meta > .pill.lost {
+    align-self: flex-start;
+  }
+  /* A symptoms journal group heading: the name, and "Mark resolved" at the end of the line. */
+  .jh {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin: 14px 0 4px;
+  }
+  .sech + div > .jh:first-child {
+    margin-top: 0;
+  }
+  .jh h3 {
+    font: 800 13px/1.3 var(--fb);
+    color: var(--muted);
+    margin: 0;
   }
   .btn {
     display: inline-flex;
@@ -594,6 +748,15 @@
     border-radius: var(--r);
     padding: 10px 14px;
     font-size: 14px;
+  }
+  /* The update banner: its Reload button at the end. flex: none keeps the desktop .main column from shrinking it. */
+  .banner.upd {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
   }
   .banner-warn {
     border-color: var(--warn);
@@ -2200,6 +2363,10 @@
   min-width: 0;
   line-height: 1.25;
 }
+.spet .pill {
+  flex: none;
+  margin-left: auto;
+}
 .spet .tx b {
   font-weight: 700;
 }
@@ -2261,6 +2428,9 @@
 .app[data-sidebar='collapsed'] .me {
   justify-content: center;
   padding-inline: 0;
+}
+.app[data-sidebar='collapsed'] .spet .pill {
+  display: none;
 }
 .app[data-sidebar='collapsed'] .side .lnk {
   position: relative;
@@ -2732,6 +2902,10 @@
     position: sticky;
     bottom: 0;
   }
+  /* Room above the hero inside the card's scroll box, so the passed-away halo (4 px over) is not clipped. */
+  .two[data-layout='emergency'] [data-area='card'] > .emhero {
+    padding-top: 12px;
+  }
   .two[data-layout='emergency'] [data-area='card'] .qr {
     width: 150px;
     height: 150px;
@@ -3133,8 +3307,15 @@
     .chk,
     .iconbtn,
     .linkbtn,
-    .toast button {
+    .toast button,
+    .plist > .line > .rowmain {
       min-height: 32px;
+    }
+    a.pill.lost::after {
+      inset: -5px -4px;
+    }
+    a.news::after {
+      inset: -8px 0;
     }
   }
 }

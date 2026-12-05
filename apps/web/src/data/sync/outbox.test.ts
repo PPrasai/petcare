@@ -98,7 +98,8 @@ describe('create then delete', () => {
     await enqueue(db, entry('update', { name: 'A' }, { baseVersion: 2 }));
     const outcome = await enqueue(db, entry('delete', {}, { baseVersion: 2 }));
     expect(outcome).toBe('added');
-    expect((await nextBatch(db, 10)).map((e) => e.op)).toEqual(['update', 'delete']);
+    // A second entry for the same record waits for the next push (it gets the real baseVersion).
+    expect((await nextBatch(db, 10)).map((e) => e.op)).toEqual(['update']);
   });
 });
 
@@ -118,5 +119,25 @@ describe('order', () => {
     }
     const batch = await nextBatch(db, 3);
     expect(batch.map((e) => e.fields.name)).toEqual(['p0', 'p1', 'p2']);
+  });
+});
+
+describe('batch cut', () => {
+  it('stops before a second entry of a record already in the batch; other records are not split', async () => {
+    const other = '0197c8a0-0000-7000-8000-0000000000bb';
+    await enqueue(db, entry('create', { name: 'A', species: 'dog' }));
+    await enqueue(db, entry('create', { name: 'B', species: 'cat' }, { id: other }));
+    await enqueue(db, entry('update', { name: 'A2' }), { append: true });
+    expect((await nextBatch(db, 10)).map((e) => e.fields.name)).toEqual(['A', 'B']);
+  });
+
+  it('sends a plain run of distinct records in one batch', async () => {
+    for (let i = 0; i < 4; i += 1) {
+      await enqueue(
+        db,
+        entry('create', { name: `p${i}` }, { id: `0197c8a0-0000-7000-8000-00000000020${i}` }),
+      );
+    }
+    expect(await nextBatch(db, 10)).toHaveLength(4);
   });
 });

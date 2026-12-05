@@ -5,6 +5,8 @@ import type {
   EmergencyActivity,
   EmergencyLinkState,
   FinderReply,
+  EmergencySummary,
+  PublicEmergencyBoard,
   PublicEmergencyCard,
 } from './ports/emergency-api';
 import type { RecordStore, StoredRecord } from './ports/record-store';
@@ -34,6 +36,14 @@ export class EmergencyService {
   async get(householdId: string, petId: string): Promise<StoredRecord | null> {
     const cards = await this.records.list('emergencyCard', householdId);
     return cards.find((c) => c.deletedAt === null && c.data.petId === petId) ?? null;
+  }
+
+  /** The ids of the pets whose live card is in lost mode, from the cards synced to this device. */
+  async lostPetIds(householdId: string): Promise<string[]> {
+    const cards = await this.records.list('emergencyCard', householdId);
+    return cards
+      .filter((c) => c.deletedAt === null && c.data.isLost === true)
+      .map((c) => String(c.data.petId));
   }
 
   /** Creates the card on first save, then updates it. Empty text clears the field. */
@@ -123,5 +133,17 @@ export class EmergencyService {
 
   publicCard(token: string): Promise<PublicEmergencyCard | null> {
     return this.api.publicCard(token);
+  }
+
+  summary(householdId: string): Promise<EmergencySummary> {
+    return this.api.summary(householdId);
+  }
+
+  markSeen(cardId: string, upTo: string): Promise<void> {
+    return this.api.markSeen(cardId, upTo);
+  }
+
+  publicBoard(token: string): Promise<PublicEmergencyBoard | null> {
+    return this.api.publicBoard(token);
   }
 }

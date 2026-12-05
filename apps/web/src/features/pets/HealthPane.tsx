@@ -25,9 +25,12 @@ const PLAN: FlowPlan = {
 
 /** Health (mock 03): vaccinations, medications and conditions; then recent activity, visits, measurements, symptoms. */
 export function HealthPane({ pet }: { pet: StoredRecord }) {
+  const archived = Boolean(pet.data.archivedAt);
   const panels = {
-    vax: <VaccinationsPanel petId={pet.id} species={String(pet.data.species)} />,
-    meds: <MedicationsPanel petId={pet.id} />,
+    vax: (
+      <VaccinationsPanel petId={pet.id} species={String(pet.data.species)} archived={archived} />
+    ),
+    meds: <MedicationsPanel petId={pet.id} archived={archived} />,
     cond: <ConditionsPanel petId={pet.id} />,
     act: <RecentActivity petId={pet.id} />,
     visits: <VisitsPanel petId={pet.id} />,

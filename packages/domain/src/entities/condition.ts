@@ -4,7 +4,7 @@ import { note, nullableDate, shortText, uuid } from '../schemas';
 
 export const conditionData = z.strictObject({
   petId: uuid,
-  kind: z.enum(['allergy', 'chronic', 'other']),
+  kind: z.enum(['allergy', 'chronic', 'other', 'issue']),
   name: shortText,
   severity: z.enum(['mild', 'moderate', 'severe']).nullable().optional(),
   diagnosedOn: nullableDate.optional(),

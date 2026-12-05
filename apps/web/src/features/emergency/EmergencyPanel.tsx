@@ -23,6 +23,7 @@ import {
   TextField,
 } from '../../ui';
 import { useHealthList, useToday } from '../health/hooks';
+import { PetEditSheet } from '../pets/PetOverview';
 import { LinkQr } from '../shared/LinkQr';
 import { PetAvatar } from '../shared/PetAvatar';
 import { useDemo } from '../shared/demo';
@@ -91,7 +92,11 @@ function useMedicalTags(petId: string, visible: readonly string[]): string[] {
     tags.push(...open.filter((c) => c.data.kind === 'allergy').map((c) => String(c.data.name)));
   }
   if (visible.includes('conditions')) {
-    tags.push(...open.filter((c) => c.data.kind !== 'allergy').map((c) => String(c.data.name)));
+    tags.push(
+      ...open
+        .filter((c) => c.data.kind === 'chronic' || c.data.kind === 'other')
+        .map((c) => String(c.data.name)),
+    );
   }
   if (visible.includes('medications')) {
     tags.push(
@@ -127,6 +132,7 @@ export function EmergencyPanel({ pet }: { pet: StoredRecord }) {
   const demo = useDemo();
   const wide = useWideScreen();
   const canEdit = useCan('update', 'emergencyCard');
+  const canEditPet = useCan('update', 'pet');
   const prefs = useSessionStore((s) => s.preferences);
   const showToast = useToastStore((s) => s.show);
   const [editing, setEditing] = useState(false);
@@ -134,6 +140,12 @@ export function EmergencyPanel({ pet }: { pet: StoredRecord }) {
   const [confirming, setConfirming] = useState<'new' | 'revoke' | null>(null);
   const [error, setError] = useState('');
   const [reunion, setReunion] = useState(false);
+  // The microchip number sheet (SPEC-petcare-003 5.7.9). The button is gone once a number is
+  // saved, so focus goes to the hero's heading once a save has closed the sheet and the number
+  // has arrived; a cancel leaves focus to the sheet's own return. No timing is involved.
+  const [chipSheet, setChipSheet] = useState(false);
+  const chipSaved = useRef(false);
+  const heading = useRef<HTMLHeadingElement>(null);
   // Where focus goes once its button exists: the dialog's opener is replaced by another button.
   const focusNext = useRef<'lost' | 'print' | null>(null);
   const queries = useQueryClient();
@@ -163,6 +175,13 @@ export function EmergencyPanel({ pet }: { pet: StoredRecord }) {
   const tags = useMedicalTags(petId, visible);
   const lastWeight = (weights.data ?? []).filter((m) => m.data.kind === 'weight').at(-1);
   const lost = data?.data.isLost === true;
+  const microchip = text(pet.data.microchipId);
+  useEffect(() => {
+    if (chipSaved.current && !chipSheet && microchip !== '') {
+      chipSaved.current = false;
+      heading.current?.focus();
+    }
+  }, [microchip, chipSheet]);
   const owner = canEdit;
 
   const run = async (work: () => Promise<void>) => {
@@ -280,10 +299,27 @@ export function EmergencyPanel({ pet }: { pet: StoredRecord }) {
       <div className="emhero">
         <PetAvatar pet={pet} size={wide ? 88 : 96} />
         <div className="l">
-          <h2>{petName}</h2>
+          <h2 ref={heading} tabIndex={-1}>
+            {petName}
+          </h2>
           {breed ? <span className="muted">{breed}</span> : null}
           <span className="chip-id">
-            {t('emergency.microchip')} {text(pet.data.microchipId) || t('emergency.notAdded')}
+            {microchip ? (
+              t('emergency.microchipLine', { id: microchip })
+            ) : canEditPet ? (
+              <button
+                type="button"
+                className="linkbtn"
+                onClick={() => {
+                  chipSaved.current = false;
+                  setChipSheet(true);
+                }}
+              >
+                {t('emergency.addMicrochip')}
+              </button>
+            ) : (
+              t('emergency.microchipNone')
+            )}
           </span>
         </div>
       </div>
@@ -564,6 +600,15 @@ export function EmergencyPanel({ pet }: { pet: StoredRecord }) {
       <Sheet open={editing} label={t('emergency.editTitle')} onClose={() => setEditing(false)}>
         <EmergencyCardSheet card={data} petId={petId} onClose={() => setEditing(false)} />
       </Sheet>
+      <PetEditSheet
+        pet={pet}
+        open={chipSheet}
+        focusField="microchipId"
+        onSaved={() => {
+          chipSaved.current = true;
+        }}
+        onClose={() => setChipSheet(false)}
+      />
       <Sheet
         open={losing}
         label={t('emergency.markLostNamed', { name: petName })}

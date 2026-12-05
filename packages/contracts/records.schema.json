@@ -97,7 +97,8 @@
         "bloodType": { "type": ["string", "null"], "maxLength": 20 },
         "sizeCategory": { "enum": ["toy", "small", "medium", "large", "giant", null] },
         "archivedAt": { "oneOf": [{ "$ref": "#/$defs/Instant" }, { "type": "null" }] },
-        "archivedReason": { "enum": ["deceased", "rehomed", "lost", "other", null] }
+        "archivedReason": { "enum": ["deceased", "rehomed", "lost", "other", null] },
+        "passedOn": { "$ref": "#/$defs/NullableDate" }
       }
     },
 
@@ -138,7 +139,8 @@
         "doseUnit": { "enum": ["mg", "ml", "tablet", "capsule", "drop", "puff", "application", "other", null] },
         "schedule": { "$ref": "#/$defs/Schedule" },
         "prescribedByContactId": { "$ref": "#/$defs/NullableUuid" },
-        "note": { "$ref": "#/$defs/Note" }
+        "note": { "$ref": "#/$defs/Note" },
+        "conditionId": { "$ref": "#/$defs/NullableUuid" }
       }
     },
 
@@ -178,7 +180,7 @@
       "type": "object", "additionalProperties": false, "required": ["petId", "kind", "name"],
       "properties": {
         "petId": { "$ref": "#/$defs/Uuid" },
-        "kind": { "enum": ["allergy", "chronic", "other"] },
+        "kind": { "enum": ["allergy", "chronic", "other", "issue"] },
         "name": { "$ref": "#/$defs/ShortText" },
         "severity": { "enum": ["mild", "moderate", "severe", null] },
         "diagnosedOn": { "$ref": "#/$defs/NullableDate" },
@@ -195,7 +197,8 @@
         "observedAt": { "$ref": "#/$defs/Instant" },
         "description": { "type": "string", "minLength": 1, "maxLength": 5000 },
         "severity": { "enum": ["mild", "moderate", "severe", null] },
-        "fileIds": { "$ref": "#/$defs/FileIds" }
+        "fileIds": { "$ref": "#/$defs/FileIds" },
+        "conditionId": { "$ref": "#/$defs/NullableUuid" }
       }
     },
 

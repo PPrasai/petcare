@@ -45,6 +45,7 @@ function memoryStore() {
       rows.push(row);
       return Promise.resolve(row);
     },
+    writeMany: () => Promise.reject(new Error('unused')),
     createMany: (householdId, items) =>
       Promise.all(items.map((i) => store.create(i.type, householdId, i.data))),
     update: () => Promise.reject(new Error('unused')),
@@ -68,7 +69,7 @@ function setup(reducer: ImageReducer = shrink) {
   };
   const service = new LogService(
     new MeasurementService(store),
-    new HealthService(store),
+    new HealthService(store, { next: () => 'id' }),
     new ExpenseService(store),
     new DocumentService(store),
     files,
@@ -165,7 +166,7 @@ describe('LogService', () => {
     const build = (reducer: ImageReducer) =>
       new LogService(
         new MeasurementService(store),
-        new HealthService(store),
+        new HealthService(store, { next: () => 'id' }),
         new ExpenseService(store),
         new DocumentService(store),
         files,

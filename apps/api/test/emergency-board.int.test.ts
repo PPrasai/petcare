@@ -519,6 +519,10 @@ describe('QA-50 (a)(vii) cli regenerate-links', () => {
       await w.scansOf(cardId, 1);
       await finderReply(token, { message: 'old finder message' });
       await note(cardId, 'old note');
+      await w.query(
+        'INSERT INTO emergency_seen (card_id, user_id, seen_at) VALUES ($1, $2, now())',
+        [cardId, w.people.owner.userId],
+      );
     }
     const hashes = async () =>
       Object.fromEntries(
@@ -558,7 +562,12 @@ describe('QA-50 (a)(vii) cli regenerate-links', () => {
     const after = await hashes();
     for (const cardId of [lost.cardId, calm.cardId]) {
       expect(after[cardId]).not.toBe(before[cardId]);
-      for (const table of ['emergency_scans', 'emergency_replies', 'emergency_notes']) {
+      for (const table of [
+        'emergency_scans',
+        'emergency_replies',
+        'emergency_notes',
+        'emergency_seen',
+      ]) {
         expect(await countOf(table, cardId), `${table} of ${cardId}`).toBe(0);
       }
     }

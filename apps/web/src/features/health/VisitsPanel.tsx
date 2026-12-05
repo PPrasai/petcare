@@ -87,7 +87,8 @@ function VisitForm({
       };
       const name = values.reason || formatDate(values.visitedOn ?? today, prefs);
       if (record) {
-        await health.edit('vetVisit', record.id, input);
+        // The cost keys are left out of `input` when empty, and clearing them must be sent.
+        await health.edit('vetVisit', record.id, input, ['costMinor', 'currency']);
         show(t('form.saved', { name }));
       } else {
         await health.add('vetVisit', householdId, { petId, ...input });

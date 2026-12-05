@@ -74,9 +74,12 @@ export async function deriveSource(
   if (live && source) {
     const petId = typeof source.data.petId === 'string' ? source.data.petId : null;
     const pet = petId ? await repos.records.find('pet', petId) : null;
-    const petName = pet ? String(toEnvelope('pet', pet).data.name) : null;
+    const petData = pet ? toEnvelope('pet', pet).data : null;
+    const petName = petData ? String(petData.name) : null;
+    // CON-003 2.6: a source whose pet is archived (any reason) is not live.
+    const archived = petData !== null && petData.archivedAt != null;
     const { title, body } = textFor(source, petName);
-    const members = await repos.households.listMembers(source.householdId);
+    const members = archived ? [] : await repos.households.listMembers(source.householdId);
     for (const member of members) {
       const prefs = await repos.preferences.get(member.userId);
       if (!prefs.pushEnabled || !prefs.pushTypes.includes(sourceType)) continue;
@@ -122,6 +125,16 @@ export async function deriveSource(
 /** The sync service hook: re-derive whatever a changed record affects, in its transaction. */
 export function createNotificationDeriver(deps: { clock: () => Date; newId: () => string }) {
   return async (repos: Repositories, record: RecordEnvelope): Promise<void> => {
+    // CON-003 2.3 step 6 (v0.5.0): every pet create or update re-derives all of the pet's
+    // sources (archive removes unsent rows, restore rebuilds them, a rename refreshes the body).
+    if (record.type === 'pet') {
+      for (const type of SOURCE_TYPES) {
+        for (const row of await repos.records.liveByPetForUpdate(type, record.id)) {
+          await deriveSource(repos, type, row.id, deps.clock(), deps.newId);
+        }
+      }
+      return;
+    }
     const source = sourceOf(record);
     if (source) await deriveSource(repos, source.type, source.id, deps.clock(), deps.newId);
   };

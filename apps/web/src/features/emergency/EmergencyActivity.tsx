@@ -1,8 +1,12 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import type { RefObject } from 'react';
 import type { FormEvent } from 'react';
 import { EmergencyError } from '../../application/ports/emergency-api';
-import type { EmergencyActivity as Activity } from '../../application/ports/emergency-api';
+import type {
+  EmergencyActivity as Activity,
+  EmergencySummary,
+} from '../../application/ports/emergency-api';
 import { t } from '../../i18n/t';
 import { activeHousehold, useSessionStore } from '../../state/session';
 import { Banner, Button, Card, Disclosure, EmptyState, Line, SectionHeader } from '../../ui';
@@ -43,6 +47,8 @@ interface Actions {
   busy: ReadonlySet<string>;
   deleteNote: (id: string) => void;
   toggleReply: (id: string, hidden: boolean) => void;
+  /** Focuses the composer and scrolls it into view; fills nothing (SPEC-petcare-003 5.7.5). */
+  reply: () => void;
 }
 
 function EntryLine({ entry, now, actions }: { entry: Entry; now: Date; actions: Actions }) {
@@ -113,15 +119,27 @@ function EntryLine({ entry, now, actions }: { entry: Entry; now: Date; actions: 
       }
       aside={when}
       actions={
-        onBoard && actions.canAct ? (
-          <button
-            type="button"
-            className="linkbtn"
-            disabled={actions.busy.has(id)}
-            onClick={() => actions.toggleReply(id, hidden === true)}
-          >
-            {hidden ? t('emergency.show') : t('emergency.hide')}
-          </button>
+        actions.canAct ? (
+          <>
+            <button
+              type="button"
+              className="linkbtn"
+              aria-label={t('emergency.replyLabel')}
+              onClick={actions.reply}
+            >
+              {t('emergency.reply')}
+            </button>
+            {onBoard ? (
+              <button
+                type="button"
+                className="linkbtn"
+                disabled={actions.busy.has(id)}
+                onClick={() => actions.toggleReply(id, hidden === true)}
+              >
+                {hidden ? t('emergency.show') : t('emergency.hide')}
+              </button>
+            ) : null}
+          </>
         ) : undefined
       }
     />
@@ -129,7 +147,13 @@ function EntryLine({ entry, now, actions }: { entry: Entry; now: Date; actions: 
 }
 
 /** The composer: a household note for the public board (SPEC-petcare-003 5.6.7). */
-function NoteComposer({ cardId }: { cardId: string }) {
+function NoteComposer({
+  cardId,
+  inputRef,
+}: {
+  cardId: string;
+  inputRef: RefObject<HTMLTextAreaElement | null>;
+}) {
   const { emergency } = useServices();
   const queries = useQueryClient();
   const showToast = useToastStore((s) => s.show);
@@ -177,6 +201,7 @@ function NoteComposer({ cardId }: { cardId: string }) {
         </label>
         <textarea
           id={`${id}-note`}
+          ref={inputRef}
           rows={3}
           maxLength={NOTE_MAX}
           value={text}
@@ -227,9 +252,67 @@ export function EmergencyActivity({ cardId, wide }: { cardId: string; wide: bool
   const activity = useQuery({
     queryKey: ['emergency-activity', cardId],
     queryFn: () => emergency.listActivity(cardId),
+    // The app's staleTime is Infinity: without this, opening S-33 would show (and mark seen) the
+    // list as it was when it was last open, not what a finder did since.
+    refetchOnMount: 'always',
     refetchOnWindowFocus: 'always',
     refetchInterval: 60_000,
   });
+  const composer = useRef<HTMLTextAreaElement>(null);
+  // The newest scan or reply time already sent as seen, per card (switching pets without a
+  // remount still marks the new card), and the sends in flight.
+  const seenSent = useRef(new Map<string, number>());
+  const seenBusy = useRef(new Set<string>());
+  // The newest scan or reply, as the server wrote it (notes do not count): sent back unchanged,
+  // so a sub-millisecond part cannot leave the newest entry "after" the stored time.
+  const newest = [...(activity.data?.scans ?? []), ...(activity.data?.replies ?? [])]
+    .map((entry) => ({ at: entry.at, time: Date.parse(entry.at) }))
+    .filter((entry) => !Number.isNaN(entry.time))
+    .reduce<{ at: string; time: number } | null>(
+      (best, entry) => (best === null || entry.time > best.time ? entry : best),
+      null,
+    );
+  const upTo = newest?.time ?? null;
+  const upToAt = newest?.at ?? null;
+  // Marks seen while the page is visible (SPEC-petcare-003 5.7.2): on new data, and when a tab
+  // left in the background is looked at. Errors are silent; the next refetch tries again.
+  useEffect(() => {
+    if (demo) return;
+    const mark = () => {
+      if (document.visibilityState !== 'visible' || upTo === null || upToAt === null) return;
+      const key = `${cardId}|${upTo}`;
+      if ((seenSent.current.get(cardId) ?? -Infinity) >= upTo || seenBusy.current.has(key)) return;
+      // The summary already says it was seen up to here (a reopened S-33 shows its cached list
+      // first): no PUT, and no summary read, for a time that is stored.
+      const stored = queries
+        .getQueriesData<EmergencySummary>({ queryKey: ['emergency-summary'] })
+        .flatMap(([, data]) => data?.cards ?? [])
+        .find((card) => card.cardId === cardId)?.seenAt;
+      if (stored && Date.parse(stored) >= upTo) {
+        seenSent.current.set(cardId, upTo);
+        return;
+      }
+      seenBusy.current.add(key);
+      emergency
+        .markSeen(cardId, upToAt)
+        .then(() => {
+          seenSent.current.set(cardId, Math.max(seenSent.current.get(cardId) ?? 0, upTo));
+          void queries.invalidateQueries({ queryKey: ['emergency-summary'] });
+        })
+        .catch(() => undefined)
+        .finally(() => seenBusy.current.delete(key));
+    };
+    mark();
+    document.addEventListener('visibilitychange', mark);
+    return () => document.removeEventListener('visibilitychange', mark);
+  }, [cardId, upTo, upToAt, activity.dataUpdatedAt, demo, emergency, queries]);
+  const reply = () => {
+    const box = composer.current;
+    if (!box) return;
+    box.focus({ preventScroll: true });
+    const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    box.scrollIntoView({ block: 'center', behavior: calm ? 'auto' : 'smooth' });
+  };
   const refresh = () =>
     void queries.invalidateQueries({ queryKey: ['emergency-activity', cardId] });
   /** Runs one button's request: disabled while it runs, then `done` or an error toast. */
@@ -254,6 +337,7 @@ export function EmergencyActivity({ cardId, wide }: { cardId: string; wide: bool
   const actions: Actions = {
     canAct,
     busy,
+    reply,
     deleteNote: (id) =>
       void work(id, () => emergency.deleteNote(cardId, id), t('emergency.noteDeleted'), true),
     toggleReply: (id, hidden) =>
@@ -292,7 +376,7 @@ export function EmergencyActivity({ cardId, wide }: { cardId: string; wide: bool
   return (
     <Card data-area="activity">
       <SectionHeader title={t('emergency.activityTitle')} />
-      {canAct ? <NoteComposer cardId={cardId} /> : null}
+      {canAct ? <NoteComposer cardId={cardId} inputRef={composer} /> : null}
       {activity.isPending ? (
         <EmptyState busy>{t('ui.loading')}</EmptyState>
       ) : activity.isError ? (

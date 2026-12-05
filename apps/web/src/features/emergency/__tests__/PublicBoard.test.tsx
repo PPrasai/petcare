@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider, focusManager } from '@tanstack/react-query';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EmergencyError } from '../../../application/ports/emergency-api';
 import type { PublicEmergencyCard } from '../../../application/ports/emergency-api';
@@ -11,12 +11,14 @@ import { PublicEmergencyPage } from '../PublicEmergencyPage';
 // QA-50 (b), DIS-petcare-013: the public Messages card (S-04).
 afterEach(cleanup);
 
-const api = { publicCard: vi.fn(), sendReply: vi.fn() };
+const api = { publicCard: vi.fn(), publicBoard: vi.fn(), sendReply: vi.fn() };
 const AT = new Date().toISOString();
 
 beforeEach(() => {
   api.publicCard.mockReset();
   api.sendReply.mockReset();
+  api.publicBoard.mockReset();
+  api.publicBoard.mockResolvedValue({ isLost: false, board: [] });
   vi.stubGlobal('matchMedia', () => ({
     matches: false,
     addEventListener: () => undefined,
@@ -32,7 +34,10 @@ const card = (over: Partial<PublicEmergencyCard> = {}): PublicEmergencyCard => (
 });
 
 function mount() {
-  const client = new QueryClient();
+  // The app's own defaults (app/runtime.ts): a missing `staleTime: 0` on the board would show.
+  const client = new QueryClient({
+    defaultOptions: { queries: { networkMode: 'always', staleTime: Infinity, retry: false } },
+  });
   return render(
     <QueryClientProvider client={client}>
       <ServicesProvider value={{ emergency: api } as unknown as Services}>
@@ -144,19 +149,21 @@ describe('after a finder sends', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Send to the owner' }));
   };
 
-  it('fetches the card again, so the message appears (and the card, if it was absent)', async () => {
+  it('reads the board again, not the card, so the message appears and no scan is recorded', async () => {
     api.publicCard.mockResolvedValueOnce(card({ board: [] }));
     api.sendReply.mockResolvedValue(undefined);
     mount();
-    api.publicCard.mockResolvedValue(
-      card({ board: [{ kind: 'finder', at: AT, message: 'I have your dog' }] }),
-    );
+    api.publicBoard.mockResolvedValue({
+      isLost: false,
+      board: [{ kind: 'finder', at: AT, message: 'I have your dog' }],
+    });
     await send();
     expect(await screen.findByText('Sent. Thank you for helping.')).toBeTruthy();
     expect(await screen.findByText('A finder')).toBeTruthy();
     expect(screen.getByText('I have your dog')).toBeTruthy();
     expect(screen.getByText('Sent. Thank you for helping.')).toBeTruthy();
-    expect(api.publicCard).toHaveBeenCalledTimes(2);
+    expect(api.publicBoard).toHaveBeenCalledTimes(1);
+    expect(api.publicCard).toHaveBeenCalledTimes(1);
   });
 
   it('a failed fetch keeps the page and "Sent" as they were, with no error', async () => {
@@ -165,9 +172,10 @@ describe('after a finder sends', () => {
     );
     api.sendReply.mockResolvedValue(undefined);
     mount();
-    api.publicCard.mockRejectedValue(new EmergencyError('offline'));
+    api.publicBoard.mockRejectedValue(new EmergencyError('offline'));
     await send();
-    await waitFor(() => expect(api.publicCard).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(api.publicBoard).toHaveBeenCalledTimes(1));
+    expect(api.publicCard).toHaveBeenCalledTimes(1);
     expect(await screen.findByText('Sent. Thank you for helping.')).toBeTruthy();
     expect(screen.queryByText('This could not be loaded.')).toBeNull();
     expect(screen.getByText('Call us')).toBeTruthy();
@@ -189,14 +197,13 @@ describe('after a finder sends', () => {
     await screen.findByText('Call us');
     const panel = container.querySelector('[data-area="board"]') as HTMLElement;
     expect(panel.scrollTop).toBe(0);
-    api.publicCard.mockResolvedValue(
-      card({
-        board: [
-          { kind: 'household', at: AT, message: 'Call us' },
-          { kind: 'finder', at: AT, message: 'I have your dog' },
-        ],
-      }),
-    );
+    api.publicBoard.mockResolvedValue({
+      isLost: false,
+      board: [
+        { kind: 'household', at: AT, message: 'Call us' },
+        { kind: 'finder', at: AT, message: 'I have your dog' },
+      ],
+    });
     await send();
     await screen.findByText('I have your dog');
     await waitFor(() => expect(panel.scrollTop).toBe(777));
@@ -207,5 +214,512 @@ describe('after a finder sends', () => {
     api.publicCard.mockRejectedValue(new EmergencyError('offline'));
     mount();
     expect(await screen.findByText('This could not be loaded.')).toBeTruthy();
+  });
+});
+
+describe('after sending, the finder can send again', () => {
+  const type = (text: string) =>
+    fireEvent.change(screen.getByLabelText('Message (anyone with this tag can read it)'), {
+      target: { value: text },
+    });
+
+  it('shows the check-back line and Send another message; Send another clears the form and focuses the message', async () => {
+    api.publicCard.mockResolvedValue(card({ board: [] }));
+    api.sendReply.mockResolvedValue(undefined);
+    mount();
+    await screen.findByRole('heading', { name: 'Momo' });
+    type('I have your dog');
+    fireEvent.change(screen.getByLabelText('Your phone or email (optional)'), {
+      target: { value: '+1 555 0100' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Send to the owner' }));
+    expect(await screen.findByText('Sent. Thank you for helping.')).toBeTruthy();
+    expect(
+      screen.getByText(
+        'The owner may answer on this page. Keep it open, or scan the tag again later.',
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Send to the owner' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Send another message' }));
+    const box = (await screen.findByLabelText(
+      'Message (anyone with this tag can read it)',
+    )) as HTMLTextAreaElement;
+    expect(box.value).toBe('');
+    expect(
+      (screen.getByLabelText('Your phone or email (optional)') as HTMLInputElement).value,
+    ).toBe('');
+    expect(screen.queryByText('Sent. Thank you for helping.')).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(box));
+    api.sendReply.mockRejectedValue(new EmergencyError('rateLimited'));
+    type('Second');
+    fireEvent.click(screen.getByRole('button', { name: 'Send to the owner' }));
+    expect(await screen.findByRole('alert')).toBeTruthy();
+  });
+
+  it('moves focus to the Sent line after a send', async () => {
+    api.publicCard.mockResolvedValue(card({ board: [] }));
+    api.sendReply.mockResolvedValue(undefined);
+    mount();
+    await screen.findByRole('heading', { name: 'Momo' });
+    type('I have your dog');
+    fireEvent.click(screen.getByRole('button', { name: 'Send to the owner' }));
+    const line = await screen.findByText('Sent. Thank you for helping.');
+    await waitFor(() => expect(document.activeElement).toBe(line));
+  });
+
+  it("does not announce 'new message' for the finder's own message", async () => {
+    api.publicCard.mockResolvedValue(card({ board: [] }));
+    api.sendReply.mockResolvedValue(undefined);
+    mount();
+    await screen.findByRole('heading', { name: 'Momo' });
+    api.publicBoard.mockResolvedValue({
+      isLost: false,
+      board: [{ kind: 'finder', at: new Date().toISOString(), message: 'I have your dog' }],
+    });
+    type('I have your dog');
+    fireEvent.click(screen.getByRole('button', { name: 'Send to the owner' }));
+    expect((await screen.findAllByText('I have your dog')).length).toBeGreaterThan(0);
+    await new Promise((r) => setTimeout(r, 400));
+    expect(
+      screen.getAllByRole('status').some((e) => e.textContent === 'New message on the board'),
+    ).toBe(false);
+  });
+});
+
+describe('the board refreshes while the page is open (QA-53 b)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+  const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+  const visibility = (state: 'visible' | 'hidden') =>
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state);
+
+  it('reads the board 30 s after the card (seeded, not at once), then every 30 s, never the card', async () => {
+    api.publicCard.mockResolvedValue(card({ board: [] }));
+    mount();
+    await screen.findByRole('heading', { name: 'Momo' });
+    await advance(20_000);
+    expect(api.publicBoard).not.toHaveBeenCalled();
+    await advance(11_000);
+    await waitFor(() => expect(api.publicBoard).toHaveBeenCalledTimes(1));
+    await advance(30_000);
+    await waitFor(() => expect(api.publicBoard).toHaveBeenCalledTimes(2));
+    expect(api.publicCard).toHaveBeenCalledTimes(1);
+    expect(api.publicBoard).toHaveBeenCalledWith('tok');
+  });
+
+  it('does not read while the page is hidden', async () => {
+    api.publicCard.mockResolvedValue(card({ board: [] }));
+    mount();
+    await screen.findByRole('heading', { name: 'Momo' });
+    visibility('hidden');
+    await advance(95_000);
+    expect(api.publicBoard).not.toHaveBeenCalled();
+  });
+
+  it('shows a new entry and announces it; the announcement clears after 5 s', async () => {
+    api.publicCard.mockResolvedValue(
+      card({ board: [{ kind: 'household', at: '2026-12-05T10:00:00.000Z', message: 'Call us' }] }),
+    );
+    mount();
+    await screen.findByText('Call us');
+    api.publicBoard.mockResolvedValue({
+      isLost: false,
+      board: [
+        { kind: 'household', at: '2026-12-05T10:00:00.000Z', message: 'Call us' },
+        { kind: 'household', at: '2026-12-05T10:01:00.000Z', message: 'We are on our way' },
+      ],
+    });
+    await advance(31_000);
+    expect(await screen.findByText('We are on our way')).toBeTruthy();
+    await waitFor(() =>
+      expect(
+        screen.getAllByRole('status').some((e) => e.textContent === 'New message on the board'),
+      ).toBe(true),
+    );
+    await advance(5_100);
+    await waitFor(() =>
+      expect(
+        screen.getAllByRole('status').some((e) => e.textContent === 'New message on the board'),
+      ).toBe(false),
+    );
+  });
+
+  it('announces a newer entry at the 50-entry cap, where the count does not change', async () => {
+    const at = (i: number) => new Date(Date.UTC(2026, 11, 5, 10, i)).toISOString();
+    const fifty = (from: number) =>
+      Array.from({ length: 50 }, (_, i) => ({
+        kind: 'finder' as const,
+        at: at(from + i),
+        message: `m${from + i}`,
+      }));
+    api.publicCard.mockResolvedValue(card({ board: fifty(0) }));
+    mount();
+    await screen.findByText('m49');
+    api.publicBoard.mockResolvedValue({ isLost: false, board: fifty(1) });
+    await advance(31_000);
+    expect(await screen.findByText('m50')).toBeTruthy();
+    await waitFor(() =>
+      expect(
+        screen.getAllByRole('status').some((e) => e.textContent === 'New message on the board'),
+      ).toBe(true),
+    );
+  });
+
+  it('announces the first message of an empty board, where the Messages card appears with it', async () => {
+    api.publicCard.mockResolvedValue(card({ board: [] }));
+    mount();
+    await screen.findByRole('heading', { name: 'Momo' });
+    api.publicBoard.mockResolvedValue({
+      isLost: false,
+      board: [{ kind: 'household', at: AT, message: 'Call us' }],
+    });
+    await advance(31_000);
+    expect(await screen.findByText('Call us')).toBeTruthy();
+    await waitFor(() =>
+      expect(
+        screen.getAllByRole('status').some((e) => e.textContent === 'New message on the board'),
+      ).toBe(true),
+    );
+  });
+
+  it('does not announce when the board did not change', async () => {
+    const board = [{ kind: 'household' as const, at: AT, message: 'Call us' }];
+    api.publicCard.mockResolvedValue(card({ board }));
+    mount();
+    await screen.findByText('Call us');
+    api.publicBoard.mockResolvedValue({ isLost: false, board });
+    await advance(31_000);
+    await waitFor(() => expect(api.publicBoard).toHaveBeenCalled());
+    expect(screen.getAllByRole('status').some((e) => e.textContent !== '')).toBe(false);
+  });
+
+  it('a refresh that turns isLost off removes the lost banner; one that turns it on shows it', async () => {
+    api.publicCard.mockResolvedValue(
+      card({ isLost: true, lostSince: '2026-12-01T00:00:00.000Z', lostMessage: 'Please call' }),
+    );
+    mount();
+    expect(await screen.findByText('Please call')).toBeTruthy();
+    api.publicBoard.mockResolvedValue({ isLost: false, board: [] });
+    await advance(31_000);
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(screen.queryByText('Please call')).toBeNull();
+    api.publicBoard.mockResolvedValue({
+      isLost: true,
+      board: [],
+      lostSince: '2026-12-05T00:00:00.000Z',
+      lostMessage: 'Lost again',
+    });
+    await advance(31_000);
+    expect(await screen.findByText('Lost again')).toBeTruthy();
+  });
+
+  it('a 404 shows the Gone state', async () => {
+    api.publicCard.mockResolvedValue(card({ board: [] }));
+    mount();
+    await screen.findByRole('heading', { name: 'Momo' });
+    api.publicBoard.mockResolvedValue(null);
+    await advance(31_000);
+    expect(await screen.findByText('This link is no longer active.')).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Momo' })).toBeNull();
+  });
+
+  it('a 404 while the form holds text keeps the form and the text, says so and disables Send', async () => {
+    api.publicCard.mockResolvedValue(card({ board: [] }));
+    mount();
+    const box = (await screen.findByLabelText(
+      'Message (anyone with this tag can read it)',
+    )) as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: 'I found your dog near the park' } });
+    api.publicBoard.mockResolvedValue(null);
+    await advance(31_000);
+    expect(await screen.findByText('This link is no longer active.')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Momo' })).toBeTruthy();
+    expect(box.value).toBe('I found your dog near the park');
+    expect(
+      (screen.getByRole('button', { name: 'Send to the owner' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect(api.sendReply).not.toHaveBeenCalled();
+  });
+
+  it('another error changes nothing and shows nothing', async () => {
+    api.publicCard.mockResolvedValue(
+      card({ board: [{ kind: 'household', at: AT, message: 'Call us' }] }),
+    );
+    mount();
+    await screen.findByText('Call us');
+    api.publicBoard.mockRejectedValue(new EmergencyError('rateLimited'));
+    await advance(31_000);
+    await waitFor(() => expect(api.publicBoard).toHaveBeenCalled());
+    expect(screen.getByText('Call us')).toBeTruthy();
+    expect(screen.queryByText('This could not be loaded.')).toBeNull();
+    expect(screen.queryByText('This link is no longer active.')).toBeNull();
+  });
+
+  describe('on the desktop tier', () => {
+    const scroller = (panel: HTMLElement, top: number) => {
+      Object.defineProperty(panel, 'scrollHeight', { configurable: true, get: () => 1000 });
+      Object.defineProperty(panel, 'clientHeight', { configurable: true, get: () => 400 });
+      panel.scrollTop = top;
+      fireEvent.scroll(panel);
+    };
+    const two = {
+      isLost: false,
+      board: [
+        { kind: 'household' as const, at: '2026-12-05T10:00:00.000Z', message: 'Call us' },
+        { kind: 'finder' as const, at: '2026-12-05T10:02:00.000Z', message: 'On my way' },
+      ],
+    };
+    beforeEach(() => {
+      vi.stubGlobal('matchMedia', (query: string) => ({
+        matches: query.includes('min-width: 860px'),
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+      }));
+    });
+
+    it('follows a new entry when the panel was within 24 px of its end', async () => {
+      api.publicCard.mockResolvedValue(
+        card({
+          board: [{ kind: 'household', at: '2026-12-05T10:00:00.000Z', message: 'Call us' }],
+        }),
+      );
+      const { container } = mount();
+      await screen.findByText('Call us');
+      const panel = container.querySelector('[data-area="board"]') as HTMLElement;
+      scroller(panel, 580);
+      api.publicBoard.mockResolvedValue(two);
+      await advance(31_000);
+      await screen.findByText('On my way');
+      await waitFor(() => expect(panel.scrollTop).toBe(1000));
+    });
+
+    it('keeps its position when the finder had scrolled up', async () => {
+      api.publicCard.mockResolvedValue(
+        card({
+          board: [{ kind: 'household', at: '2026-12-05T10:00:00.000Z', message: 'Call us' }],
+        }),
+      );
+      const { container } = mount();
+      await screen.findByText('Call us');
+      const panel = container.querySelector('[data-area="board"]') as HTMLElement;
+      scroller(panel, 100);
+      api.publicBoard.mockResolvedValue(two);
+      await advance(31_000);
+      await screen.findByText('On my way');
+      expect(panel.scrollTop).toBe(100);
+    });
+  });
+});
+
+describe("the live region and the finder's own message (DIS-petcare-018)", () => {
+  const type = (label: string, text: string) =>
+    fireEvent.change(screen.getByLabelText(label), { target: { value: text } });
+  const MESSAGE = 'Message (anyone with this tag can read it)';
+  const CONTACT = 'Your phone or email (optional)';
+  const sendButton = () => screen.getByRole('button', { name: 'Send to the owner' });
+  const announced = () =>
+    screen.getAllByRole('status').some((e) => e.textContent === 'New message on the board');
+  const refocus = async () => {
+    await act(async () => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+  };
+  const T0 = '2026-12-05T10:00:00.000Z';
+  const T1 = '2026-12-05T10:01:00.000Z';
+  const T2 = '2026-12-05T10:02:00.000Z';
+
+  it('renders the live region while the board is empty, and keeps the same element when the first entry comes', async () => {
+    api.publicCard.mockResolvedValue(card({ board: [] }));
+    const { container } = mount();
+    await screen.findByRole('heading', { name: 'Momo' });
+    const region = container.querySelector('p.vh[role="status"]');
+    expect(region).not.toBeNull();
+    api.publicBoard.mockResolvedValue({
+      isLost: false,
+      board: [{ kind: 'household', at: T1, message: 'Call us' }],
+    });
+    await refocus();
+    await screen.findByText('Call us');
+    expect(container.querySelector('p.vh[role="status"]')).toBe(region);
+    await waitFor(() => expect(region?.textContent).toBe('New message on the board'));
+  });
+
+  it("is silent for the finder's own message alone", async () => {
+    api.publicCard.mockResolvedValue(
+      card({ board: [{ kind: 'household', at: T0, message: 'Hi' }] }),
+    );
+    api.sendReply.mockResolvedValue(undefined);
+    mount();
+    await screen.findByText('Hi');
+    api.publicBoard.mockResolvedValue({
+      isLost: false,
+      board: [
+        { kind: 'household', at: T0, message: 'Hi' },
+        { kind: 'finder', at: T1, message: 'I have your dog' },
+      ],
+    });
+    type(MESSAGE, 'I have your dog\n');
+    fireEvent.click(sendButton());
+    await screen.findByText('A finder');
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(announced()).toBe(false);
+  });
+
+  it("announces a household note that arrives in the same refresh as the finder's message", async () => {
+    api.publicCard.mockResolvedValue(
+      card({ board: [{ kind: 'household', at: T0, message: 'Hi' }] }),
+    );
+    api.sendReply.mockResolvedValue(undefined);
+    mount();
+    await screen.findByText('Hi');
+    api.publicBoard.mockResolvedValue({
+      isLost: false,
+      board: [
+        { kind: 'household', at: T0, message: 'Hi' },
+        { kind: 'finder', at: T1, message: 'I have your dog' },
+        { kind: 'household', at: T2, message: 'We are coming' },
+      ],
+    });
+    type(MESSAGE, 'I have your dog');
+    fireEvent.click(sendButton());
+    await screen.findByText('We are coming');
+    await waitFor(() => expect(announced()).toBe(true));
+  });
+
+  it('a contact-only send does not silence a later entry from someone else', async () => {
+    api.publicCard.mockResolvedValue(
+      card({ board: [{ kind: 'household', at: T0, message: 'Hi' }] }),
+    );
+    api.sendReply.mockResolvedValue(undefined);
+    mount();
+    await screen.findByText('Hi');
+    api.publicBoard.mockResolvedValue({
+      isLost: false,
+      board: [
+        { kind: 'household', at: T0, message: 'Hi' },
+        { kind: 'household', at: T1, message: 'We are coming' },
+      ],
+    });
+    type(CONTACT, '+1 555 0100');
+    fireEvent.click(sendButton());
+    await screen.findByText('We are coming');
+    await waitFor(() => expect(announced()).toBe(true));
+  });
+
+  it('a second new entry within the 5 s resets the region first, so it is read again', async () => {
+    api.publicCard.mockResolvedValue(
+      card({ board: [{ kind: 'household', at: T0, message: 'Hi' }] }),
+    );
+    const { container } = mount();
+    await screen.findByText('Hi');
+    const region = container.querySelector('p.vh[role="status"]') as HTMLElement;
+    const seen: string[] = [];
+    new MutationObserver(() => seen.push(region.textContent ?? '')).observe(region, {
+      childList: true,
+      characterData: true,
+      subtree: true,
+    });
+    api.publicBoard.mockResolvedValue({
+      isLost: false,
+      board: [
+        { kind: 'household', at: T0, message: 'Hi' },
+        { kind: 'household', at: T1, message: 'One' },
+      ],
+    });
+    await refocus();
+    await waitFor(() => expect(region.textContent).toBe('New message on the board'));
+    api.publicBoard.mockResolvedValue({
+      isLost: false,
+      board: [
+        { kind: 'household', at: T0, message: 'Hi' },
+        { kind: 'household', at: T1, message: 'One' },
+        { kind: 'household', at: T2, message: 'Two' },
+      ],
+    });
+    await refocus();
+    await screen.findByText('Two');
+    await waitFor(() => expect(seen.filter((x) => x !== '')).toHaveLength(2));
+    expect(seen.slice(0, seen.indexOf('', 1) + 1)).toContain('');
+    expect(region.textContent).toBe('New message on the board');
+  });
+
+  it('reads the board on window focus, and still reads the card once', async () => {
+    api.publicCard.mockResolvedValue(card({ board: [] }));
+    mount();
+    await screen.findByRole('heading', { name: 'Momo' });
+    expect(api.publicBoard).not.toHaveBeenCalled();
+    await refocus();
+    await waitFor(() => expect(api.publicBoard).toHaveBeenCalledTimes(1));
+    expect(api.publicCard).toHaveBeenCalledTimes(1);
+  });
+
+  it('a 404 with only contact typed keeps the form, and Send points at the notice', async () => {
+    api.publicCard.mockResolvedValue(card({ board: [] }));
+    mount();
+    await screen.findByRole('heading', { name: 'Momo' });
+    type(CONTACT, '+1 555 0100');
+    api.publicBoard.mockResolvedValue(null);
+    await refocus();
+    const notice = await screen.findByText('This link is no longer active.');
+    expect(screen.getByRole('heading', { name: 'Momo' })).toBeTruthy();
+    const button = sendButton() as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    expect(notice.closest('[role="status"]')?.id).toBe(button.getAttribute('aria-describedby'));
+  });
+
+  it('a 429 and then a 404 clears the stale error and disables Share my location (D-4)', async () => {
+    api.publicCard.mockResolvedValue(card({ board: [] }));
+    api.sendReply.mockRejectedValue(new EmergencyError('rateLimited'));
+    mount();
+    await screen.findByRole('heading', { name: 'Momo' });
+    type(MESSAGE, 'I have your dog');
+    fireEvent.click(sendButton());
+    expect((await screen.findByRole('alert')).textContent).toMatch(/Too many messages/);
+    api.publicBoard.mockResolvedValue(null);
+    await refocus();
+    await screen.findByText('This link is no longer active.');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByText(/Too many messages/)).toBeNull();
+    expect(
+      (screen.getByRole('button', { name: 'Share my location' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect((sendButton() as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('a 404 with only a location shared goes to the Gone page (a location is not typed text)', async () => {
+    Object.defineProperty(navigator, 'geolocation', {
+      configurable: true,
+      value: {
+        getCurrentPosition: (ok: (p: unknown) => void) =>
+          ok({ coords: { latitude: 1, longitude: 2, accuracy: 10 } }),
+      },
+    });
+    api.publicCard.mockResolvedValue(card({ board: [] }));
+    mount();
+    await screen.findByRole('heading', { name: 'Momo' });
+    fireEvent.click(screen.getByRole('button', { name: /Share my location/ }));
+    await screen.findByText(/Location added/);
+    api.publicBoard.mockResolvedValue(null);
+    await refocus();
+    expect(await screen.findByText('This link is no longer active.')).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Momo' })).toBeNull();
+  });
+
+  it('a 404 right after a send goes to the Gone page: sent text is not unsent text', async () => {
+    api.publicCard.mockResolvedValue(card({ board: [] }));
+    api.sendReply.mockResolvedValue(undefined);
+    mount();
+    await screen.findByRole('heading', { name: 'Momo' });
+    api.publicBoard.mockResolvedValue(null);
+    type(MESSAGE, 'I have your dog');
+    fireEvent.click(sendButton());
+    expect(await screen.findByText('This link is no longer active.')).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Momo' })).toBeNull();
   });
 });
