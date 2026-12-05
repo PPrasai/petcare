@@ -128,11 +128,11 @@ const PLAN: FlowPlan = {
 /** The pet's emergency card: what a finder sees, lost mode, and the public link with its QR. */
 export function EmergencyPanel({
   pet,
-  snapshot = { newSince: null, news: null },
+  snapshot,
 }: {
   pet: StoredRecord;
   /** The news snapshot S-33 took for this pet (SPEC-petcare-003 5.9.2). */
-  snapshot?: NewsSnapshot;
+  snapshot: NewsSnapshot;
 }) {
   const petId = pet.id;
   const petName = String(pet.data.name);

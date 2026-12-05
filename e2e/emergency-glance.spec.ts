@@ -214,6 +214,9 @@ test('the Emergency tab opens the pet with news, shows it and clears the dot (P1
   await page.getByRole('button', { name: 'Create link' }).click();
   const link = (await page.getByTestId('emergency-link').textContent()) ?? '';
   await waitSynced(page);
+  // Leave S-33 so no poll or focus refetch there can mark the news seen before Home reads it.
+  await page.goto('/');
+  await expect(page.getByTestId('pet-row').first()).toBeVisible();
 
   // A finder writes to Zuzu's tag from a second context.
   const context = await browser.newContext({ baseURL });
@@ -253,6 +256,7 @@ test('the Emergency tab opens the pet with news, shows it and clears the dot (P1
   // The line and the pill stay for this visit, although the news is marked seen.
   await expect(hero).toHaveText('Tag opened · 1 new message');
   await expect(pills).toHaveCount(2);
+  await expect(page).toHaveURL(/\/emergency$/);
 
   await page.getByRole('link', { name: 'Home', exact: true }).first().click();
   await expect(zuzu).toBeVisible();

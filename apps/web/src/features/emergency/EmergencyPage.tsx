@@ -5,7 +5,7 @@ import { t } from '../../i18n/t';
 import { Card, Chip, EmptyState, PageHeader } from '../../ui';
 import { PetAvatar } from '../shared/PetAvatar';
 import type { NewsSnapshot } from '../shared/pet-flags';
-import { newsOf, useEmergencySummary } from '../shared/pet-flags';
+import { newsOf, useEmergencySummary, useLostPetIds } from '../shared/pet-flags';
 import { useWideScreen } from '../shared/use-wide-screen';
 import { useHouseholdId } from '../shared/permissions';
 import { useServices } from '../shared/services-context';
@@ -22,7 +22,7 @@ const EPOCH = '1970-01-01T00:00:00.000Z';
  * summary has been read again (SPEC-petcare-003 5.9.2).
  */
 export function EmergencyPage({ petId }: { petId?: string | undefined }) {
-  const { pets, emergency } = useServices();
+  const { pets } = useServices();
   const householdId = useHouseholdId();
   const navigate = useNavigate();
   const wide = useWideScreen();
@@ -38,18 +38,16 @@ export function EmergencyPage({ petId }: { petId?: string | undefined }) {
   // The summary is read again when S-33 opens; the choice and the news snapshot wait for that read
   // to settle (or 3 s, for an offline phone), and use what the cache holds then.
   const summary = useEmergencySummary(false, true);
-  const lostIds = useQuery({
-    queryKey: ['emergencyCard', householdId, 'lost'],
-    queryFn: () => emergency.lostPetIds(householdId),
-    enabled: householdId !== '',
-  });
+  const lostIds = useLostPetIds();
   const [capped, setCapped] = useState(false);
   useEffect(() => {
     const timer = setTimeout(() => setCapped(true), SUMMARY_WAIT_MS);
     return () => clearTimeout(timer);
   }, []);
   const fresh = !summary.isFetching || capped;
-  const cards = summary.data?.cards ?? [];
+  // A read that settled with an error means nothing is new, even with news in the cache; only the
+  // 3 s cap with the read still pending falls back to the cache (SPEC-petcare-003 5.9.2, IF-010).
+  const cards = summary.isError ? [] : (summary.data?.cards ?? []);
   const [picked, setPicked] = useState<string | null>(null);
   if (!named && picked === null && choices.length > 0 && list.isSuccess && fresh) {
     if (!lostIds.isPending || capped) {

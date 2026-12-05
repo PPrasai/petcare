@@ -69,8 +69,7 @@ export function StripNews({
         .flatMap((p) => {
           const news = byPet.get(p.id);
           return news ? [{ id: p.id, text: newsText(news), name: p.name }] : [];
-        })
-        .filter((line) => line.text !== '');
+        });
   if (lines.length === 0) return null;
   return (
     <div className="stack">

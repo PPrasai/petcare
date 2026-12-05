@@ -73,6 +73,17 @@ export function useEmergencySummaryPoll(): void {
   useEmergencySummary(true);
 }
 
+/** The ids of the household's lost pets, from the emergency cards synced to this device. */
+export function useLostPetIds() {
+  const { emergency } = useServices();
+  const householdId = useHouseholdId();
+  return useQuery({
+    queryKey: ['emergencyCard', householdId, 'lost'],
+    queryFn: () => emergency.lostPetIds(householdId),
+    enabled: householdId !== '',
+  });
+}
+
 /**
  * The flags every place that shows a pet draws from. `lost` comes from the emergency cards synced
  * to this device, so it works offline. One query serves every caller; the runtime invalidates
@@ -81,7 +92,7 @@ export function useEmergencySummaryPoll(): void {
  * null, never an error.
  */
 export function usePetFlags(petId: string, record?: { data: Record<string, unknown> }): PetFlags {
-  const { emergency, pets } = useServices();
+  const { pets } = useServices();
   const householdId = useHouseholdId();
   // The pet itself: handed in by a caller that has it, else read from the household's pet list
   // (one shared cache entry).
@@ -92,11 +103,7 @@ export function usePetFlags(petId: string, record?: { data: Record<string, unkno
   });
   const data = record?.data ?? petList.data?.find((p) => p.id === petId)?.data;
   const passed = Boolean(data?.archivedAt) && data?.archivedReason === 'deceased';
-  const lostIds = useQuery({
-    queryKey: ['emergencyCard', householdId, 'lost'],
-    queryFn: () => emergency.lostPetIds(householdId),
-    enabled: householdId !== '',
-  });
+  const lostIds = useLostPetIds();
   // These observers read on focus and when stale; the 60 s poll belongs to one observer, the
   // app shell's (`useEmergencySummaryPoll`), so one summary GET a minute is sent, not one per pet.
   const summary = useEmergencySummary(false);

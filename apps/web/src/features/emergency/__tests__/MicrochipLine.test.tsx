@@ -49,7 +49,7 @@ function Harness({ initial }: { initial: StoredRecord }) {
   update.mockImplementation(async (_id: string, values: { microchipId: string }) => {
     setPet(petWith({ microchipId: values.microchipId }));
   });
-  return <EmergencyPanel pet={pet} />;
+  return <EmergencyPanel pet={pet} snapshot={{ newSince: null, news: null }} />;
 }
 
 function mount(pet: StoredRecord, role: 'owner' | 'viewer' = 'owner') {

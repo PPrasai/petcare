@@ -6,7 +6,7 @@ import {
   createRootRoute,
   createRouter,
 } from '@tanstack/react-router';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_PREFERENCES } from '@petcare/domain';
 import { petToForm } from '../../../application/pet-form';
@@ -100,7 +100,12 @@ function mount({
   client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   if (seed) client.setQueryData(['emergency-summary', 'h1'], seed);
   const root = createRootRoute({
-    component: () => <EmergencyPage {...(petId ? { petId } : {})} />,
+    validateSearch: (search: Record<string, unknown>) =>
+      typeof search.pet === 'string' ? { pet: search.pet } : {},
+    component: function Page() {
+      const chosen = root.useSearch().pet ?? petId;
+      return <EmergencyPage {...(chosen ? { petId: chosen } : {})} />;
+    },
   });
   const router = createRouter({
     routeTree: root,
@@ -267,10 +272,40 @@ describe('news snapshot (P1-2.2)', () => {
     expect(heroLine()).toBeNull();
   });
 
+  it('uses no news when the mount read fails, even with news in the cache (IF-010)', async () => {
+    summary.mockRejectedValue(new Error('offline'));
+    mount({ petId: 'p2', seed: { cards: [news('p2')] } });
+    await waitFor(() => expect(markSeen).toHaveBeenCalledWith('c-p2', T1));
+    expect(heroLine()).toBeNull();
+    expect(document.querySelector('.pill.new')).toBeNull();
+  });
+
   it('has no hero line in demo mode, and picks the first pet without waiting', async () => {
     mount({ demo: true });
     expect(await shown()).toBe('Abe');
+    await act(async () => undefined);
     expect(summary).not.toHaveBeenCalled();
+    expect(markSeen).not.toHaveBeenCalled();
+    expect(heroLine()).toBeNull();
+  });
+
+  it('retakes the snapshot when another pet is chosen, and again when switching back', async () => {
+    summary.mockResolvedValue({ cards: [news('p2')] });
+    mount();
+    expect(await shown()).toBe('Zed');
+    await waitFor(() => expect(heroLine()?.textContent).toBe('1 new message'));
+    await waitFor(() => expect(markSeen).toHaveBeenCalledWith('c-p2', T1));
+    summary.mockResolvedValue(NONE);
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ['emergency-summary'] });
+    });
+    markSeen.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Abe' }));
+    expect(await screen.findByRole('heading', { level: 2, name: 'Abe' })).toBeTruthy();
+    expect(heroLine()).toBeNull();
+    await waitFor(() => expect(markSeen).toHaveBeenCalledWith('c-p1', T1));
+    fireEvent.click(screen.getByRole('button', { name: 'Zed' }));
+    expect(await screen.findByRole('heading', { level: 2, name: 'Zed' })).toBeTruthy();
     expect(heroLine()).toBeNull();
   });
 });
