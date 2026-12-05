@@ -1431,6 +1431,13 @@
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
+  /* The finder's contact and map links are rows' controls: 44 px tall (QA-40 rule 5). */
+  .line .reply a {
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+    min-height: 44px;
+  }
   /* S-04 Messages (SPEC-petcare-003 5.6.6) */
   ul.msgs {
     list-style: none;
@@ -3316,6 +3323,9 @@
     }
     a.news::after {
       inset: -8px 0;
+    }
+    .line .reply a {
+      min-height: 32px;
     }
   }
 }
