@@ -8,6 +8,7 @@ import type { EmergencyActivity as Activity } from '../../../application/ports/e
 import type { Services } from '../../../application/services';
 import { useSessionStore } from '../../../state/session';
 import { ServicesProvider } from '../../shared/services-context';
+import { useEmergencySummaryPoll } from '../../shared/pet-flags';
 import { EmergencyActivity, useComposerDrafts } from '../EmergencyActivity';
 
 // QA-52 (b), SPEC-petcare-003 5.7.2 and 5.7.5: marking seen, and Reply.
@@ -261,5 +262,47 @@ describe('Reply', () => {
     mount();
     await screen.findByTestId('emergency-activity');
     expect(screen.queryByRole('button', { name: 'Reply on the tag page' })).toBeNull();
+  });
+});
+
+// QA-61 (b), SPEC-petcare-003 5.9.3 P1-3.3: a push refreshes at once, so the timers only need to
+// run while the page is looked at, and a reopened S-33 never shows the list it last had.
+describe('query options for live push', () => {
+  it('the activity query refetches on every mount and window focus', async () => {
+    mount();
+    await waitFor(() => expect(api.listActivity).toHaveBeenCalled());
+    const options = client.getQueryCache().find({ queryKey: ['emergency-activity', 'c1'] })
+      ?.observers[0]?.options;
+    expect(options?.refetchOnMount).toBe('always');
+    expect(options?.refetchOnWindowFocus).toBe('always');
+  });
+
+  it('the activity list is read again when S-33 is reopened, whatever the stale time', async () => {
+    const view = mount();
+    await waitFor(() => expect(api.listActivity).toHaveBeenCalledTimes(1));
+    view.unmount();
+    view.remount();
+    await waitFor(() => expect(api.listActivity).toHaveBeenCalledTimes(2));
+  });
+
+  it('the summary polls only while the page is visible', async () => {
+    const summary = vi.fn().mockResolvedValue({ cards: [] });
+    function Poll() {
+      useEmergencySummaryPoll();
+      return null;
+    }
+    const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queries}>
+        <ServicesProvider value={{ emergency: { summary } } as unknown as Services}>
+          <Poll />
+        </ServicesProvider>
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(summary).toHaveBeenCalled());
+    const options = queries.getQueryCache().find({ queryKey: ['emergency-summary', 'h1'] })
+      ?.observers[0]?.options;
+    expect(options?.refetchInterval).toBe(60_000);
+    expect(options?.refetchIntervalInBackground).toBe(false);
   });
 });

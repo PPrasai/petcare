@@ -38,6 +38,8 @@ function useEmergencySummary(poll: boolean) {
     enabled: householdId !== '' && !demo,
     refetchOnWindowFocus: true,
     refetchInterval: poll ? 60_000 : false,
+    // A push refreshes it at once (SPEC-petcare-003 5.9.3); the timer only runs while looked at.
+    refetchIntervalInBackground: false,
     staleTime: 30_000,
     retry: false,
   });

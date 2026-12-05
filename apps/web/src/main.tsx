@@ -3,7 +3,9 @@ import { createRoot } from 'react-dom/client';
 import './styles.css';
 import { App } from './app/App';
 import { registerServiceWorker } from './app/pwa';
+import { installPushMessages } from './app/push-messages';
 import { createRuntime } from './app/runtime';
+import { router } from './app/router';
 import { startBrowserTelemetry } from './app/telemetry';
 import { useSessionStore } from './state/session';
 
@@ -27,3 +29,4 @@ createRoot(container).render(
   </StrictMode>,
 );
 registerServiceWorker();
+installPushMessages(runtime.queryClient, router);
