@@ -1,16 +1,28 @@
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
+import { useEffect, useState } from 'react';
 import { t } from '../../i18n/t';
 import { Card, Chip, EmptyState, PageHeader } from '../../ui';
 import { PetAvatar } from '../shared/PetAvatar';
+import type { NewsSnapshot } from '../shared/pet-flags';
+import { newsOf, useEmergencySummary } from '../shared/pet-flags';
 import { useWideScreen } from '../shared/use-wide-screen';
 import { useHouseholdId } from '../shared/permissions';
 import { useServices } from '../shared/services-context';
 import { EmergencyPanel } from './EmergencyPanel';
 
-/** Every pet's emergency card in one place (CAP-11). `?pet=` picks the pet shown. */
+/** After this long the page stops waiting for the summary and uses what the cache holds. */
+const SUMMARY_WAIT_MS = 3000;
+/** `newSince` of a card that was never seen: every scan and reply is new. */
+const EPOCH = '1970-01-01T00:00:00.000Z';
+
+/**
+ * Every pet's emergency card in one place (CAP-11). `?pet=` picks the pet shown; without it, the
+ * first pet with news, else the first lost pet, else the first pet, chosen once per visit after the
+ * summary has been read again (SPEC-petcare-003 5.9.2).
+ */
 export function EmergencyPage({ petId }: { petId?: string | undefined }) {
-  const { pets } = useServices();
+  const { pets, emergency } = useServices();
   const householdId = useHouseholdId();
   const navigate = useNavigate();
   const wide = useWideScreen();
@@ -22,7 +34,47 @@ export function EmergencyPage({ petId }: { petId?: string | undefined }) {
   const choices = (list.data ?? []).filter((p) => !p.data.archivedAt);
   // An archived pet is shown when `?pet=` names it (its banner links here); the chips stay active-only.
   const named = (list.data ?? []).find((p) => p.id === petId && p.deletedAt === null);
-  const pet = named ?? choices[0];
+
+  // The summary is read again when S-33 opens; the choice and the news snapshot wait for that read
+  // to settle (or 3 s, for an offline phone), and use what the cache holds then.
+  const summary = useEmergencySummary(false, true);
+  const lostIds = useQuery({
+    queryKey: ['emergencyCard', householdId, 'lost'],
+    queryFn: () => emergency.lostPetIds(householdId),
+    enabled: householdId !== '',
+  });
+  const [capped, setCapped] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setCapped(true), SUMMARY_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  const fresh = !summary.isFetching || capped;
+  const cards = summary.data?.cards ?? [];
+  const [picked, setPicked] = useState<string | null>(null);
+  if (!named && picked === null && choices.length > 0 && list.isSuccess && fresh) {
+    if (!lostIds.isPending || capped) {
+      const withNews = choices.find((p) => newsOf(cards.find((c) => c.petId === p.id)));
+      const lost = choices.find((p) => lostIds.data?.includes(p.id));
+      setPicked((withNews ?? lost ?? choices[0])?.id ?? null);
+    }
+  }
+  const pet = named ?? choices.find((p) => p.id === picked) ?? (picked ? choices[0] : undefined);
+  const waiting = !pet && choices.length > 0;
+
+  // The snapshot of the shown pet's news, taken once and kept until the page is left or another pet
+  // is chosen: the seen request and later refetches do not change what this visit shows.
+  const [snap, setSnap] = useState<{ petId: string; value: NewsSnapshot } | null>(null);
+  if (pet && fresh && snap?.petId !== pet.id) {
+    const entry = cards.find((c) => c.petId === pet.id);
+    const news = newsOf(entry);
+    setSnap({
+      petId: pet.id,
+      value:
+        entry && news ? { newSince: entry.seenAt ?? EPOCH, news } : { newSince: null, news: null },
+    });
+  }
+  const snapshot: NewsSnapshot =
+    pet && snap?.petId === pet.id ? snap.value : { newSince: undefined, news: null };
 
   const chips =
     choices.length > 1 ? (
@@ -64,7 +116,12 @@ export function EmergencyPage({ petId }: { petId?: string | undefined }) {
         none
       )}
       {wide ? null : chips}
-      {pet ? <EmergencyPanel key={pet.id} pet={pet} /> : null}
+      {waiting ? (
+        <Card>
+          <EmptyState busy>{t('ui.loading')}</EmptyState>
+        </Card>
+      ) : null}
+      {pet ? <EmergencyPanel key={pet.id} pet={pet} snapshot={snapshot} /> : null}
     </>
   );
 }

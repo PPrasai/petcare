@@ -26,6 +26,8 @@ import { useHealthList, useToday } from '../health/hooks';
 import { PetEditSheet } from '../pets/PetOverview';
 import { LinkQr } from '../shared/LinkQr';
 import { PetAvatar } from '../shared/PetAvatar';
+import { newsText } from '../shared/PetFlags';
+import type { NewsSnapshot } from '../shared/pet-flags';
 import { useDemo } from '../shared/demo';
 import { Flow } from '../shared/Flow';
 import type { FlowPlan } from '../shared/Flow';
@@ -124,7 +126,14 @@ const PLAN: FlowPlan = {
 };
 
 /** The pet's emergency card: what a finder sees, lost mode, and the public link with its QR. */
-export function EmergencyPanel({ pet }: { pet: StoredRecord }) {
+export function EmergencyPanel({
+  pet,
+  snapshot = { newSince: null, news: null },
+}: {
+  pet: StoredRecord;
+  /** The news snapshot S-33 took for this pet (SPEC-petcare-003 5.9.2). */
+  snapshot?: NewsSnapshot;
+}) {
   const petId = pet.id;
   const petName = String(pet.data.name);
   const { emergency, measurements } = useServices();
@@ -303,6 +312,7 @@ export function EmergencyPanel({ pet }: { pet: StoredRecord }) {
           <h2 ref={heading} tabIndex={-1}>
             {petName}
           </h2>
+          {snapshot.news ? <p className="news">{newsText(snapshot.news)}</p> : null}
           {breed ? <span className="muted">{breed}</span> : null}
           <span className="chip-id">
             {microchip ? (
@@ -485,7 +495,9 @@ export function EmergencyPanel({ pet }: { pet: StoredRecord }) {
   );
   // Shown while a link exists, to every member who can read the card (SPEC-petcare-003 5.6.4).
   const activityPanel =
-    linkState && !demo ? <EmergencyActivity cardId={cardId} wide={wide} drafts={drafts} /> : null;
+    linkState && !demo ? (
+      <EmergencyActivity cardId={cardId} wide={wide} drafts={drafts} newSince={snapshot.newSince} />
+    ) : null;
   const previewPanel = (
     <Card data-area="preview">
       <SectionHeader

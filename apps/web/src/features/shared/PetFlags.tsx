@@ -1,10 +1,11 @@
 import { Link } from '@tanstack/react-router';
 import { t } from '../../i18n/t';
 import type { PetNews } from './pet-flags';
-import { usePetFlags } from './pet-flags';
+import { newsOf, useEmergencySummary, usePetFlags } from './pet-flags';
+import { useWideScreen } from './use-wide-screen';
 
 /** The non-zero parts of the news, joined by " · " (SPEC-petcare-003 5.7.1). */
-function newsText(news: PetNews): string {
+export function newsText(news: PetNews): string {
   const parts: string[] = [];
   if (news.scans > 0) {
     parts.push(
@@ -39,6 +40,47 @@ export function NewsLine({ petId, mode = 'text' }: { petId: string; mode?: 'text
     );
   }
   return <span className="news">{text}</span>;
+}
+
+/**
+ * Under the profile's pet strip: one link for each other pet that has news, to that pet's S-33
+ * ("Momo: 1 new message"). Nothing from 860 px, where the strip is hidden and the sidebar shows each
+ * pet's dot (SPEC-petcare-003 5.9.2).
+ */
+export function StripNews({
+  petId,
+  pets,
+}: {
+  petId: string;
+  pets: readonly { id: string; name: string }[];
+}) {
+  const wide = useWideScreen();
+  const summary = useEmergencySummary(false);
+  const byPet = new Map(
+    (summary.data?.cards ?? []).flatMap((c) => {
+      const news = newsOf(c);
+      return news ? [[c.petId, news] as const] : [];
+    }),
+  );
+  const lines = wide
+    ? []
+    : pets
+        .filter((p) => p.id !== petId)
+        .flatMap((p) => {
+          const news = byPet.get(p.id);
+          return news ? [{ id: p.id, text: newsText(news), name: p.name }] : [];
+        })
+        .filter((line) => line.text !== '');
+  if (lines.length === 0) return null;
+  return (
+    <div className="stack">
+      {lines.map((line) => (
+        <Link key={line.id} to="/emergency" search={{ pet: line.id }} className="news">
+          {t('pet.newsFor', { name: line.name, news: line.text })}
+        </Link>
+      ))}
+    </div>
+  );
 }
 
 /**

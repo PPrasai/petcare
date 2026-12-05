@@ -41,8 +41,13 @@ const activity = (over: Partial<Activity> = {}): Activity => ({
 let client: QueryClient;
 let invalidate: MockInstance<QueryClient['invalidateQueries']>;
 
+// `null`: no news snapshot to show (marking seen runs); `undefined`: not taken yet.
+let since: string | null | undefined = null;
+
 function Host({ id }: { id: string }) {
-  return <EmergencyActivity cardId={id} wide={false} drafts={useComposerDrafts()} />;
+  return (
+    <EmergencyActivity cardId={id} wide={false} drafts={useComposerDrafts()} newSince={since} />
+  );
 }
 
 function mount(cardId = 'c1') {
@@ -80,6 +85,7 @@ function visibility(state: 'visible' | 'hidden') {
 }
 
 beforeEach(() => {
+  since = null;
   api.listActivity.mockReset();
   api.markSeen.mockReset();
   api.markSeen.mockResolvedValue(undefined);
@@ -218,6 +224,82 @@ describe('marking seen', () => {
     mount();
     await screen.findByTestId('emergency-activity');
     expect(api.markSeen).not.toHaveBeenCalled();
+  });
+});
+
+// SPEC-petcare-003 5.9.2, P1-2.5: the "New" labels and the wait for the news snapshot.
+describe('news snapshot', () => {
+  const pills = () =>
+    [...document.querySelectorAll('ul[data-testid] li')].map((li) => ({
+      text: li.textContent ?? '',
+      pill: li.querySelector('span.pill.new')?.textContent ?? null,
+    }));
+  const mixed = () =>
+    api.listActivity.mockResolvedValue(
+      activity({
+        scans: [
+          { at: T1, device: 'iphone' },
+          { at: T3, device: 'android' },
+        ],
+        replies: [reply('r1', T2, 'Old reply'), reply('r2', T3, 'Newer reply')],
+        notes: [{ id: 'n1', at: T3, message: 'A household note' }],
+      }),
+    );
+
+  it('labels the scans and replies after the time, and never a note', async () => {
+    since = T2;
+    mixed();
+    mount();
+    await screen.findByText('Newer reply');
+    const rows = pills();
+    expect(rows).toHaveLength(5);
+    const labelled = rows.filter((r) => r.pill === 'New').map((r) => r.text);
+    expect(labelled).toHaveLength(2);
+    expect(labelled.some((text) => text.includes('Newer reply'))).toBe(true);
+    expect(labelled.some((text) => text.includes('Tag opened'))).toBe(true);
+    expect(rows.find((r) => r.text.includes('A household note'))?.pill).toBeNull();
+    expect(rows.find((r) => r.text.includes('Old reply'))?.pill).toBeNull();
+  });
+
+  it('labels every scan and reply, and no note, for the epoch', async () => {
+    since = '1970-01-01T00:00:00.000Z';
+    mixed();
+    mount();
+    await screen.findByText('Newer reply');
+    const rows = pills();
+    expect(rows.filter((r) => r.pill === 'New')).toHaveLength(4);
+    expect(rows.find((r) => r.text.includes('A household note'))?.pill).toBeNull();
+  });
+
+  it('labels nothing and marks seen when the snapshot is null', async () => {
+    since = null;
+    mixed();
+    mount();
+    await screen.findByText('Newer reply');
+    expect(document.querySelector('.pill.new')).toBeNull();
+    await waitFor(() => expect(api.markSeen).toHaveBeenCalledWith('c1', T3));
+  });
+
+  it('labels nothing and does not mark seen while the snapshot is undefined', async () => {
+    since = undefined;
+    mixed();
+    mount();
+    await screen.findByText('Newer reply');
+    await act(async () => undefined);
+    expect(document.querySelector('.pill.new')).toBeNull();
+    expect(api.markSeen).not.toHaveBeenCalled();
+  });
+
+  it('marks seen when the snapshot arrives, and keeps the labels after it', async () => {
+    since = undefined;
+    mixed();
+    const view = mount();
+    await screen.findByText('Newer reply');
+    expect(api.markSeen).not.toHaveBeenCalled();
+    since = T2;
+    view.rerenderFor('c1');
+    await waitFor(() => expect(api.markSeen).toHaveBeenCalledWith('c1', T3));
+    expect(document.querySelectorAll('.pill.new')).toHaveLength(2);
   });
 });
 

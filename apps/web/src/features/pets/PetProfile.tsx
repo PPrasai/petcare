@@ -10,7 +10,7 @@ import { EmptyState, Icon, Pill, Tabs, panelId, tabId } from '../../ui';
 import type { TabItem } from '../../ui';
 import { useHealthList } from '../health/hooks';
 import { PetAvatar } from '../shared/PetAvatar';
-import { LostPill, NewsLine, PassedLabel } from '../shared/PetFlags';
+import { LostPill, NewsLine, PassedLabel, StripNews } from '../shared/PetFlags';
 import { usePetFlags } from '../shared/pet-flags';
 import { useCan, useHouseholdId } from '../shared/permissions';
 import { useServices } from '../shared/services-context';
@@ -163,6 +163,7 @@ export function PetProfile({ petId, tab, onTab, headingLevel, strip }: PetProfil
           ))}
         </nav>
       ) : null}
+      <StripNews petId={petId} pets={strip} />
       <div className="ph" ref={header}>
         <PetAvatar pet={record} size={wide ? 64 : 96} badge={photo.badge} labelled />
         <div className="meta">

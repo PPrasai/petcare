@@ -187,3 +187,69 @@ test('lost shows on Home, the sidebar and the profile; news shows until S-33 is 
     await second.close();
   }
 });
+
+// SPEC-petcare-003 5.9.2, P1-2.4 (UQ-23): with two pets, the Emergency tab opens the pet that has
+// news, shows what is new, and marks it seen. Momo sorts first; the news is on Zuzu.
+test('the Emergency tab opens the pet with news, shows it and clears the dot (P1-2.4)', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(300_000);
+  page.setDefaultTimeout(20_000);
+  const baseURL = String(test.info().project.use.baseURL);
+  await signUp(page, 'glance-news');
+  await addPet(page, 'Momo');
+  await addPet(page, 'Zuzu');
+
+  // Zuzu's card and link, made on S-33 for Zuzu (the profile's Emergency card link carries ?pet=).
+  await page.getByRole('link', { name: 'Emergency card' }).click();
+  await expect(page).toHaveURL(/\/emergency\?pet=/);
+  await expect(page.getByRole('heading', { level: 2, name: 'Zuzu' })).toBeVisible();
+  await page.getByRole('button', { name: 'Set up card' }).click();
+  await page.getByLabel('My phone number', { exact: true }).check();
+  await page.getByLabel('Phone number to show').fill('+1 555 0100');
+  await page.getByRole('button', { name: 'Save card' }).click();
+  await expect(page.locator('.toast').filter({ hasText: 'Saved.' })).toBeVisible();
+  await waitSynced(page);
+  await page.getByRole('button', { name: 'Create link' }).click();
+  const link = (await page.getByTestId('emergency-link').textContent()) ?? '';
+  await waitSynced(page);
+
+  // A finder writes to Zuzu's tag from a second context.
+  const context = await browser.newContext({ baseURL });
+  try {
+    const finder = await context.newPage();
+    await finder.goto(new URL(link).pathname);
+    await expect(finder.getByRole('heading', { level: 1, name: 'Zuzu' })).toBeVisible();
+    await finder.getByLabel('Message (anyone with this tag can read it)').fill('Found her');
+    await finder.getByRole('button', { name: 'Send to the owner' }).click();
+    await expect(finder.getByText('Sent. Thank you for helping.')).toBeVisible();
+  } finally {
+    await context.close();
+  }
+
+  // Home reads the summary on load: Zuzu has the dot, Momo does not.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  const zuzu = page.getByTestId('pet-row').filter({ hasText: 'Zuzu' });
+  const momo = page.getByTestId('pet-row').filter({ hasText: 'Momo' });
+  await expect(zuzu.locator('.ndot')).toBeVisible();
+  await expect(momo).toBeVisible();
+  await expect(momo.locator('.ndot')).toHaveCount(0);
+
+  // The nav's Emergency tab (no ?pet=) opens Zuzu, not Momo.
+  const seen = seenResponse(page);
+  await page.getByRole('link', { name: 'Emergency', exact: true }).first().click();
+  await expect(page).toHaveURL(/\/emergency$/);
+  await expect(page.getByRole('heading', { level: 2, name: 'Zuzu' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'Momo' })).toHaveCount(0);
+  await expect(page.locator('.emhero p.news')).toHaveText('1 new message');
+  await expect(page.locator('[data-area="activity"] .pill.new')).toHaveText('New');
+  expect((await seen).status()).toBe(204);
+  // The line and the pill stay for this visit, although the news is marked seen.
+  await expect(page.locator('.emhero p.news')).toHaveText('1 new message');
+
+  await page.getByRole('link', { name: 'Home', exact: true }).first().click();
+  await expect(zuzu).toBeVisible();
+  await expect(page.locator('.ndot')).toHaveCount(0);
+});

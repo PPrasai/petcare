@@ -51,14 +51,40 @@ interface Actions {
   reply: () => void;
 }
 
-function EntryLine({ entry, now, actions }: { entry: Entry; now: Date; actions: Actions }) {
+/** The "New" label after a title (SPEC-petcare-003 5.9.2). */
+function NewPill() {
+  return (
+    <>
+      {' '}
+      <span className="pill new">{t('emergency.newPill')}</span>
+    </>
+  );
+}
+
+function EntryLine({
+  entry,
+  now,
+  actions,
+  fresh,
+}: {
+  entry: Entry;
+  now: Date;
+  actions: Actions;
+  /** A scan or reply after the news snapshot's time; notes never are. */
+  fresh: (entry: Entry) => boolean;
+}) {
   const when = <span className="muted">{relativeTime(entry.at, now)}</span>;
   if (entry.kind === 'scan') {
     return (
       <Line
-        title={t('emergency.scanTitle', {
-          device: t(`emergency.device.${entry.scan.device}`),
-        })}
+        title={
+          <>
+            {t('emergency.scanTitle', {
+              device: t(`emergency.device.${entry.scan.device}`),
+            })}
+            {fresh(entry) ? <NewPill /> : null}
+          </>
+        }
         aside={when}
       />
     );
@@ -98,6 +124,7 @@ function EntryLine({ entry, now, actions }: { entry: Entry; now: Date; actions: 
       title={
         <>
           {t('emergency.replyTitle')}
+          {fresh(entry) ? <NewPill /> : null}
           {onBoard && hidden ? (
             <>
               {' '}
@@ -275,10 +302,16 @@ export function EmergencyActivity({
   cardId,
   wide,
   drafts,
+  newSince,
 }: {
   cardId: string;
   wide: boolean;
   drafts: ComposerDrafts;
+  /**
+   * The news snapshot of S-33 (SPEC-petcare-003 5.9.2): a time marks the scans and replies after it
+   * "New"; `null` means nothing is new; `undefined` means it is not taken yet, so marking seen waits.
+   */
+  newSince: string | null | undefined;
 }) {
   const { emergency } = useServices();
   const now = useNow();
@@ -316,8 +349,9 @@ export function EmergencyActivity({
   const upToAt = newest?.at ?? null;
   // Marks seen while the page is visible (SPEC-petcare-003 5.7.2): on new data, and when a tab
   // left in the background is looked at. Errors are silent; the next refetch tries again.
+  const snapshotTaken = newSince !== undefined;
   useEffect(() => {
-    if (demo) return;
+    if (demo || !snapshotTaken) return;
     const mark = () => {
       if (document.visibilityState !== 'visible' || upTo === null || upToAt === null) return;
       const key = `${cardId}|${upTo}`;
@@ -345,7 +379,7 @@ export function EmergencyActivity({
     mark();
     document.addEventListener('visibilitychange', mark);
     return () => document.removeEventListener('visibilitychange', mark);
-  }, [cardId, upTo, upToAt, activity.dataUpdatedAt, demo, emergency, queries]);
+  }, [cardId, upTo, upToAt, activity.dataUpdatedAt, demo, snapshotTaken, emergency, queries]);
   const reply = () => {
     const box = composer.current;
     if (!box) return;
@@ -409,6 +443,9 @@ export function EmergencyActivity({
         })),
       ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
     : [];
+  const since = newSince ? Date.parse(newSince) : Number.NaN;
+  const fresh = (entry: Entry) =>
+    entry.kind !== 'note' && !Number.isNaN(since) && Date.parse(entry.at) > since;
   const count = activity.data?.scanCount ?? 0;
   // From 860 px the panel scrolls, so everything is listed; on a phone, 10 and then "Show all".
   const shown = wide ? entries : entries.slice(0, FIRST);
@@ -432,14 +469,20 @@ export function EmergencyActivity({
           </p>
           <ul data-testid="emergency-activity">
             {shown.map((entry) => (
-              <EntryLine key={entry.key} entry={entry} now={now} actions={actions} />
+              <EntryLine key={entry.key} entry={entry} now={now} actions={actions} fresh={fresh} />
             ))}
           </ul>
           {rest.length > 0 ? (
             <Disclosure title={t('emergency.showAll')}>
               <ul>
                 {rest.map((entry) => (
-                  <EntryLine key={entry.key} entry={entry} now={now} actions={actions} />
+                  <EntryLine
+                    key={entry.key}
+                    entry={entry}
+                    now={now}
+                    actions={actions}
+                    fresh={fresh}
+                  />
                 ))}
               </ul>
             </Disclosure>

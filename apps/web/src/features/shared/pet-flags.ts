@@ -19,8 +19,30 @@ export interface PetFlags {
   passed: boolean;
 }
 
-/** The summary query. Every caller shares one cache entry; only `poll` adds the 60 s timer. */
-function useEmergencySummary(poll: boolean) {
+/**
+ * What S-33 remembers about the shown pet's news for the whole visit (SPEC-petcare-003 5.9.2).
+ * `newSince`: a time (scans and replies after it are "New"), `null` (nothing is new), or `undefined`
+ * (the snapshot is not taken yet, so marking seen waits).
+ */
+export interface NewsSnapshot {
+  newSince: string | null | undefined;
+  news: PetNews | null;
+}
+
+/** The news counts of one summary entry, or null when nothing is new. */
+export function newsOf(
+  entry: { newScans: number; newMessages: number; newLocations: number } | undefined,
+): PetNews | null {
+  return entry && entry.newScans + entry.newMessages + entry.newLocations > 0
+    ? { scans: entry.newScans, messages: entry.newMessages, locations: entry.newLocations }
+    : null;
+}
+
+/**
+ * The summary query. Every caller shares one cache entry; only `poll` adds the 60 s timer, and only
+ * `readOnMount` (S-33, SPEC-petcare-003 5.9.2) reads again on every mount, whatever the stale time.
+ */
+export function useEmergencySummary(poll: boolean, readOnMount = false) {
   const { emergency } = useServices();
   const householdId = useHouseholdId();
   const demo = useSessionStore((s) => s.demo);
@@ -42,6 +64,7 @@ function useEmergencySummary(poll: boolean) {
     refetchIntervalInBackground: false,
     staleTime: 30_000,
     retry: false,
+    ...(readOnMount ? { refetchOnMount: 'always' as const } : {}),
   });
 }
 
@@ -78,10 +101,7 @@ export function usePetFlags(petId: string, record?: { data: Record<string, unkno
   // app shell's (`useEmergencySummaryPoll`), so one summary GET a minute is sent, not one per pet.
   const summary = useEmergencySummary(false);
   const entry = summary.data?.cards.find((c) => c.petId === petId);
-  const news =
-    entry && entry.newScans + entry.newMessages + entry.newLocations > 0
-      ? { scans: entry.newScans, messages: entry.newMessages, locations: entry.newLocations }
-      : null;
+  const news = newsOf(entry);
   if (passed) return { lost: false, news: null, passed: true };
   return { lost: lostIds.data?.includes(petId) ?? false, news, passed: false };
 }

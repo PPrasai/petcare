@@ -44,7 +44,9 @@ const api = {
 /** What EmergencyPanel does: the drafts live above the activity panel, which may remount. */
 function Host({ wide, shown = true }: { wide: boolean; shown?: boolean }) {
   const drafts = useComposerDrafts();
-  return shown ? <EmergencyActivity cardId="c1" wide={wide} drafts={drafts} /> : null;
+  return shown ? (
+    <EmergencyActivity cardId="c1" wide={wide} drafts={drafts} newSince={null} />
+  ) : null;
 }
 
 function tree(

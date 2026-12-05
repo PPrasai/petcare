@@ -20,7 +20,7 @@ import type { Services } from '../../../application/services';
 import { useSessionStore } from '../../../state/session';
 import { FinderPreview } from '../../emergency/FinderPreview';
 import { PetRow } from '../../home/PetRow';
-import { LostPill, NewsLine, PassedLabel } from '../PetFlags';
+import { LostPill, NewsLine, PassedLabel, StripNews } from '../PetFlags';
 import { PetAvatar } from '../PetAvatar';
 import { useEmergencySummaryPoll, usePetFlags } from '../pet-flags';
 import { ServicesProvider } from '../services-context';
@@ -545,5 +545,56 @@ describe('PassedLabel', () => {
     await vi.waitFor(() =>
       expect(document.querySelector('.passed-label')?.getAttribute('aria-hidden')).toBe('true'),
     );
+  });
+});
+
+// SPEC-petcare-003 5.9.2, P1-2.3: the profile's strip lists the news of the other pets.
+describe('StripNews', () => {
+  const others = [
+    { id: 'p1', name: 'Momo' },
+    { id: 'p2', name: 'Bean' },
+    { id: 'p3', name: 'Zuzu' },
+  ];
+  const strip = async (cards: EmergencySummary['cards'], wide = false) => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: wide && query.includes('860'),
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+    summary.mockResolvedValue({ cards });
+    await mount(
+      <>
+        <Probe id="p9" />
+        <StripNews petId="p2" pets={others} />
+      </>,
+    );
+    await vi.waitFor(() => expect(summary).toHaveBeenCalled());
+    await vi.waitFor(() =>
+      expect(client.getQueryState(['emergency-summary', 'h1'])?.status).toBe('success'),
+    );
+    await act(async () => undefined);
+  };
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('links each other pet with news to its S-33 and leaves out the current pet', async () => {
+    await strip([entry('p1', 0, 1, 0), entry('p2', 1, 0, 0), entry('p3', 2, 0, 1)]);
+    const first = await screen.findByRole('link', { name: 'Momo: 1 new message' });
+    expect(first.classList.contains('news')).toBe(true);
+    expect(first.getAttribute('href')).toBe('/emergency?pet=p1');
+    const second = screen.getByRole('link', { name: 'Zuzu: Tag opened 2 times · Location shared' });
+    expect(second.getAttribute('href')).toBe('/emergency?pet=p3');
+    expect(screen.queryByRole('link', { name: /^Bean/ })).toBeNull();
+    expect(first.parentElement?.className).toBe('stack');
+  });
+
+  it('renders nothing when no other pet has news', async () => {
+    await strip([entry('p1', 0, 0, 0), entry('p2', 3, 0, 0)]);
+    expect(document.querySelector('.stack')).toBeNull();
+    expect(document.querySelector('a.news')).toBeNull();
+  });
+
+  it('renders nothing from 860 px, where the sidebar shows the dots', async () => {
+    await strip([entry('p1', 0, 1, 0)], true);
+    expect(document.querySelector('.stack')).toBeNull();
   });
 });
