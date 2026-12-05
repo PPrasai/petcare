@@ -673,6 +673,25 @@ describe("the live region and the finder's own message (DIS-petcare-018)", () =>
     expect(notice.closest('[role="status"]')?.id).toBe(button.getAttribute('aria-describedby'));
   });
 
+  it('a 429 and then a 404 clears the stale error and disables Share my location (D-4)', async () => {
+    api.publicCard.mockResolvedValue(card({ board: [] }));
+    api.sendReply.mockRejectedValue(new EmergencyError('rateLimited'));
+    mount();
+    await screen.findByRole('heading', { name: 'Momo' });
+    type(MESSAGE, 'I have your dog');
+    fireEvent.click(sendButton());
+    expect((await screen.findByRole('alert')).textContent).toMatch(/Too many messages/);
+    api.publicBoard.mockResolvedValue(null);
+    await refocus();
+    await screen.findByText('This link is no longer active.');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByText(/Too many messages/)).toBeNull();
+    expect(
+      (screen.getByRole('button', { name: 'Share my location' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect((sendButton() as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it('a 404 with only a location shared goes to the Gone page (a location is not typed text)', async () => {
     Object.defineProperty(navigator, 'geolocation', {
       configurable: true,

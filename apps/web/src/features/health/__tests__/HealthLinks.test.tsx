@@ -152,7 +152,9 @@ describe('the symptoms journal', () => {
     const ear = condition('Ear itch');
     symptom('Scratching ear', '01T08:00', { conditionId: ear });
     mount('sym');
-    expect(await area('sym').findByRole('button', { name: 'Mark Ear itch resolved' })).toBeTruthy();
+    expect(
+      await area('sym').findByRole('button', { name: 'Mark resolved: Ear itch' }),
+    ).toBeTruthy();
   });
 
   it('reads a link to a deleted or missing condition as Other symptoms', async () => {
@@ -338,13 +340,50 @@ describe('Mark resolved', () => {
     const med = medication('Ear drops', { conditionId: ear });
     medication('Unrelated');
     mount('cond');
-    fireEvent.click(await area('cond').findByRole('button', { name: 'Mark Ear itch resolved' }));
+    fireEvent.click(await area('cond').findByRole('button', { name: 'Mark resolved: Ear itch' }));
     const dialog = await endDialog();
     expect(within(dialog).getAllByRole('listitem')).toHaveLength(1);
-    fireEvent.click(within(dialog).getByRole('button', { name: 'End Ear drops today' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'End today: Ear drops' }));
     await waitFor(() => expect((dataOf(med)?.schedule as { endOn?: string }).endOn).toBe(TODAY));
     expect(dataOf(ear)?.resolvedOn).toBe(TODAY);
     expect(within(dialog).getByRole('button', { name: 'Done' })).toBeTruthy();
+  });
+
+  it('every button names itself with its visible text first (WCAG 2.5.3)', async () => {
+    const ear = condition('Ear itch');
+    medication('Ear drops', { conditionId: ear });
+    symptom('Scratching', '01T08:00', { conditionId: ear });
+    mount('cond', 'sym');
+    await screen.findAllByRole('button', { name: 'Mark resolved: Ear itch' });
+    const contains = (b: HTMLElement) =>
+      (b.getAttribute('aria-label') ?? '')
+        .toLowerCase()
+        .startsWith((b.textContent ?? '').trim().toLowerCase());
+    const resolveButtons = screen
+      .getAllByRole('button')
+      .filter((b) => b.textContent?.trim() === 'Mark resolved');
+    expect(resolveButtons.length).toBeGreaterThanOrEqual(2);
+    expect(resolveButtons.every(contains)).toBe(true);
+    fireEvent.click(resolveButtons[0] as HTMLElement);
+    const dialog = await endDialog();
+    const end = within(dialog).getAllByRole('button', { name: /^End today/ });
+    expect(end).toHaveLength(1);
+    expect(contains(end[0] as HTMLElement)).toBe(true);
+  });
+
+  it('after End today and Done, focus lands on the condition row, not on body (D-2)', async () => {
+    const ear = condition('Ear itch');
+    medication('Ear drops', { conditionId: ear });
+    mount('cond');
+    fireEvent.click(await area('cond').findByRole('button', { name: 'Mark resolved: Ear itch' }));
+    const dialog = await endDialog();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'End today: Ear drops' }));
+    await waitFor(() => expect(within(dialog).queryAllByRole('listitem')).toHaveLength(0));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(document.activeElement).not.toBe(document.body));
+    const row = document.activeElement as HTMLElement;
+    expect(row.textContent).toBe('Ear itch');
+    expect(row.getAttribute('tabindex')).toBe('-1');
   });
 
   it('shows no dialog when no current medication is linked', async () => {
@@ -355,7 +394,7 @@ describe('Mark resolved', () => {
     });
     medication('Unrelated');
     mount('cond');
-    fireEvent.click(await area('cond').findByRole('button', { name: 'Mark Ear itch resolved' }));
+    fireEvent.click(await area('cond').findByRole('button', { name: 'Mark resolved: Ear itch' }));
     await waitFor(() => expect(dataOf(ear)?.resolvedOn).toBe(TODAY));
     expect(screen.queryByRole('dialog', { name: /is resolved/ })).toBeNull();
   });
@@ -364,11 +403,11 @@ describe('Mark resolved', () => {
     const ear = condition('Ear itch');
     medication('Ear drops', { conditionId: ear });
     mount('cond');
-    fireEvent.click(await area('cond').findByRole('button', { name: 'Mark Ear itch resolved' }));
+    fireEvent.click(await area('cond').findByRole('button', { name: 'Mark resolved: Ear itch' }));
     const dialog = await endDialog();
     await waitFor(() =>
       expect(document.activeElement).toBe(
-        within(dialog).getByRole('button', { name: 'End Ear drops today' }),
+        within(dialog).getByRole('button', { name: 'End today: Ear drops' }),
       ),
     );
     fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }));
@@ -380,7 +419,7 @@ describe('Mark resolved', () => {
     medication('Ear drops', { conditionId: ear });
     vi.spyOn(services.health, 'update').mockRejectedValueOnce(new Error('boom'));
     mount('cond');
-    fireEvent.click(await area('cond').findByRole('button', { name: 'Mark Ear itch resolved' }));
+    fireEvent.click(await area('cond').findByRole('button', { name: 'Mark resolved: Ear itch' }));
     await waitFor(() => expect(useToastStore.getState().message).toBe("Couldn't save. Try again."));
     expect(dataOf(ear)?.resolvedOn).toBeUndefined();
     expect(screen.queryByRole('dialog', { name: /is resolved/ })).toBeNull();
@@ -390,12 +429,12 @@ describe('Mark resolved', () => {
     const ear = condition('Ear itch');
     const med = medication('Ear drops', { conditionId: ear });
     mount('cond');
-    fireEvent.click(await area('cond').findByRole('button', { name: 'Mark Ear itch resolved' }));
+    fireEvent.click(await area('cond').findByRole('button', { name: 'Mark resolved: Ear itch' }));
     const dialog = await endDialog();
     vi.spyOn(services.health, 'update').mockRejectedValueOnce(new Error('boom'));
-    fireEvent.click(within(dialog).getByRole('button', { name: 'End Ear drops today' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'End today: Ear drops' }));
     await waitFor(() => expect(useToastStore.getState().message).toBe("Couldn't save. Try again."));
-    expect(within(dialog).getByRole('button', { name: 'End Ear drops today' })).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: 'End today: Ear drops' })).toBeTruthy();
     expect((dataOf(med)?.schedule as { endOn?: string }).endOn).toBeUndefined();
   });
 
@@ -404,9 +443,9 @@ describe('Mark resolved', () => {
     const med = medication('Ear drops', { conditionId: ear });
     symptom('Scratching', '01T08:00', { conditionId: ear });
     mount('sym');
-    fireEvent.click(await area('sym').findByRole('button', { name: 'Mark Ear itch resolved' }));
+    fireEvent.click(await area('sym').findByRole('button', { name: 'Mark resolved: Ear itch' }));
     const dialog = await endDialog();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'End Ear drops today' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'End today: Ear drops' }));
     await waitFor(() => expect((dataOf(med)?.schedule as { endOn?: string }).endOn).toBe(TODAY));
     expect(dataOf(ear)?.resolvedOn).toBe(TODAY);
   });

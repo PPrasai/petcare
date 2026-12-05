@@ -95,7 +95,7 @@ test('visits, conditions and symptoms are recorded and shown', async ({ page }) 
   await page.getByRole('button', { name: 'Add condition' }).click();
   const condition = page.getByRole('listitem').filter({ hasText: 'Chicken' });
   await expect(condition.getByText('Allergy · Moderate')).toBeVisible();
-  await page.getByRole('button', { name: 'Mark Chicken resolved' }).click();
+  await page.getByRole('button', { name: 'Mark resolved: Chicken' }).click();
   await expect(condition.getByText(/Resolved/)).toBeVisible();
 
   await page.getByRole('button', { name: 'Add a symptom' }).click();

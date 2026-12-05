@@ -33,11 +33,24 @@ export function useResolveCondition(petId: string): {
   const [open, setOpen] = useState<{ name: string; meds: StoredRecord[] } | null>(null);
   const body = useRef<HTMLDivElement>(null);
   const count = open?.meds.length ?? 0;
+  // The condition whose dialog was open: after Done, focus goes back to its row or heading
+  // (the "Mark resolved" button that opened it no longer exists once the condition is resolved).
+  const returnTo = useRef<string | null>(null);
 
   // Focus goes to the first button of the dialog, and again when a row leaves the list.
   useEffect(() => {
     if (open) body.current?.querySelector('button')?.focus();
   }, [open, count]);
+
+  useEffect(() => {
+    if (open || returnTo.current === null) return;
+    const id = returnTo.current;
+    returnTo.current = null;
+    for (const el of document.querySelectorAll<HTMLElement>(`[data-condition-focus="${id}"]`)) {
+      el.focus();
+      if (document.activeElement === el) break;
+    }
+  }, [open]);
 
   // A failed write shows the toast the app uses for it and leaves the screen as it was.
   const resolve = async (condition: StoredRecord) => {
@@ -47,7 +60,10 @@ export function useResolveCondition(petId: string): {
       const meds = (await health.list('medication', householdId, petId)).filter(
         (m) => linkOf(m) === condition.id && isCurrent(m, today),
       );
-      if (meds.length > 0) setOpen({ name: String(condition.data.name), meds });
+      if (meds.length > 0) {
+        returnTo.current = condition.id;
+        setOpen({ name: String(condition.data.name), meds });
+      }
     } catch {
       show(t('form.saveFailed'));
     }

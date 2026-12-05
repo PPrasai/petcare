@@ -1440,7 +1440,7 @@ export const SCREENS: Screen[] = [
       await addSymptom('Limping a little');
       await addIssue('Skin rash');
       await addSymptom('Red patch on the belly', 'Skin rash');
-      await cond.getByRole('button', { name: 'Mark Skin rash resolved' }).click();
+      await cond.getByRole('button', { name: 'Mark resolved: Skin rash' }).click();
       await expect(sym.getByRole('heading', { level: 3, name: 'Ear itch' })).toBeVisible();
       await expect(sym.getByRole('heading', { level: 3, name: 'Other symptoms' })).toBeVisible();
       await expect(sym.locator('summary').filter({ hasText: 'Resolved' })).toBeVisible();

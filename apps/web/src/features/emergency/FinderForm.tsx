@@ -66,6 +66,10 @@ export function FinderForm({
       messageBox.current?.focus();
     }
   }, [sent]);
+  // The link went away: an older send error (a 429) no longer applies under the Gone banner.
+  useEffect(() => {
+    if (closed) setError(null);
+  }, [closed]);
   const title = name ? t('public.helpTitle', { name }) : t('public.helpTitleNoName');
 
   function shareLocation() {
@@ -171,7 +175,7 @@ export function FinderForm({
                 type="button"
                 variant="secondary"
                 onClick={shareLocation}
-                disabled={locating}
+                disabled={locating || closed}
                 aria-busy={locating || undefined}
               >
                 <Icon name="pin" />

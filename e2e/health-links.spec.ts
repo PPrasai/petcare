@@ -70,9 +70,9 @@ test('an issue groups symptoms, a medication is for it, resolving ends it', asyn
   await expect(cond.getByText('Short-term issue · 2 symptoms · 1 medication')).toBeVisible();
 
   // Mark resolved, then End today.
-  await cond.getByRole('button', { name: 'Mark Scratching the left ear resolved' }).click();
+  await cond.getByRole('button', { name: 'Mark resolved: Scratching the left ear' }).click();
   const ended = page.getByRole('dialog', { name: 'Scratching the left ear is resolved' });
-  await ended.getByRole('button', { name: 'End Ear drops today' }).click();
+  await ended.getByRole('button', { name: 'End today: Ear drops' }).click();
   await ended.getByRole('button', { name: 'Done' }).click();
   await expect(ended).toBeHidden();
 
@@ -80,7 +80,7 @@ test('an issue groups symptoms, a medication is for it, resolving ends it', asyn
   const resolved = sym.locator('details.disc').filter({ hasText: 'Resolved' });
   await expect(resolved).toBeVisible();
   await expect(
-    sym.getByRole('button', { name: 'Mark Scratching the left ear resolved' }),
+    sym.getByRole('button', { name: 'Mark resolved: Scratching the left ear' }),
   ).toHaveCount(0);
   await expect(resolved.locator('summary')).toContainText('2 symptoms');
   if (!(await resolved.evaluate((el) => el.hasAttribute('open')))) {

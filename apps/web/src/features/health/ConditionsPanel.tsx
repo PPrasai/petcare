@@ -281,7 +281,10 @@ export function ConditionsPanel({ petId }: { petId: string }) {
               .join(' · ');
             return (
               <Line
-                titleProps={canEdit ? tap(name, () => setSheet({ record: c })) : undefined}
+                titleProps={(() => {
+                  const edit = canEdit ? tap(name, () => setSheet({ record: c })) : undefined;
+                  return { tabIndex: -1, ...edit, 'data-condition-focus': c.id };
+                })()}
                 key={c.id}
                 title={name}
                 sub={sub}
@@ -333,10 +336,20 @@ export function ConditionsPanel({ petId }: { petId: string }) {
 }
 
 /** A journal group heading: the name and, for an open issue, "Mark resolved" at the end. */
-function GroupHeading({ children, action }: { children: string; action?: ReactNode }) {
+function GroupHeading({
+  children,
+  action,
+  id,
+}: {
+  children: string;
+  action?: ReactNode;
+  id: string;
+}) {
   return (
     <div className="jh">
-      <h3>{children}</h3>
+      <h3 tabIndex={-1} data-condition-focus={id}>
+        {children}
+      </h3>
       {action}
     </div>
   );
@@ -409,6 +422,7 @@ export function SymptomsPanel({ petId }: { petId: string }) {
     return (
       <div key={g.condition.id}>
         <GroupHeading
+          id={g.condition.id}
           action={
             open && canResolve ? (
               <button
