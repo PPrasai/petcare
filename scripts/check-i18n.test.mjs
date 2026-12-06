@@ -54,6 +54,20 @@ test('passes on a ONE_FORM key that still carries a count', () => {
   assert.equal(r.status, 0, r.stderr);
 });
 
+test('passes picker.more "+{count} more" as a ONE_FORM key (S3-6)', () => {
+  const r = run({ 'picker.more': '+{count} more' }, "t('picker.more');", [
+    '--one-form',
+    'picker.more',
+  ]);
+  assert.equal(r.status, 0, r.stderr);
+});
+
+test('fails picker.more "+{count} more" when it is not a ONE_FORM key', () => {
+  const r = run({ 'picker.more': '+{count} more' }, "t('picker.more');");
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /count value outside the plural rule: picker\.more/);
+});
+
 test('fails on a {count} value outside the rule', () => {
   const r = run({ 'x.items': '{count} items' }, "t('x.items');");
   assert.notEqual(r.status, 0);
