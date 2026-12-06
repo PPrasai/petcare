@@ -66,6 +66,7 @@ function PresetEditor({ preset, onDone }: { preset: StoredRecord; onDone: () => 
           />
           <Picker
             label={t('log.meal.unit')}
+            focusKey="meal-preset-unit"
             value={unit}
             onChange={(v) => {
               if (typeof v === 'string') setUnit(v as QuantityUnit);

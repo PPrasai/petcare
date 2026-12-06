@@ -153,6 +153,7 @@ export function PetForm({ initial, submitLabel, onSubmit, onCancel, focusField }
         {(field) => (
           <Picker
             label={t('petForm.species')}
+            focusKey="pet-species"
             value={field.state.value}
             onChange={(v) => field.handleChange(v as PetFormValues['species'])}
             emptyText=""
@@ -200,6 +201,7 @@ export function PetForm({ initial, submitLabel, onSubmit, onCancel, focusField }
         {(field) => (
           <Picker
             label={t('petForm.size')}
+            focusKey="pet-size"
             value={field.state.value}
             onChange={(v) => field.handleChange((v ?? '') as PetFormValues['sizeCategory'])}
             noneLabel={t('petForm.unspecified')}

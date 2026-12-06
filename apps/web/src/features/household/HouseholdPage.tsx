@@ -280,6 +280,7 @@ export function HouseholdPage() {
                   {switcher ? (
                     <Picker
                       label={t('household.switch')}
+                      focusKey="household-switch"
                       value={current.id}
                       options={all.map((h) => ({ value: h.id, label: h.name }))}
                       emptyText=""
