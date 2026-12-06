@@ -1,6 +1,6 @@
 import type { TodayItem } from '../../application/today';
 import type { ItemStatus } from '../../application/ranking';
-import { t } from '../../i18n/t';
+import { t, tn } from '../../i18n/t';
 
 const DAY_MS = 86_400_000;
 
@@ -19,7 +19,7 @@ export const dateText = (iso: string, tz: string): string =>
 export function whenText(item: TodayItem, status: ItemStatus, now: Date, tz: string): string {
   if (status === 'overdue') {
     const days = Math.floor((now.getTime() - Date.parse(item.occurrenceAt)) / DAY_MS);
-    if (days >= 1) return t(days === 1 ? 'task.overdueDay' : 'task.overdueDays', { count: days });
+    if (days >= 1) return tn('task.overdueBy', days);
     return t('task.overdueSince', { time: timeText(item.occurrenceAt, tz) });
   }
   if (status === 'today') return t('task.todayAt', { time: timeText(item.occurrenceAt, tz) });
@@ -33,5 +33,5 @@ export function relativeTime(iso: string, now: Date): string {
   if (minutes < 60) return t('time.minutes', { count: minutes });
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return t('time.hours', { count: hours });
-  return t('time.days', { count: Math.floor(hours / 24) });
+  return tn('time.days', Math.floor(hours / 24));
 }

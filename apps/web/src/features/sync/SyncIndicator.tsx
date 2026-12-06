@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router';
-import { t } from '../../i18n/t';
+import { t, tn } from '../../i18n/t';
 import { useConnectivityStore } from '../../state/connectivity';
 
 /**
@@ -13,12 +13,7 @@ export function SyncIndicator() {
   const error = useConnectivityStore((s) => s.error);
 
   const state = online ? (syncing ? t('sync.syncing') : t('sync.online')) : t('sync.offline');
-  const detail =
-    pending === 0
-      ? t('sync.upToDate')
-      : pending === 1
-        ? t('sync.pendingOne')
-        : t('sync.pending', { count: pending });
+  const detail = pending === 0 ? t('sync.upToDate') : tn('sync.pending', pending);
 
   return (
     <Link to="/sync" className={`sync ${online ? '' : 'off'}`} title={t('nav.sync')}>

@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router';
-import { t } from '../../i18n/t';
+import { t, tn } from '../../i18n/t';
 import type { PetNews } from './pet-flags';
 import { newsOf, useEmergencySummary, usePetFlags } from './pet-flags';
 import { useWideScreen } from './use-wide-screen';
@@ -8,16 +8,10 @@ import { useWideScreen } from './use-wide-screen';
 export function newsText(news: PetNews): string {
   const parts: string[] = [];
   if (news.scans > 0) {
-    parts.push(
-      news.scans === 1 ? t('pet.newScanOne') : t('pet.newScans', { count: String(news.scans) }),
-    );
+    parts.push(tn('pet.newScans', news.scans));
   }
   if (news.messages > 0) {
-    parts.push(
-      news.messages === 1
-        ? t('pet.newMessageOne')
-        : t('pet.newMessages', { count: String(news.messages) }),
-    );
+    parts.push(tn('pet.newMessages', news.messages));
   }
   if (news.locations > 0) parts.push(t('pet.newLocation'));
   return parts.join(' · ');

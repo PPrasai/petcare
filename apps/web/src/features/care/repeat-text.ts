@@ -1,6 +1,6 @@
 import type { Schedule } from '@petcare/domain';
 import type { MessageKey } from '../../i18n/en';
-import { t } from '../../i18n/t';
+import { t, tn } from '../../i18n/t';
 import { formatDate } from '../../lib/format';
 import { DEFAULT_TIME } from '../../application/reminder-form';
 
@@ -28,7 +28,7 @@ export function repeatText(schedule: Schedule, prefs: DatePrefs): string {
     case 'yearly':
       return t('reminder.when.yearly', { date: formatDate(schedule.startOn, prefs), time });
     case 'everyNDays':
-      return t('reminder.when.everyN', { count: schedule.everyN ?? 1, time });
+      return tn('reminder.when.everyN', schedule.everyN ?? 1, { time });
     default:
       return t('reminder.when.once', { date: formatDate(schedule.startOn, prefs), time });
   }

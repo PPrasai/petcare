@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { instantToLocalDate } from '@petcare/domain';
 import { InvalidInput } from '../../application/pet-service';
 import type { StoredRecord } from '../../application/ports/record-store';
-import { t } from '../../i18n/t';
+import { t, tn } from '../../i18n/t';
 import type { MessageKey } from '../../i18n/en';
 import { formatDate } from '../../lib/format';
 import { useSessionStore } from '../../state/session';
@@ -475,7 +475,7 @@ export function SymptomsPanel({ petId }: { petId: string }) {
           {journal.resolved.length > 0 ? (
             <Disclosure
               title={t('symptom.resolvedGroup')}
-              hint={t('symptom.resolvedHint', { count: resolvedCount })}
+              hint={tn('symptom.resolvedHint', resolvedCount)}
               defaultOpen={false}
             >
               {journal.resolved.map((g) => group(g, false))}

@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ConflictItem } from '../../application/ports/remote-api';
-import { t } from '../../i18n/t';
+import { t, tn } from '../../i18n/t';
 import { formatDate } from '../../lib/format';
 import { useConnectivityStore } from '../../state/connectivity';
 import { useSessionStore } from '../../state/session';
@@ -107,9 +107,7 @@ export function SyncPage() {
       ? t('sync.offline')
       : pending === 0
         ? t('sync.upToDate')
-        : pending === 1
-          ? t('sync.pendingOne')
-          : t('sync.pending', { count: pending });
+        : tn('sync.pending', pending);
 
   const history = (
     <ul>

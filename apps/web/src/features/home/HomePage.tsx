@@ -4,7 +4,7 @@ import { rankPets, summarize } from '../../application/ranking';
 import type { HomeSummary, RankedItem } from '../../application/ranking';
 import type { StoredRecord } from '../../application/ports/record-store';
 import type { TodayView } from '../../application/today';
-import { t } from '../../i18n/t';
+import { t, tn } from '../../i18n/t';
 import { Disclosure, EmptyState, Icon } from '../../ui';
 import { PetProfile } from '../pets/PetProfile';
 import type { StripPet } from '../pets/PetProfile';
@@ -24,10 +24,7 @@ const hourIn = (now: Date, tz: string) =>
 function Lede({ summary }: { summary: HomeSummary }) {
   if (summary.kind === 'overdue') {
     const { item, more } = summary;
-    const rest =
-      more > 0
-        ? ` ${t(more === 1 ? 'home.ledeMoreOne' : 'home.ledeMoreMany', { count: more })}`
-        : '';
+    const rest = more > 0 ? ` ${tn('home.ledeMore', more)}` : '';
     return (
       <>
         <b>{t('home.ledeSubject', { pet: item.petName ?? '', task: item.title.toLowerCase() })}</b>{' '}
@@ -40,7 +37,7 @@ function Lede({ summary }: { summary: HomeSummary }) {
     const { item, count } = summary;
     return (
       <>
-        {t(count === 1 ? 'home.ledeLeftOne' : 'home.ledeLeftMany', { count })}
+        {tn('home.ledeLeft', count)}
         <b>{item.title.toLowerCase()}</b>
         {t('home.ledeFor', { pet: item.petName ?? '' })}
       </>

@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { DEMO_SEED } from '@petcare/domain';
 import type { CreatedInvite } from '../../application/ports/household-api';
-import { t } from '../../i18n/t';
+import { t, tn } from '../../i18n/t';
 import { activeHousehold, useSessionStore } from '../../state/session';
 import {
   Banner,
@@ -167,14 +167,8 @@ export function HouseholdPage() {
       ? current.name
       : t('household.lede', {
           name: current.name,
-          people:
-            peopleCount === 1
-              ? t('household.peopleCount.one')
-              : t('household.peopleCount.many', { count: peopleCount }),
-          pets:
-            petCount === 1
-              ? t('household.petCount.one')
-              : t('household.petCount.many', { count: petCount }),
+          people: tn('household.peopleCount', peopleCount),
+          pets: tn('household.petCount', petCount),
         });
 
   const switcher = !demo && all.length > 1;

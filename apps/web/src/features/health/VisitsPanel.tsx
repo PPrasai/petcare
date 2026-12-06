@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { formatMoney, fromMinor, toMinor } from '@petcare/domain';
 import { InvalidInput } from '../../application/pet-service';
 import type { StoredRecord } from '../../application/ports/record-store';
-import { t } from '../../i18n/t';
+import { t, tn } from '../../i18n/t';
 import { formatDate } from '../../lib/format';
 import { useSessionStore } from '../../state/session';
 import { Button, Card, Disclosure, EmptyState, Icon, Line, SectionHeader } from '../../ui';
@@ -212,7 +212,7 @@ function VisitList({ petId }: { petId: string }) {
 export function VisitsPanel({ petId }: { petId: string }) {
   const list = useHealthList('vetVisit', petId);
   const count = list.data?.length ?? 0;
-  const hint = count === 1 ? t('visit.count.one') : t('visit.count.many', { count });
+  const hint = tn('visit.count', count);
   if (useWideScreen()) {
     return (
       <Card data-area="visits">

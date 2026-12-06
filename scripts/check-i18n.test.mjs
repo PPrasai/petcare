@@ -1,0 +1,49 @@
+// node --test scripts/check-i18n.test.mjs (SPEC-petcare-003 5.9.6, P1-6.2)
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const script = fileURLToPath(new URL('./check-i18n.mjs', import.meta.url));
+
+/** Builds a tree with one catalogue and one source file, and runs the check on it. */
+function run(catalogue, source) {
+  const root = mkdtempSync(join(tmpdir(), 'i18n-'));
+  const src = join(root, 'apps', 'web', 'src');
+  mkdirSync(join(src, 'i18n'), { recursive: true });
+  const lines = Object.entries(catalogue).map(([k, v]) => `  '${k}': '${v}',`);
+  writeFileSync(join(src, 'i18n', 'en.ts'), `export const en = {\n${lines.join('\n')}\n};\n`);
+  writeFileSync(join(src, 'use.ts'), source);
+  return spawnSync(process.execPath, [script, '--root', root], { encoding: 'utf8' });
+}
+
+test('passes on a complete plural pair used with tn', () => {
+  const r = run({ 'x.days.one': '1 day', 'x.days.other': '{count} days' }, "tn('x.days', 2);");
+  assert.equal(r.status, 0, r.stderr);
+});
+
+test('fails when a tn base lacks the one form', () => {
+  const r = run({ 'x.days.other': '{count} days' }, "tn('x.days', 2);");
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /tn base lacks a form: missing key x\.days\.one/);
+});
+
+test('fails on a {count} value outside the rule', () => {
+  const r = run({ 'x.items': '{count} items' }, "t('x.items');");
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /count value outside the plural rule: x\.items/);
+});
+
+test('fails on a {n} value outside the rule', () => {
+  const r = run({ 'x.step': 'Step {n}' }, "t('x.step');");
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /count value outside the plural rule: x\.step/);
+});
+
+test('passes on en.ts of this repo', () => {
+  const r = spawnSync(process.execPath, [script], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+});

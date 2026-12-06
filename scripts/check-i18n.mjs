@@ -3,13 +3,44 @@
 // used. "Used" means a string literal equal to the key, or a template literal whose static prefix
 // (up to the first ${...}) is a dotted prefix of the key, such as `pets.species.${id}`.
 // Comments are skipped, so a key that is only mentioned in a comment does not count.
+// Plurals (SPEC-petcare-003 5.9.6): `tn('base'` counts as using `base.one` and `base.other`, and
+// fails when either is missing. A value with a `{count}` or `{n}` placeholder must belong to a
+// `.one` / `.other` child of a `tn` base, or its key must be listed in ONE_FORM with a reason.
+// `--root <dir>` checks another tree (apps/web/src under it); the self-test uses it for fixtures.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const root = join(fileURLToPath(new URL('.', import.meta.url)), '..');
+const rootArg = process.argv.indexOf('--root');
+const root =
+  rootArg > 0
+    ? process.argv[rootArg + 1]
+    : join(fileURLToPath(new URL('.', import.meta.url)), '..');
 const src = join(root, 'apps', 'web', 'src');
 const catalogue = join(src, 'i18n', 'en.ts');
+
+/** Keys whose text carries a count but reads the same at 1 (SPEC-petcare-003 5.9.6). */
+const ONE_FORM = {
+  // No word that changes at 1.
+  'home.more': 'no word that changes at 1: "+{count} more"',
+  'home.rememberedCount': 'no word that changes at 1: the bare number',
+  'home.archivedCount': 'no word that changes at 1: "{count} archived"',
+  'settings.data.pendingHint': 'no word that changes at 1: "{when}, {count} waiting to upload"',
+  'conflict.history': 'no word that changes at 1: "Reviewed ({count})"',
+  'measure.historyHint': 'no word that changes at 1: "{count} on record"',
+  'nav.overdueCount': 'no word that changes at 1: "{n} overdue"',
+  // A unit that reads the same at 1.
+  'time.minutes': 'a unit that reads the same at 1: "{count} min ago"',
+  'time.hours': 'a unit that reads the same at 1: "{count} h ago"',
+  'pet.age.months': 'a unit that reads the same at 1: "1 mo" reads right',
+  'log.walk.minutes': 'a unit that reads the same at 1: "{count} min"',
+  'activity.walk': 'a unit that reads the same at 1: "Walk, {count} min"',
+  'log.walk.toast': 'an adjective, singular at every count: "a {count} minute walk"',
+  // Ordinals.
+  'schedule.timeN': 'an ordinal: "Time {n}"',
+  'schedule.removeTime': 'an ordinal: "Remove time {n}"',
+  'wizard.stepOf': 'an ordinal: "Step {n} of 3"',
+};
 
 const sourceFiles = (dir) =>
   readdirSync(dir).flatMap((name) => {
@@ -69,13 +100,19 @@ function scanTemplate(text, i, out) {
   return i + 1;
 }
 
-const keys = new Set(
-  [...readFileSync(catalogue, 'utf8').matchAll(/^\s*'([^']+)':/gm)].map((m) => m[1]),
+const catalogueText = readFileSync(catalogue, 'utf8');
+const keys = new Set([...catalogueText.matchAll(/^\s*'([^']+)':/gm)].map((m) => m[1]));
+const values = new Map(
+  [...catalogueText.matchAll(/^\s*'([^']+)':\s*(?:'((?:[^'\\]|\\.)*)'|"([^"]*)")/gm)].map((m) => [
+    m[1],
+    m[2] ?? m[3],
+  ]),
 );
 
 const exact = new Set();
 const prefixes = new Set();
 const called = []; // [file, key] for t('literal') calls, to report keys that do not exist
+const tnBases = new Set(); // bases passed to tn('literal'
 
 for (const file of sourceFiles(src)) {
   if (file === catalogue) continue;
@@ -88,6 +125,11 @@ for (const file of sourceFiles(src)) {
       continue;
     }
     if (/^[a-z][A-Za-z0-9]*(\.[A-Za-z0-9]+)+$/.test(body)) exact.add(body);
+    if (/\btn\(\s*$/.test(text.slice(Math.max(0, at - 16), at))) {
+      tnBases.add(body);
+      exact.add(`${body}.one`);
+      exact.add(`${body}.other`);
+    }
     if (/\bt\(\s*$/.test(text.slice(Math.max(0, at - 6), at))) called.push([file, body]);
   }
 }
@@ -95,12 +137,30 @@ for (const file of sourceFiles(src)) {
 const used = (key) => exact.has(key) || [...prefixes].some((p) => key.startsWith(p));
 const missing = called.filter(([, key]) => !keys.has(key));
 const unused = [...keys].filter((key) => !used(key));
+const pluralGaps = [...tnBases].flatMap((base) =>
+  ['one', 'other'].filter((form) => !keys.has(`${base}.${form}`)).map((form) => `${base}.${form}`),
+);
+const unruled = [...values]
+  .filter(([, text]) => /\{(count|n)\}/.test(text))
+  .map(([key]) => key)
+  .filter((key) => {
+    if (key in ONE_FORM) return false;
+    const m = /^(.*)\.(one|other)$/.exec(key);
+    return !(m && tnBases.has(m[1]));
+  });
 const orphanPrefixes = [...prefixes].filter((p) => ![...keys].some((key) => key.startsWith(p)));
 
-if (missing.length || unused.length) {
+if (missing.length || unused.length || pluralGaps.length || unruled.length) {
   for (const [file, key] of missing) console.error(`missing key ${key} (${relative(root, file)})`);
   for (const key of unused) console.error(`unused key ${key}`);
-  console.error(`\ni18n check failed: ${missing.length} missing, ${unused.length} unused`);
+  for (const key of pluralGaps) console.error(`tn base lacks a form: missing key ${key}`);
+  for (const key of unruled) {
+    console.error(`count value outside the plural rule: ${key} (use tn() or add it to ONE_FORM)`);
+  }
+  console.error(
+    `\ni18n check failed: ${missing.length} missing, ${unused.length} unused, ` +
+      `${pluralGaps.length} plural form gaps, ${unruled.length} count values outside the rule`,
+  );
   process.exit(1);
 }
 if (orphanPrefixes.length) {

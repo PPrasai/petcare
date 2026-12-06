@@ -13,7 +13,8 @@ describe('t', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     expect(t('condition.kind.nonsense' as MessageKey)).toBe('condition.kind.nonsense');
     warn.mockRestore();
-  });});
+  });
+});
 
 describe('tn', () => {
   it('picks the singular at 1 and the other form at 0 and 2', () => {

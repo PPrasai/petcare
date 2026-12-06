@@ -1,5 +1,5 @@
 import type { StoredRecord } from '../../application/ports/record-store';
-import { t } from '../../i18n/t';
+import { t, tn } from '../../i18n/t';
 import { conditionKindLabel } from './condition-kind';
 
 /** Links are optional and may dangle: an id that names no live condition reads as no link. */
@@ -89,8 +89,6 @@ export const shownLink = (options: { value: string }[], stored: string): string 
   options.some((o) => o.value === stored) ? stored : '';
 
 /** "1 symptom" / "3 symptoms" for the Conditions card. */
-export const symptomCountLabel = (n: number): string =>
-  n === 1 ? t('condition.symptomCount') : t('condition.symptomCounts', { count: n });
+export const symptomCountLabel = (n: number): string => tn('condition.symptomCount', n);
 
-export const medCountLabel = (n: number): string =>
-  n === 1 ? t('condition.medCount') : t('condition.medCounts', { count: n });
+export const medCountLabel = (n: number): string => tn('condition.medCount', n);

@@ -7,7 +7,7 @@ import type {
   EmergencyActivity as Activity,
   EmergencySummary,
 } from '../../application/ports/emergency-api';
-import { t } from '../../i18n/t';
+import { t, tn } from '../../i18n/t';
 import { activeHousehold, useSessionStore } from '../../state/session';
 import { Banner, Button, Card, Disclosure, EmptyState, Line, SectionHeader } from '../../ui';
 import { useServices } from '../shared/services-context';
@@ -478,11 +478,7 @@ export function EmergencyActivity({
         <EmptyState>{t('emergency.noActivity')}</EmptyState>
       ) : (
         <>
-          <p className="muted">
-            {count === 1
-              ? t('emergency.scanCountOne')
-              : t('emergency.scanCount', { count: String(count) })}
-          </p>
+          <p className="muted">{tn('emergency.scanCount', count)}</p>
           <ul data-testid="emergency-activity">
             {shown.map((entry) => (
               <EntryLine key={entry.key} entry={entry} now={now} actions={actions} fresh={fresh} />

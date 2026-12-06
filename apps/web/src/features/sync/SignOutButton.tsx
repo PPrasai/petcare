@@ -1,6 +1,6 @@
 import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
-import { t } from '../../i18n/t';
+import { t, tn } from '../../i18n/t';
 import { Banner, Button, Dialog } from '../../ui';
 import { useServices } from '../shared/services-context';
 
@@ -46,7 +46,7 @@ export function SignOutButton() {
         {t('auth.signOut')}
       </Button>
       <Dialog open={open} title={t('signOut.title')} onClose={() => setOpen(false)}>
-        <p>{t('signOut.body', { count: pending })}</p>
+        <p>{tn('signOut.body', pending)}</p>
         {failed ? <Banner tone="warn">{t('signOut.syncFailed')}</Banner> : null}
         <div className="stackbtns">
           <Button disabled={busy} onClick={() => void syncThenSignOut()}>
