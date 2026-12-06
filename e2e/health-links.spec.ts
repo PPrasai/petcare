@@ -72,7 +72,11 @@ test('an issue groups symptoms, a medication is for it, resolving ends it', asyn
   // Mark resolved, then End today.
   await cond.getByRole('button', { name: 'Mark resolved: Scratching the left ear' }).click();
   const ended = page.getByRole('dialog', { name: 'Scratching the left ear is resolved' });
-  await ended.getByRole('button', { name: 'End today: Ear drops' }).click();
+  const endToday = ended.getByRole('button', { name: 'End today: Ear drops' });
+  await endToday.click();
+  // The row leaves once the write is saved, and the dialog shrinks: Done moves up. A press on Done
+  // before that can lose its click when the button moves between the press and the release.
+  await expect(endToday).toHaveCount(0);
   await ended.getByRole('button', { name: 'Done' }).click();
   await expect(ended).toBeHidden();
 
