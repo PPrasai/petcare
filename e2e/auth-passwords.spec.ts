@@ -1,5 +1,5 @@
 import { expect, test } from './support/test';
-import { uniqueEmail } from './support/app';
+import { signUp, uniqueEmail } from './support/app';
 
 const octet = () => Math.floor(Math.random() * 250) + 1;
 
@@ -39,4 +39,34 @@ test('sign-in has one password field, with the eye and no repeat', async ({ page
   await expect(page.getByLabel('Password', { exact: true })).toHaveAttribute('type', 'password');
   await expect(page.getByLabel('Repeat password', { exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Show password' })).toHaveCount(1);
+});
+
+// AC-004 (RACC-10): a wrong password gets a plain message, the email stays, focus goes to the message.
+test('a wrong password shows a message, keeps the email and moves focus to the message', async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text());
+  });
+  const email = await signUp(page, 'wrongpw');
+  await page.getByRole('link', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page).toHaveURL(/sign-in/);
+
+  await page.getByLabel('Email').fill(email);
+  await page.getByLabel('Password', { exact: true }).fill('not-the-right-password');
+  const refused = page.waitForResponse(
+    (r) => r.url().includes('/api/auth/') && r.request().method() === 'POST' && r.status() >= 400,
+  );
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await refused;
+
+  const banner = page.locator('form').getByText('The email or password is not right.');
+  await expect(banner).toBeVisible();
+  await expect(banner).toBeFocused();
+  await expect(page.getByLabel('Email')).toHaveValue(email);
+  await expect(page).toHaveURL(/sign-in/);
+  // The only console error allowed is the browser's note on the refused request.
+  expect(errors.filter((e) => !/status of 4\d\d|Failed to load resource/.test(e))).toEqual([]);
 });
