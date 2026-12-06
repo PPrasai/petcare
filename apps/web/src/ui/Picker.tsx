@@ -56,6 +56,26 @@ type Row =
 
 const WIDE = '(min-width: 860px)';
 const ANNOUNCE_MS = 400;
+const GAP = 4;
+const EDGE = 8;
+const PANEL_MAX = 320;
+
+/**
+ * Where the wide-screen panel goes (SPEC-petcare-004 5.7.4): under the trigger when the full panel
+ * fits there, otherwise on the side with more room, and never taller than that room, so it always
+ * lies inside the viewport.
+ */
+export function panelSpot(
+  triggerTop: number,
+  triggerBottom: number,
+  viewportHeight: number,
+): { side: 'below' | 'above'; maxHeight: number } {
+  const below = viewportHeight - triggerBottom - GAP - EDGE;
+  const above = triggerTop - GAP - EDGE;
+  const side = below >= PANEL_MAX || below >= above ? 'below' : 'above';
+  const room = side === 'below' ? below : above;
+  return { side, maxHeight: Math.max(120, Math.min(PANEL_MAX, room)) };
+}
 
 /** Lower case, NFKD, diacritics removed (SPEC-004 5.7.4 Search). */
 const fold = (s: string) => s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
@@ -202,19 +222,21 @@ export function Picker({
     if (!panel || !trigger) return;
     const place = () => {
       if (!window.matchMedia?.(WIDE).matches) {
-        for (const p of ['top', 'left', 'bottom', 'width']) panel.style.removeProperty(p);
+        for (const p of ['top', 'left', 'bottom', 'width', 'max-height'])
+          panel.style.removeProperty(p);
         return;
       }
       const r = trigger.getBoundingClientRect();
-      const below = window.innerHeight - r.bottom;
+      const spot = panelSpot(r.top, r.bottom, window.innerHeight);
       panel.style.left = `${Math.max(8, r.left)}px`;
       panel.style.width = `${Math.max(280, r.width)}px`;
-      if (below < 200 && r.top > below) {
+      panel.style.maxHeight = `${spot.maxHeight}px`;
+      if (spot.side === 'above') {
         panel.style.removeProperty('top');
-        panel.style.bottom = `${window.innerHeight - r.top + 4}px`;
+        panel.style.bottom = `${window.innerHeight - r.top + GAP}px`;
       } else {
         panel.style.removeProperty('bottom');
-        panel.style.top = `${r.bottom + 4}px`;
+        panel.style.top = `${r.bottom + GAP}px`;
       }
     };
     place();

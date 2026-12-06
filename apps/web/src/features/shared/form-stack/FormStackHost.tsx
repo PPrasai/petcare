@@ -8,6 +8,7 @@ import {
 } from '../../../state/form-stack';
 import { activeHousehold, useSessionStore } from '../../../state/session';
 import { Button, Dialog } from '../../../ui';
+import './builtin-kinds';
 import { kindBody } from './kinds';
 import { StackSheet } from './StackSheet';
 

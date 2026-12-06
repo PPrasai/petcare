@@ -5,18 +5,23 @@ import type { StoredRecord } from '../../application/ports/record-store';
 import { InvalidInput } from '../../application/pet-service';
 import { t } from '../../i18n/t';
 import { formatDate } from '../../lib/format';
+import { useFormStackStore } from '../../state/form-stack';
 import { useSessionStore } from '../../state/session';
-import { Button, Card, Chip, EmptyState, Line, Pill, SectionHeader } from '../../ui';
+import { Button, Card, Chip, EmptyState, Line, Pill, SectionHeader, SheetHead } from '../../ui';
 import type { Tone } from '../../ui';
 import { useContactName, useContactOptions } from '../contacts/hooks';
 import { EditButton, useEditTap } from '../shared/EditButton';
+import { claimOpener } from '../shared/form-stack/opener';
+import type { StackBodyProps } from '../shared/form-stack/kinds';
+import { useStackDraft } from '../shared/form-stack/useStackDraft';
 import { useCan, useCanDelete, useHouseholdId } from '../shared/permissions';
 import { useRemoval } from '../shared/removal';
 import { useSaveFailure } from '../shared/save-failure';
 import { useServices } from '../shared/services-context';
 import { useToastStore } from '../shared/toast';
 import { errorsFor, useHealthList, useToday } from './hooks';
-import { RecordForm, RecordSheet } from './RecordForm';
+import { contactField } from './contact-field';
+import { RecordForm } from './RecordForm';
 import type { FieldSpec } from './RecordForm';
 
 const FIELDS: FieldSpec[] = [
@@ -35,56 +40,61 @@ const BADGE_TONE: Record<'overdue' | 'dueSoon' | 'upcoming', Tone> = {
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
 
-/** The vaccination form: adds one, or with `record` changes that one. */
-function VaccinationForm({
-  petId,
-  species,
-  record,
-  onClose,
-}: {
+/** `args` of a `vaccination` entry. */
+interface VaccinationArgs {
   petId: string;
   species: string;
-  record?: StoredRecord;
-  onClose: () => void;
-}) {
+  recordId?: string;
+}
+
+const strings = (draft: Record<string, unknown>): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(draft).filter((e): e is [string, string] => typeof e[1] === 'string'),
+  );
+
+/** What the form opens with: the record's values, or a new vaccination given today. */
+const initialValues = (today: string, record?: StoredRecord): Record<string, string> =>
+  record
+    ? Object.fromEntries(
+        [...FIELDS.map((f) => f.name), 'contactId'].map((k) => [k, text(record.data[k])]),
+      )
+    : { givenOn: today };
+
+/** The vaccination form as a form-stack body (kind `vaccination`): adds one, or changes `recordId`. */
+export function VaccinationFormBody({ entry, cancel, complete }: StackBodyProps) {
+  const { petId, species, recordId } = entry.args as unknown as VaccinationArgs;
   const { health } = useServices();
   const householdId = useHouseholdId();
   const contactOptions = useContactOptions();
   const show = useToastStore((s) => s.show);
   const today = useToday();
-  const [values, setValues] = useState<Record<string, string>>(
-    record
-      ? Object.fromEntries(
-          [...FIELDS.map((f) => f.name), 'contactId'].map((k) => [k, text(record.data[k])]),
-        )
-      : { givenOn: today },
-  );
+  const [draft, patch] = useStackDraft(entry.id);
+  const values = strings(draft);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const suggestions = vaccineSuggestions(species);
+  const edit = entry.mode === 'edit' && recordId !== undefined;
   const fields: FieldSpec[] = [
     ...FIELDS,
-    { name: 'contactId', label: t('vaccine.contact'), type: 'select', options: contactOptions },
+    contactField(entry.id, t('vaccine.contact'), contactOptions),
   ];
 
   const suggest = (name: string, intervalDays: number) =>
-    setValues((v) => ({
-      ...v,
-      vaccineName: name,
-      nextDueOn: addDays(v.givenOn || today, intervalDays),
-    }));
+    patch({ vaccineName: name, nextDueOn: addDays(values.givenOn || today, intervalDays) });
 
   const failure = useSaveFailure();
   const submit = async () => {
     failure.clear();
     try {
-      if (record) {
-        await health.edit('vaccination', record.id, values);
-        show(t('form.saved', { name: values.vaccineName ?? '' }));
+      const name = values.vaccineName ?? '';
+      if (edit) {
+        await health.edit('vaccination', recordId, values);
+        show(t('form.saved', { name }));
+        complete({ id: recordId, label: name });
       } else {
-        await health.add('vaccination', householdId, { petId, ...values });
-        show(t('form.added', { name: values.vaccineName ?? '' }));
+        const saved = await health.add('vaccination', householdId, { petId, ...values });
+        show(t('form.added', { name }));
+        complete({ id: saved.id, label: name });
       }
-      onClose();
     } catch (e) {
       if (!(e instanceof InvalidInput)) {
         failure.fail(e);
@@ -94,8 +104,10 @@ function VaccinationForm({
     }
   };
 
+  const title = edit ? t('vaccine.edit') : t('vaccine.add');
   return (
     <>
+      <SheetHead title={title} onClose={cancel} />
       {suggestions.length > 0 ? (
         <div className="fld">
           <p className="label">{VACCINE_SUGGESTION_LABEL}</p>
@@ -113,13 +125,13 @@ function VaccinationForm({
         </div>
       ) : null}
       <RecordForm
-        title={record ? t('vaccine.edit') : t('vaccine.add')}
+        title={title}
         fields={fields}
         values={values}
         errors={errors}
-        onChange={setValues}
+        onChange={patch}
         onSubmit={() => void submit()}
-        submitLabel={record ? t('form.saveChanges') : t('vaccine.add')}
+        submitLabel={edit ? t('form.saveChanges') : t('vaccine.add')}
       >
         {failure.view}
       </RecordForm>
@@ -144,7 +156,18 @@ export function VaccinationsPanel({
   const removeRecord = useRemoval();
   const today = useToday();
   const list = useHealthList('vaccination', petId);
-  const [sheet, setSheet] = useState<{ record?: StoredRecord } | null>(null);
+  const openForm = (record?: StoredRecord) => {
+    const opener = claimOpener();
+    useFormStackStore.getState().open(
+      'vaccination',
+      { petId, species, ...(record ? { recordId: record.id } : {}) },
+      {
+        mode: record ? 'edit' : 'add',
+        draft: initialValues(today, record),
+        ...(opener ? { opener } : {}),
+      },
+    );
+  };
   const canEdit = useCan('update', 'vaccination');
   const tap = useEditTap();
   const rows = list.data ?? [];
@@ -158,7 +181,7 @@ export function VaccinationsPanel({
               action: {
                 label: t('ui.add'),
                 ariaLabel: t('vaccine.addLabel'),
-                onClick: () => setSheet({}),
+                onClick: () => openForm(),
               },
             }
           : {})}
@@ -171,7 +194,7 @@ export function VaccinationsPanel({
             const name = String(v.data.vaccineName);
             return (
               <Line
-                titleProps={canEdit ? tap(name, () => setSheet({ record: v })) : undefined}
+                titleProps={canEdit ? tap(name, () => openForm(v)) : undefined}
                 key={v.id}
                 title={name}
                 sub={
@@ -199,9 +222,7 @@ export function VaccinationsPanel({
                 }
                 actions={
                   <>
-                    {canEdit ? (
-                      <EditButton name={name} onClick={() => setSheet({ record: v })} />
-                    ) : null}
+                    {canEdit ? <EditButton name={name} onClick={() => openForm(v)} /> : null}
                     {canDelete(v.createdBy) ? (
                       <Button
                         variant="secondary"
@@ -218,18 +239,6 @@ export function VaccinationsPanel({
           })}
         </ul>
       ) : null}
-      <RecordSheet
-        open={sheet !== null}
-        title={sheet?.record ? t('vaccine.edit') : t('vaccine.add')}
-        onClose={() => setSheet(null)}
-      >
-        <VaccinationForm
-          petId={petId}
-          species={species}
-          {...(sheet?.record ? { record: sheet.record } : {})}
-          onClose={() => setSheet(null)}
-        />
-      </RecordSheet>
     </Card>
   );
 }

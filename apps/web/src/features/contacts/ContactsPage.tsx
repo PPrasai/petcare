@@ -1,9 +1,7 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import type { ContactForm } from '../../application/contact-service';
 import type { StoredRecord } from '../../application/ports/record-store';
-import { InvalidInput } from '../../application/pet-service';
 import { t } from '../../i18n/t';
 import type { MessageKey } from '../../i18n/en';
 import {
@@ -16,135 +14,19 @@ import {
   Line,
   PageHeader,
   SectionHeader,
-  SelectField,
-  Sheet,
-  SheetHead,
-  TextField,
 } from '../../ui';
 import { LoadError } from '../shared/LoadError';
 import { EditButton, useEditTap } from '../shared/EditButton';
 import { useCan, useCanDelete, useHouseholdId } from '../shared/permissions';
 import { useRemoval } from '../shared/removal';
-import { useSaveFailure } from '../shared/save-failure';
 import { useServices } from '../shared/services-context';
 import { useWideScreen } from '../shared/use-wide-screen';
 import { useToastStore } from '../shared/toast';
-import { useFocusInvalid } from '../shared/use-focus-invalid';
+import { claimOpener } from '../shared/form-stack/opener';
+import { contactDraft, contactValues } from './ContactForm';
+import { useFormStackStore } from '../../state/form-stack';
 
-export const CONTACT_ROLES = [
-  'vet',
-  'clinic',
-  'emergencyClinic',
-  'groomer',
-  'sitter',
-  'trainer',
-  'boarding',
-  'other',
-] as const;
-
-const blank = (): ContactForm => ({
-  name: '',
-  role: 'vet',
-  phone: '',
-  email: '',
-  address: '',
-  website: '',
-  note: '',
-});
-
-/** The contact form: adds one, or with `record` changes that one. */
-function ContactFormSheet({ record, onClose }: { record?: StoredRecord; onClose: () => void }) {
-  const { contacts } = useServices();
-  const householdId = useHouseholdId();
-  const showToast = useToastStore((s) => s.show);
-  const form = useRef<HTMLFormElement>(null);
-  const [values, setValues] = useState<ContactForm>(() =>
-    record
-      ? (Object.fromEntries(
-          Object.keys(blank()).map((k) => [k, String(record.data[k] ?? '')]),
-        ) as unknown as ContactForm)
-      : blank(),
-  );
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  useFocusInvalid(form, errors);
-  const set = (name: keyof ContactForm) => (e: { target: { value: string } }) =>
-    setValues({ ...values, [name]: e.target.value });
-
-  const failure = useSaveFailure();
-  const submit = async () => {
-    failure.clear();
-    try {
-      if (record) {
-        await contacts.update(record.id, values);
-        showToast(t('form.saved', { name: values.name.trim() }));
-      } else {
-        await contacts.add(householdId, values);
-        showToast(t('contacts.added', { name: values.name.trim() }));
-      }
-      onClose();
-    } catch (e) {
-      if (!(e instanceof InvalidInput)) {
-        failure.fail(e);
-        return;
-      }
-      setErrors({ [e.path]: t('form.invalid') });
-    }
-  };
-
-  return (
-    <>
-      <SheetHead title={record ? t('contacts.edit') : t('contacts.add')} onClose={onClose} />
-      <form
-        ref={form}
-        aria-label={record ? t('contacts.edit') : t('contacts.add')}
-        onSubmit={(e) => {
-          e.preventDefault();
-          void submit();
-        }}
-      >
-        <TextField
-          label={t('contacts.name')}
-          value={values.name}
-          error={errors.name}
-          onChange={set('name')}
-        />
-        <SelectField
-          label={t('contacts.role')}
-          value={values.role}
-          options={CONTACT_ROLES.map((r) => ({
-            value: r,
-            label: t(`contacts.role.${r}` as MessageKey),
-          }))}
-          onChange={set('role')}
-        />
-        <TextField
-          label={t('contacts.phone')}
-          type="tel"
-          value={values.phone}
-          error={errors.phone}
-          onChange={set('phone')}
-        />
-        <TextField
-          label={t('contacts.email')}
-          type="email"
-          value={values.email}
-          error={errors.email}
-          onChange={set('email')}
-        />
-        <TextField label={t('contacts.address')} value={values.address} onChange={set('address')} />
-        <TextField
-          label={t('contacts.website')}
-          value={values.website}
-          error={errors.website}
-          onChange={set('website')}
-        />
-        <TextField label={t('contacts.note')} value={values.note} onChange={set('note')} />
-        {failure.view}
-        <Button type="submit">{record ? t('form.saveChanges') : t('contacts.add')}</Button>
-      </form>
-    </>
-  );
-}
+export { CONTACT_ROLES } from './ContactForm';
 
 const field = (c: StoredRecord, key: string) => (c.data[key] ? String(c.data[key]) : '');
 const roleText = (c: StoredRecord) => t(`contacts.role.${String(c.data.role)}` as MessageKey);
@@ -343,27 +225,21 @@ export function ContactsPage() {
   const canDelete = useCanDelete('contact');
   const removeRecord = useRemoval();
   const wide = useWideScreen();
-  const [sheet, setSheet] = useState<{ record?: StoredRecord } | null>(null);
+  const openForm = (record?: StoredRecord) => {
+    const opener = claimOpener();
+    useFormStackStore.getState().open('contact', record ? { recordId: record.id } : {}, {
+      ...(record
+        ? { mode: 'edit' as const, draft: { ...contactValues(record) } }
+        : { draft: { ...contactDraft() } }),
+      ...(opener ? { opener } : {}),
+    });
+  };
   const list = useQuery({
     queryKey: ['contact', householdId],
     queryFn: () => contacts.list(householdId),
     enabled: householdId !== '',
   });
   const rows = list.data ?? [];
-  const formSheet =
-    canCreate || canEdit ? (
-      <Sheet
-        open={sheet !== null}
-        label={sheet?.record ? t('contacts.edit') : t('contacts.add')}
-        onClose={() => setSheet(null)}
-      >
-        <ContactFormSheet
-          {...(sheet?.record ? { record: sheet.record } : {})}
-          onClose={() => setSheet(null)}
-        />
-      </Sheet>
-    ) : null;
-
   if (wide) {
     return (
       <>
@@ -374,11 +250,10 @@ export function ContactsPage() {
           canCreate={canCreate}
           canEdit={canEdit}
           canDelete={canDelete}
-          onAdd={() => setSheet({})}
-          onEdit={(c) => setSheet({ record: c })}
+          onAdd={() => openForm()}
+          onEdit={(c) => openForm(c)}
           onRemove={(c, name) => void removeRecord(c, name)}
         />
-        {formSheet}
       </>
     );
   }
@@ -395,7 +270,7 @@ export function ContactsPage() {
                 action: {
                   label: t('ui.add'),
                   ariaLabel: t('contacts.addLabel'),
-                  onClick: () => setSheet({}),
+                  onClick: () => openForm(),
                 },
               }
             : {})}
@@ -413,7 +288,7 @@ export function ContactsPage() {
               const site = c.data.website ? String(c.data.website) : '';
               return (
                 <Line
-                  titleProps={canEdit ? tap(name, () => setSheet({ record: c })) : undefined}
+                  titleProps={canEdit ? tap(name, () => openForm(c)) : undefined}
                   key={c.id}
                   testId="contact-row"
                   subCopyable
@@ -460,9 +335,7 @@ export function ContactsPage() {
                           <Icon name="globe" />
                         </a>
                       ) : null}
-                      {canEdit ? (
-                        <EditButton name={name} onClick={() => setSheet({ record: c })} />
-                      ) : null}
+                      {canEdit ? <EditButton name={name} onClick={() => openForm(c)} /> : null}
                       {canDelete(c.createdBy) ? (
                         <button
                           type="button"
@@ -480,7 +353,6 @@ export function ContactsPage() {
             })}
           </ul>
         ) : null}
-        {formSheet}
       </Card>
     </>
   );
