@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { StoredRecord } from '../../application/ports/record-store';
-import { effectiveConditions, forLinks } from './health-links';
+import {
+  effectiveConditions,
+  forLinks,
+  forNames,
+  medsForCondition,
+  splitForIds,
+} from './health-links';
 
 // CON-003 2.5.6 Read rule (S1-7).
 const PET = 'pet-1';
@@ -85,5 +91,68 @@ describe('effectiveConditions', () => {
 
   it('is empty for a medication with no links', () => {
     expect(effectiveConditions(med({}), [], conditions)).toEqual([]);
+  });
+});
+
+const LOADED = { conditions: true, symptoms: true };
+const NONE = { conditionIds: [], symptomIds: [] };
+
+describe('splitForIds: what the "For" picker saves', () => {
+  const conditions = [cond('c-b'), cond('c-a')];
+  const symptoms = [sym('s-2'), sym('s-1')];
+
+  it('sorts each list, removes duplicates and mirrors conditionId from the first live id', () => {
+    const out = splitForIds(
+      ['s-2', 'c-b', 'c-a', 'c-b', 's-1'],
+      conditions,
+      symptoms,
+      NONE,
+      LOADED,
+    );
+    expect(out).toEqual({
+      conditionIds: ['c-a', 'c-b'],
+      symptomIds: ['s-1', 's-2'],
+      conditionId: 'c-a',
+    });
+  });
+
+  it('writes [], [] and null for an empty selection', () => {
+    expect(splitForIds([], conditions, symptoms, NONE, LOADED)).toEqual({
+      conditionIds: [],
+      symptomIds: [],
+      conditionId: null,
+    });
+  });
+
+  it('drops an id that names no live record', () => {
+    const out = splitForIds(['gone', 's-1'], conditions, symptoms, NONE, LOADED);
+    expect(out).toEqual({ conditionIds: [], symptomIds: ['s-1'], conditionId: null });
+  });
+
+  it('keeps the stored ids while their list has not loaded', () => {
+    const stored = { conditionIds: ['c-z'], symptomIds: ['s-z'] };
+    const out = splitForIds(['c-z', 's-z'], [], [], stored, { conditions: false, symptoms: false });
+    expect(out).toEqual({ conditionIds: ['c-z'], symptomIds: ['s-z'], conditionId: 'c-z' });
+  });
+});
+
+describe('forNames and medsForCondition', () => {
+  const conditions = [cond('c1'), cond('c2')].map((c, i) => ({
+    ...c,
+    data: { ...c.data, name: i === 0 ? 'Skin' : 'Ears' },
+  }));
+  const symptoms = [sym('s1', { description: 'Scabs\nbehind the ear', conditionId: 'c1' })];
+
+  it('names the live conditions, then the live symptoms by their first line', () => {
+    const m = med({ conditionIds: ['c2'], symptomIds: ['s1', 'gone'] });
+    expect(forNames(m, conditions, symptoms)).toEqual(['Ears', 'Scabs']);
+  });
+
+  it('a medication for a symptom of an issue is a medication of that issue, once', () => {
+    const both = med({ conditionIds: ['c1'], symptomIds: ['s1'] });
+    const viaSymptom = { ...med({ conditionIds: [], symptomIds: ['s1'] }), id: 'm2' };
+    const other = { ...med({ conditionIds: ['c2'], symptomIds: [] }), id: 'm3' };
+    const found = medsForCondition('c1', [both, viaSymptom, other], symptoms, conditions);
+    expect(found.map((m) => m.id)).toEqual(['m1', 'm2']);
   });
 });

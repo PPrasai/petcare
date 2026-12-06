@@ -9,20 +9,38 @@ import {
   scheduleFromForm,
   scheduleToForm,
 } from '../../application/schedule-form';
+import type { ScheduleFormValues } from '../../application/schedule-form';
 import { t } from '../../i18n/t';
+import { formatDate } from '../../lib/format';
+import { useFormStackStore } from '../../state/form-stack';
+import type { Json } from '../../state/form-stack';
 import { useSessionStore } from '../../state/session';
-import { Button, Card, EmptyState, Icon, Line, Pill, SectionHeader } from '../../ui';
+import {
+  Button,
+  Card,
+  EmptyState,
+  Icon,
+  Line,
+  Picker,
+  Pill,
+  SectionHeader,
+  SheetHead,
+} from '../../ui';
 import { EditButton, useEditTap } from '../shared/EditButton';
+import { claimOpener } from '../shared/form-stack/opener';
+import type { StackBodyProps } from '../shared/form-stack/kinds';
+import { useStackDraft } from '../shared/form-stack/useStackDraft';
 import { useCan, useCanDelete, useHouseholdId } from '../shared/permissions';
 import { useRemoval } from '../shared/removal';
 import { useSaveFailure } from '../shared/save-failure';
 import { useServices } from '../shared/services-context';
 import { useToastStore } from '../shared/toast';
 import { errorsFor, useHealthList, useToday } from './hooks';
-import { RecordForm, RecordSheet } from './RecordForm';
+import { symptomDraft } from './ConditionsPanel';
+import { RecordForm } from './RecordForm';
 import type { FieldSpec } from './RecordForm';
 import { ScheduleFields } from './ScheduleFields';
-import { linkOf, linkOptions, shownLink } from './health-links';
+import { forLinks, forNames, forOptions, namesLine, splitForIds } from './health-links';
 
 const UNITS = ['mg', 'ml', 'tablet', 'capsule', 'drop', 'puff', 'application', 'other'] as const;
 
@@ -42,72 +60,110 @@ const FIELDS: FieldSpec[] = [
 const text = (v: unknown): string =>
   typeof v === 'number' || typeof v === 'string' ? String(v) : '';
 
-/** The medication form: adds one, or with `record` changes that one. */
-function MedicationForm({
-  petId,
-  record,
-  onClose,
-}: {
+const strings = (draft: Record<string, unknown>): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(draft).filter((e): e is [string, string] => typeof e[1] === 'string'),
+  );
+
+/** `args` of a `medication` entry. */
+interface MedicationArgs {
   petId: string;
-  record?: StoredRecord;
-  onClose: () => void;
-}) {
+  recordId?: string;
+  /** The zone the schedule was stored in (an edit keeps it). */
+  tz?: string;
+  /** What the record stored when the form opened: kept while a list has not loaded. */
+  conditionIds?: string[];
+  symptomIds?: string[];
+}
+
+/** CON-003 `LinkIds`: at most 50 of each list. */
+const LINK_CAP = 50;
+
+/** The ids a medication is for, as the one list the "For" picker holds. */
+const forIdsOf = (record: StoredRecord): string[] => {
+  const links = forLinks(record);
+  return [...links.conditionIds, ...links.symptomIds];
+};
+
+/** What the form opens with: a record's values, or a new medication. */
+const initialValues = (today: string, record?: StoredRecord): Record<string, Json> => {
+  if (!record) return { forIds: [], schedule: emptyScheduleForm(today) as unknown as Json };
+  const stored = scheduleSchema.safeParse(record.data.schedule);
+  return {
+    ...Object.fromEntries(FIELDS.map((f) => [f.name, text(record.data[f.name])])),
+    forIds: forIdsOf(record),
+    schedule: (stored.success
+      ? scheduleToForm(stored.data)
+      : emptyScheduleForm(today)) as unknown as Json,
+  };
+};
+
+/** The medication form as a form-stack body (kind `medication`): adds one, or changes `recordId`. */
+export function MedicationFormBody({ entry, cancel, complete }: StackBodyProps) {
+  const args = entry.args as unknown as MedicationArgs;
+  const { petId, recordId, tz: storedTz } = args;
   const { health } = useServices();
   const householdId = useHouseholdId();
-  const tz = useSessionStore((s) => s.preferences.timeZone);
+  const prefs = useSessionStore((s) => s.preferences);
   const show = useToastStore((s) => s.show);
   const today = useToday();
-  const stored = record ? scheduleSchema.safeParse(record.data.schedule) : null;
   const conditions = useHealthList('condition', petId);
-  const [values, setValues] = useState<Record<string, string>>(
-    record
-      ? Object.fromEntries(
-          [...FIELDS.map((f) => f.name), 'conditionId'].map((k) => [k, text(record.data[k])]),
-        )
-      : {},
-  );
-  // "For" is optional: Not linked is the default, and a link to a condition that is gone shows
-  // (and saves) as Not linked.
-  const options = linkOptions(
-    conditions.data ?? [],
-    text(record?.data.conditionId),
-    t('med.forNone'),
-  );
-  // Until the conditions are loaded the stored link stands: "no match" must not wipe it.
-  const link = conditions.isSuccess
-    ? shownLink(options, values.conditionId ?? '')
-    : (values.conditionId ?? '');
-  const fields: FieldSpec[] = [
-    ...FIELDS,
-    { name: 'conditionId', label: t('med.for'), type: 'select', options },
-  ];
-  const [schedule, setSchedule] = useState(
-    stored?.success ? scheduleToForm(stored.data) : emptyScheduleForm(today),
-  );
+  const symptoms = useHealthList('symptomEntry', petId);
+  const [draft, patch] = useStackDraft(entry.id);
+  const values = strings(draft);
+  const forIds = Array.isArray(draft.forIds)
+    ? draft.forIds.filter((v): v is string => typeof v === 'string')
+    : [];
+  const schedule = (draft.schedule ?? emptyScheduleForm(today)) as unknown as ScheduleFormValues;
+  const edit = entry.mode === 'edit' && recordId !== undefined;
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [scheduleError, setScheduleError] = useState<string | undefined>();
-
   const failure = useSaveFailure();
+
+  const loaded = { conditions: conditions.isSuccess, symptoms: symptoms.isSuccess };
+  const options = forOptions(conditions.data ?? [], symptoms.data ?? [], forIds, (s) =>
+    formatDate(String(s.data.observedAt), prefs),
+  );
+  const addNew = (kind: 'condition' | 'symptom') => (query: string) => {
+    const text = query.trim();
+    useFormStackStore.getState().open(
+      kind,
+      { petId },
+      {
+        draft:
+          kind === 'condition'
+            ? { kind: 'issue', ...(text ? { name: text } : {}) }
+            : symptomDraft(undefined, text ? { description: text } : {}),
+        returnTo: { entryId: entry.id, field: 'forIds', multiple: true },
+      },
+    );
+  };
+
   const submit = async () => {
     const dose = values.dose ? Number(values.dose) : undefined;
     failure.clear();
     try {
+      // Ids that name no live record are dropped; while a list loads, the stored ids stay.
+      const stored = { conditionIds: args.conditionIds ?? [], symptomIds: args.symptomIds ?? [] };
+      const links = splitForIds(forIds, conditions.data ?? [], symptoms.data ?? [], stored, loaded);
       const input = {
         name: values.name?.trim(),
         dose,
         doseUnit: values.doseUnit,
         note: values.note,
-        conditionId: link,
-        schedule: scheduleFromForm(schedule, stored?.success ? stored.data.tz : tz),
+        ...links,
+        schedule: scheduleFromForm(schedule, storedTz ?? prefs.timeZone),
       };
-      if (record) {
-        await health.edit('medication', record.id, input);
-        show(t('form.saved', { name: values.name?.trim() ?? '' }));
+      const name = values.name?.trim() ?? '';
+      if (edit) {
+        await health.edit('medication', recordId, input);
+        show(t('form.saved', { name }));
+        complete({ id: recordId, label: name });
       } else {
-        await health.add('medication', householdId, { petId, ...input });
-        show(t('form.added', { name: values.name?.trim() ?? '' }));
+        const saved = await health.add('medication', householdId, { petId, ...input });
+        show(t('form.added', { name }));
+        complete({ id: saved.id, label: name });
       }
-      onClose();
     } catch (e) {
       if (!(e instanceof InvalidInput)) {
         failure.fail(e);
@@ -119,19 +175,47 @@ function MedicationForm({
     }
   };
 
+  const title = edit ? t('med.edit') : t('med.add');
   return (
-    <RecordForm
-      title={record ? t('med.edit') : t('med.add')}
-      fields={fields}
-      values={{ ...values, conditionId: link }}
-      errors={errors}
-      onChange={setValues}
-      onSubmit={() => void submit()}
-      submitLabel={record ? t('form.saveChanges') : t('med.add')}
-    >
-      <ScheduleFields values={schedule} onChange={setSchedule} error={scheduleError} />
-      {failure.view}
-    </RecordForm>
+    <>
+      <SheetHead title={title} onClose={cancel} />
+      <RecordForm
+        title={title}
+        fields={FIELDS}
+        values={values}
+        errors={errors}
+        onChange={patch}
+        onSubmit={() => void submit()}
+        submitLabel={edit ? t('form.saveChanges') : t('med.add')}
+        {...(entry.returnTo ? { onCancel: cancel } : {})}
+      >
+        <Picker
+          label={t('med.for')}
+          multiple
+          options={options}
+          groups={[
+            { id: 'conditions', label: t('med.forConditions') },
+            { id: 'symptoms', label: t('med.forSymptoms') },
+          ]}
+          value={forIds}
+          onChange={(next) => patch({ forIds: Array.isArray(next) ? next : [] })}
+          emptyText={t('med.forEmpty')}
+          loading={!loaded.conditions || !loaded.symptoms}
+          max={LINK_CAP}
+          focusKey={`${entry.id}:forIds`}
+          addNew={[
+            { thing: t('picker.thing.issue'), group: 'conditions', onAdd: addNew('condition') },
+            { thing: t('picker.thing.symptom'), group: 'symptoms', onAdd: addNew('symptom') },
+          ]}
+        />
+        <ScheduleFields
+          values={schedule}
+          onChange={(next) => patch({ schedule: next as unknown as Json })}
+          error={scheduleError}
+        />
+        {failure.view}
+      </RecordForm>
+    </>
   );
 }
 
@@ -155,7 +239,7 @@ export function MedicationsPanel({
   const meds = useHealthList('medication', petId);
   const conditions = useHealthList('condition', petId);
   const doses = useHealthList('medicationDose', petId);
-  const [sheet, setSheet] = useState<{ record?: StoredRecord } | null>(null);
+  const symptoms = useHealthList('symptomEntry', petId);
   const canEdit = useCan('update', 'medication');
   const tap = useEditTap();
 
@@ -164,6 +248,26 @@ export function MedicationsPanel({
     void health
       .logDose(householdId, med, slot.occurrenceAt, skipped, new Date())
       .catch(() => show(t('form.saveFailed')));
+
+  const openForm = (record?: StoredRecord) => {
+    const opener = claimOpener();
+    const stored = scheduleSchema.safeParse(record?.data.schedule);
+    const links = record ? forLinks(record) : null;
+    useFormStackStore.getState().open(
+      'medication',
+      {
+        petId,
+        ...(record ? { recordId: record.id } : {}),
+        ...(stored.success ? { tz: stored.data.tz } : {}),
+        ...(links ? { conditionIds: links.conditionIds, symptomIds: links.symptomIds } : {}),
+      },
+      {
+        mode: record ? 'edit' : 'add',
+        draft: initialValues(today, record),
+        ...(opener ? { opener } : {}),
+      },
+    );
+  };
 
   const rows = meds.data ?? [];
   return (
@@ -175,7 +279,7 @@ export function MedicationsPanel({
               action: {
                 label: t('ui.add'),
                 ariaLabel: t('med.addLabel'),
-                onClick: () => setSheet({}),
+                onClick: () => openForm(),
               },
             }
           : {})}
@@ -190,24 +294,25 @@ export function MedicationsPanel({
             const dose = m.data.dose
               ? `${String(m.data.dose)} ${String(m.data.doseUnit ?? '')}`.trim()
               : '';
-            const link = linkOf(m);
-            const forName = (conditions.data ?? []).find((c) => c.id === link)?.data.name;
-            const sub = [dose, forName ? t('med.forLine', { name: String(forName) }) : '']
+            // Read through forLinks, never conditionId alone (S3-9).
+            const names = forNames(m, conditions.data ?? [], symptoms.data ?? []);
+            const sub = [
+              dose,
+              names.length > 0 ? t('med.forLine', { names: namesLine(names) }) : '',
+            ]
               .filter(Boolean)
               .join(' · ');
             return (
               <li key={m.id}>
                 <Line
-                  titleProps={canEdit ? tap(name, () => setSheet({ record: m })) : undefined}
+                  titleProps={canEdit ? tap(name, () => openForm(m)) : undefined}
                   as="div"
                   title={name}
                   {...(sub ? { sub } : {})}
                   aside={ended ? <Pill tone="ok">{t('med.finished')}</Pill> : null}
                   actions={
                     <>
-                      {canEdit ? (
-                        <EditButton name={name} onClick={() => setSheet({ record: m })} />
-                      ) : null}
+                      {canEdit ? <EditButton name={name} onClick={() => openForm(m)} /> : null}
                       {canDelete(m.createdBy) ? (
                         <Button
                           variant="secondary"
@@ -268,17 +373,6 @@ export function MedicationsPanel({
           })}
         </ul>
       ) : null}
-      <RecordSheet
-        open={sheet !== null}
-        title={sheet?.record ? t('med.edit') : t('med.add')}
-        onClose={() => setSheet(null)}
-      >
-        <MedicationForm
-          petId={petId}
-          {...(sheet?.record ? { record: sheet.record } : {})}
-          onClose={() => setSheet(null)}
-        />
-      </RecordSheet>
     </Card>
   );
 }

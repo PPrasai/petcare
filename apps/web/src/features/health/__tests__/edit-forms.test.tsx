@@ -21,6 +21,8 @@ import { useSessionStore } from '../../../state/session';
 import { FormStackHost } from '../../shared/form-stack/FormStackHost';
 import { ServicesProvider } from '../../shared/services-context';
 import { useToastStore } from '../../shared/toast';
+import { ConditionsPanel, SymptomsPanel } from '../ConditionsPanel';
+import { MedicationsPanel } from '../MedicationsPanel';
 import { VaccinationsPanel } from '../VaccinationsPanel';
 import { VisitsPanel } from '../VisitsPanel';
 
@@ -85,12 +87,52 @@ const shah: StoredRecord = {
   pending: false,
   data: { name: 'Dr Shah', role: 'vet' },
 };
+const row = (
+  type: StoredRecord['type'],
+  id: string,
+  data: Record<string, unknown>,
+): StoredRecord => ({
+  id,
+  type,
+  householdId: 'h1',
+  version: 1,
+  createdBy: 'u1',
+  updatedAt: '2026-05-01T00:00:00Z',
+  deletedAt: null,
+  pending: false,
+  data: { petId: 'p1', ...data },
+});
+const earItch = row('condition', 'k1', { kind: 'issue', name: 'Ear itch' });
+const scabs = row('symptomEntry', 'y1', {
+  description: 'Scabs',
+  observedAt: '2026-05-03T08:00:00.000Z',
+  severity: 'mild',
+  conditionId: 'k1',
+});
+const drops = row('medication', 'm1', {
+  name: 'Drops',
+  conditionIds: ['k1'],
+  symptomIds: ['y1'],
+  conditionId: 'k1',
+  schedule: { tz: 'UTC', kind: 'daily', startOn: '2026-05-01', times: ['08:00'] },
+});
 const edit = vi.fn();
 const add = vi.fn();
 let contactRows: StoredRecord[] = [];
 const services = {
   health: {
-    list: (type: string) => Promise.resolve(type === 'vetVisit' ? [visit] : [rabies]),
+    list: (type: string) =>
+      Promise.resolve(
+        type === 'vetVisit'
+          ? [visit]
+          : type === 'medication'
+            ? [drops]
+            : type === 'condition'
+              ? [earItch]
+              : type === 'symptomEntry'
+                ? [scabs]
+                : [rabies],
+      ),
     edit,
     add,
   },
@@ -244,5 +286,102 @@ describe('Given by and Vet or clinic are pickers over the household contacts', (
     expect(add.mock.calls[0]?.[2]).toEqual(
       expect.objectContaining({ petId: 'p1', vaccineName: 'Distemper', contactId: 'c2' }),
     );
+  });
+});
+
+describe('medication, symptom and condition forms are stack kinds that keep their save payloads', () => {
+  function mountHealth() {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ServicesProvider value={services}>
+          <MedicationsPanel petId="p1" />
+          <ConditionsPanel petId="p1" />
+          <SymptomsPanel petId="p1" />
+          <FormStackHost />
+        </ServicesProvider>
+      </QueryClientProvider>,
+    );
+  }
+
+  it('the medication form opens as a stack entry and saves its links as sorted lists with the mirror', async () => {
+    edit.mockResolvedValue(drops);
+    mountHealth();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Drops' }));
+    expect(useFormStackStore.getState().entries.map((e) => e.kind)).toEqual(['medication']);
+    const dialog = screen.getByRole('dialog', { name: 'Edit medication' });
+    await waitFor(() =>
+      expect(within(dialog).getByLabelText('Medication')).toHaveProperty('value', 'Drops'),
+    );
+    fireEvent.change(within(dialog).getByLabelText('Medication note'), {
+      target: { value: 'with food' },
+    });
+    fireEvent.click(await within(dialog).findByRole('button', { name: /^For/ }));
+    expect(await within(dialog).findByRole('option', { name: /^Scabs/ })).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(edit).toHaveBeenCalledTimes(1));
+    expect(edit.mock.calls[0]?.[0]).toBe('medication');
+    expect(edit.mock.calls[0]?.[1]).toBe('m1');
+    expect(edit.mock.calls[0]?.[2]).toEqual({
+      name: 'Drops',
+      dose: undefined,
+      doseUnit: '',
+      note: 'with food',
+      conditionIds: ['k1'],
+      symptomIds: ['y1'],
+      conditionId: 'k1',
+      schedule: { tz: 'UTC', kind: 'daily', startOn: '2026-05-01', times: ['08:00'] },
+    });
+    await waitFor(() => expect(useFormStackStore.getState().entries).toHaveLength(0));
+  });
+
+  it('the symptom form is a stack entry that saves the same payload as the sheet did', async () => {
+    edit.mockResolvedValue(scabs);
+    mountHealth();
+    fireEvent.click(await screen.findByRole('button', { name: /^Edit 2026-05-03/ }));
+    expect(useFormStackStore.getState().entries.map((e) => e.kind)).toEqual(['symptom']);
+    const dialog = screen.getByRole('dialog', { name: 'Edit symptom' });
+    await waitFor(() =>
+      expect(within(dialog).getByLabelText('What you noticed')).toHaveProperty('value', 'Scabs'),
+    );
+    await within(dialog).findByRole('button', { name: /^Part of.*Ear itch/ });
+    fireEvent.change(within(dialog).getByLabelText('What you noticed'), {
+      target: { value: 'More scabs' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(edit).toHaveBeenCalledTimes(1));
+    expect(edit.mock.calls[0]?.[0]).toBe('symptomEntry');
+    expect(edit.mock.calls[0]?.[2]).toEqual(
+      expect.objectContaining({
+        description: 'More scabs',
+        severity: 'mild',
+        conditionId: 'k1',
+        observedAt: expect.stringMatching(/^2026-05-03T/),
+      }),
+    );
+  });
+
+  it('the condition form is a stack entry that keeps resolvedOn out of an edit', async () => {
+    edit.mockResolvedValue(earItch);
+    mountHealth();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Ear itch' }));
+    expect(useFormStackStore.getState().entries.map((e) => e.kind)).toEqual(['condition']);
+    const dialog = screen.getByRole('dialog', { name: 'Edit condition' });
+    await waitFor(() =>
+      expect(within(dialog).getByLabelText('Condition name')).toHaveProperty('value', 'Ear itch'),
+    );
+    fireEvent.change(within(dialog).getByLabelText('Condition note'), {
+      target: { value: 'left ear' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(edit).toHaveBeenCalledTimes(1));
+    expect(edit.mock.calls[0]?.[0]).toBe('condition');
+    expect(edit.mock.calls[0]?.[2]).toEqual({
+      kind: 'issue',
+      name: 'Ear itch',
+      severity: '',
+      diagnosedOn: '',
+      note: 'left ear',
+      resolvedOn: undefined,
+    });
   });
 });

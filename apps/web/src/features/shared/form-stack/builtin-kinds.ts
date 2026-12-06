@@ -17,3 +17,19 @@ registerKind(
   'visit',
   lazy(() => import('../../health/VisitsPanel').then((m) => ({ default: m.VisitFormBody }))),
 );
+registerKind(
+  'medication',
+  lazy(() =>
+    import('../../health/MedicationsPanel').then((m) => ({ default: m.MedicationFormBody })),
+  ),
+);
+registerKind(
+  'symptom',
+  lazy(() => import('../../health/ConditionsPanel').then((m) => ({ default: m.SymptomFormBody }))),
+);
+registerKind(
+  'condition',
+  lazy(() =>
+    import('../../health/ConditionsPanel').then((m) => ({ default: m.ConditionFormBody })),
+  ),
+);
