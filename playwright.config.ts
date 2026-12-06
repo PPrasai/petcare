@@ -5,7 +5,12 @@ export default defineConfig({
   forbidOnly: true,
   fullyParallel: false,
   workers: 1,
-  reporter: [['list'], ['html', { open: 'never' }]],
+  // reports/playwright.json is in CI's `reports` artifact: AEOM's impact.py ci-check reads which specs failed.
+  reporter: [
+    ['list'],
+    ['html', { open: 'never' }],
+    ['json', { outputFile: 'reports/playwright.json' }],
+  ],
   use: { baseURL: 'http://localhost:4173' },
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
