@@ -6,7 +6,9 @@
 // Plurals (SPEC-petcare-003 5.9.6): `tn('base'` counts as using `base.one` and `base.other`, and
 // fails when either is missing. A value with a `{count}` or `{n}` placeholder must belong to a
 // `.one` / `.other` child of a `tn` base, or its key must be listed in ONE_FORM with a reason.
+// A ONE_FORM key that is missing from en.ts, or whose text has no `{count}` or `{n}`, is stale and fails.
 // `--root <dir>` checks another tree (apps/web/src under it); the self-test uses it for fixtures.
+// On such a tree ONE_FORM is empty unless `--one-form a.b,c.d` lists keys for it.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,8 +21,13 @@ const root =
 const src = join(root, 'apps', 'web', 'src');
 const catalogue = join(src, 'i18n', 'en.ts');
 
+const flag = (name) => {
+  const at = process.argv.indexOf(name);
+  return at > 0 ? process.argv[at + 1] : undefined;
+};
+
 /** Keys whose text carries a count but reads the same at 1 (SPEC-petcare-003 5.9.6). */
-const ONE_FORM = {
+const REPO_ONE_FORM = {
   // No word that changes at 1.
   'home.more': 'no word that changes at 1: "+{count} more"',
   'home.rememberedCount': 'no word that changes at 1: the bare number',
@@ -41,6 +48,13 @@ const ONE_FORM = {
   'schedule.removeTime': 'an ordinal: "Remove time {n}"',
   'wizard.stepOf': 'an ordinal: "Step {n} of 3"',
 };
+
+const ONE_FORM =
+  rootArg > 0
+    ? Object.fromEntries(
+        (flag('--one-form')?.split(',') ?? []).filter(Boolean).map((k) => [k, 'fixture']),
+      )
+    : REPO_ONE_FORM;
 
 const sourceFiles = (dir) =>
   readdirSync(dir).flatMap((name) => {
@@ -148,18 +162,24 @@ const unruled = [...values]
     const m = /^(.*)\.(one|other)$/.exec(key);
     return !(m && tnBases.has(m[1]));
   });
+const staleOneForm = Object.keys(ONE_FORM).filter(
+  (key) => !/\{(count|n)\}/.test(values.get(key) ?? ''),
+);
 const orphanPrefixes = [...prefixes].filter((p) => ![...keys].some((key) => key.startsWith(p)));
 
-if (missing.length || unused.length || pluralGaps.length || unruled.length) {
+if (missing.length || unused.length || pluralGaps.length || unruled.length || staleOneForm.length) {
   for (const [file, key] of missing) console.error(`missing key ${key} (${relative(root, file)})`);
   for (const key of unused) console.error(`unused key ${key}`);
   for (const key of pluralGaps) console.error(`tn base lacks a form: missing key ${key}`);
   for (const key of unruled) {
     console.error(`count value outside the plural rule: ${key} (use tn() or add it to ONE_FORM)`);
   }
+  for (const key of staleOneForm) {
+    console.error(`stale ONE_FORM entry: ${key} is missing from en.ts or has no {count} or {n}`);
+  }
   console.error(
     `\ni18n check failed: ${missing.length} missing, ${unused.length} unused, ` +
-      `${pluralGaps.length} plural form gaps, ${unruled.length} count values outside the rule`,
+      `${pluralGaps.length} plural form gaps, ${unruled.length} count values outside the rule, ${staleOneForm.length} stale ONE_FORM entries`,
   );
   process.exit(1);
 }

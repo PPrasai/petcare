@@ -111,4 +111,35 @@ describe('use-rejected-toast', () => {
     await run();
     expect(useToastStore.getState().serial).toBe(serial);
   });
+
+  it('waits for a showing Undo toast instead of replacing it (P16-06)', async () => {
+    mount();
+    await flush();
+    const undo = vi.fn();
+    act(() => useToastStore.getState().show('Deleted Rabies', { undo }));
+    rows = [row(1)];
+    await run();
+    await flush();
+    // The Undo toast is still the one on screen, with its Undo.
+    expect(useToastStore.getState().message).toBe('Deleted Rabies');
+    expect(useToastStore.getState().undo).toBe(undo);
+    // It closes (Undo, or the timer), and the rejected toast follows.
+    act(() => useToastStore.getState().dismiss());
+    await flush();
+    expect(useToastStore.getState().message).toBe(t('sync.rejected'));
+    expect(useToastStore.getState().action?.label).toBe('See Sync');
+  });
+
+  it('shows nothing late when it unmounts while waiting', async () => {
+    const view = mount();
+    await flush();
+    act(() => useToastStore.getState().show('Deleted Rabies', { undo: vi.fn() }));
+    rows = [row(1)];
+    await run();
+    await flush();
+    view.unmount();
+    act(() => useToastStore.getState().dismiss());
+    await flush();
+    expect(useToastStore.getState().message).toBeNull();
+  });
 });

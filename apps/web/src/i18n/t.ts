@@ -16,12 +16,14 @@ export function t(key: MessageKey, vars: Record<string, string | number> = {}): 
   );
 }
 
-/** A base whose `en.ts` keys end in `.one` or `.other`, such as `time.days`. */
-export type PluralBase = MessageKey extends infer K
-  ? K extends `${infer B}.one` | `${infer B}.other`
-    ? B
-    : never
-  : never;
+/** A base whose `en.ts` keys include both `.one` and `.other`, such as `time.days`. */
+export type PluralBase = {
+  [K in MessageKey]: K extends `${infer B}.other`
+    ? `${B}.one` extends MessageKey
+      ? B
+      : never
+    : never;
+}[MessageKey];
 
 const pluralRules = new Intl.PluralRules('en');
 

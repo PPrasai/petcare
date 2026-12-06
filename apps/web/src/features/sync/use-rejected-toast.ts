@@ -27,6 +27,32 @@ export function useRejectedToast(): void {
   const runEnded = useRef(false);
   const wasSyncing = useRef(syncing);
   const mounted = useRef(true);
+  /** Stops waiting for an Undo toast to close (P16-06). */
+  const stopWaiting = useRef<(() => void) | null>(null);
+
+  /** Shows the toast, or queues it behind a toast that offers Undo, which it must not replace. */
+  const showRejected = useRef(() => {
+    stopWaiting.current?.();
+    stopWaiting.current = null;
+    const show = () =>
+      useToastStore.getState().show(t('sync.rejected'), {
+        action: {
+          label: t('sync.rejectedAction'),
+          run: () => void navigateRef.current({ to: '/sync' }),
+        },
+      });
+    if (useToastStore.getState().undo === null) {
+      show();
+      return;
+    }
+    const off = useToastStore.subscribe((state) => {
+      if (state.undo !== null) return;
+      off();
+      stopWaiting.current = null;
+      if (mounted.current) queueMicrotask(show);
+    });
+    stopWaiting.current = off;
+  });
 
   useEffect(() => {
     mounted.current = true;
@@ -40,6 +66,7 @@ export function useRejectedToast(): void {
       .catch(() => undefined);
     return () => {
       mounted.current = false;
+      stopWaiting.current?.();
     };
   }, []);
 
@@ -55,12 +82,7 @@ export function useRejectedToast(): void {
         const highest = Math.max(0, ...rows.map((r) => r.id));
         if (highest <= mark.current) return;
         mark.current = highest;
-        useToastStore.getState().show(t('sync.rejected'), {
-          action: {
-            label: t('sync.rejectedAction'),
-            run: () => void navigateRef.current({ to: '/sync' }),
-          },
-        });
+        showRejected.current();
       })
       .catch(() => undefined);
   }, [syncing]);
