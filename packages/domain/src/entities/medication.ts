@@ -51,7 +51,7 @@ export const medication = defineEntity({
 export function normalizeMedicationLinks(fields: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = { ...fields };
   if ('conditionId' in out && !('conditionIds' in out)) {
-    out.conditionIds = typeof out.conditionId === 'string' ? [out.conditionId] : [];
+    out.conditionIds = out.conditionId === null ? [] : [out.conditionId];
   }
   for (const key of ['conditionIds', 'symptomIds']) {
     const list = out[key];

@@ -35,6 +35,17 @@ describe('normalizeMedicationLinks', () => {
     expect(none).toEqual({ conditionId: null, conditionIds: [] });
   });
 
+  it('keeps a malformed conditionId invalid instead of turning it into a clear', () => {
+    const out = normalizeMedicationLinks({ conditionId: 123 });
+    expect(out.conditionIds).toEqual([123]);
+    const base = {
+      petId: A,
+      name: 'Pill',
+      schedule: { tz: 'UTC', kind: 'daily', startOn: '2026-01-01' },
+    };
+    expect(medicationEntity().schema.safeParse({ ...base, ...out }).success).toBe(false);
+  });
+
   it('lets the list win over a conditionId written beside it', () => {
     const out = normalizeMedicationLinks({ conditionId: C, conditionIds: [B, A] });
     expect(out.conditionIds).toEqual([A, B]);
