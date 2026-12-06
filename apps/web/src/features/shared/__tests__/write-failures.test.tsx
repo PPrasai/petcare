@@ -45,6 +45,7 @@ import { ConflictService } from '../../../application/conflict-service';
 import { PetPhotoService } from '../../../application/photo-service';
 import type { ConflictItem } from '../../../application/ports/remote-api';
 import { memoryStore } from '../../health/__tests__/memory-store';
+import { FormStackHost } from '../form-stack/FormStackHost';
 import { ServicesProvider } from '../services-context';
 import { useToastStore } from '../toast';
 
@@ -53,7 +54,16 @@ vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, to }: { children?: ReactNode; to: string }) => <a href={to}>{children}</a>,
   useNavigate: () => vi.fn(),
   useSearch: () => ({}),
-  useLocation: () => ({ pathname: '/' }),
+  useLocation: (options?: { select?: (l: unknown) => unknown }) => {
+    const location = { pathname: '/', searchStr: '', href: '/' };
+    return options?.select ? options.select(location) : location;
+  },
+  // The form stack's host (the forms open through it) reads the router's history and location.
+  useRouter: () => ({
+    navigate: vi.fn(),
+    history: { push: vi.fn(), back: vi.fn() },
+    state: { location: { pathname: '/', searchStr: '', href: '/' } },
+  }),
 }));
 
 // QA-63 (SPEC-petcare-003 5.9.5 and 5.9.6, P1-5.5 and P1-6.5): a write that rejects is never silent.
@@ -245,6 +255,7 @@ function mountUi(ui: ReactElement, extra: Extra = {}, wide = true) {
         value={realServices(typeof extra === 'function' ? extra(backing.store) : extra)}
       >
         {ui}
+        <FormStackHost />
       </ServicesProvider>
     </QueryClientProvider>,
   );

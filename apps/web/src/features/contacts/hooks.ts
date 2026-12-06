@@ -1,5 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
+import type { MessageKey } from '../../i18n/en';
 import { t } from '../../i18n/t';
+import type { PickerOption } from '../../ui';
 import { useHouseholdId } from '../shared/permissions';
 import { useServices } from '../shared/services-context';
 
@@ -14,13 +16,14 @@ export function useContacts() {
   });
 }
 
-/** Select options for linking a visit or vaccination to a contact (first option: none). */
-export function useContactOptions(): { value: string; label: string }[] {
+/** The household's contacts as picker options (SPEC-petcare-003 5.10.1). */
+export function useContactOptions(): PickerOption[] {
   const { data } = useContacts();
-  return [
-    { value: '', label: t('contacts.none') },
-    ...(data ?? []).map((c) => ({ value: c.id, label: String(c.data.name) })),
-  ];
+  return (data ?? []).map((c) => ({
+    value: c.id,
+    label: String(c.data.name),
+    detail: t(`contacts.role.${String(c.data.role)}` as MessageKey),
+  }));
 }
 
 /** The name of a contact by id, or null. */

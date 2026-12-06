@@ -1,13 +1,23 @@
 import { useRef } from 'react';
 import type { FormEvent, ReactNode } from 'react';
-import { Button, SelectField, Sheet, SheetHead, TextField } from '../../ui';
+import { Button, Picker, SelectField, Sheet, SheetHead, TextField } from '../../ui';
+import type { AddAction, PickerOption } from '../../ui';
 import { useFocusInvalid } from '../shared/use-focus-invalid';
 
 export interface FieldSpec {
   name: string;
   label: string;
-  type?: 'text' | 'date' | 'datetime-local' | 'number' | 'select';
+  type?: 'text' | 'date' | 'datetime-local' | 'number' | 'select' | 'picker';
   options?: { value: string; label: string }[];
+  /** A `picker` field: the single picker of SPEC-petcare-004 5.7.4 (the `select` stays until S5). */
+  picker?: {
+    options: PickerOption[];
+    noneLabel: string;
+    emptyText: string;
+    addNew?: AddAction[];
+    /** `data-picker-trigger`: the named focus target of the form stack (UQ-10). */
+    focusKey?: string;
+  };
   /** Sits beside the next half-width field in a two-column row. */
   half?: boolean;
 }
@@ -63,7 +73,20 @@ export function RecordForm({
     onSubmit();
   };
   const control = (f: FieldSpec) =>
-    f.type === 'select' ? (
+    f.type === 'picker' && f.picker ? (
+      <Picker
+        key={f.name}
+        label={f.label}
+        options={f.picker.options}
+        value={values[f.name] || null}
+        onChange={(next) => onChange({ ...values, [f.name]: typeof next === 'string' ? next : '' })}
+        noneLabel={f.picker.noneLabel}
+        emptyText={f.picker.emptyText}
+        {...(errors[f.name] ? { error: errors[f.name] as string } : {})}
+        {...(f.picker.addNew ? { addNew: f.picker.addNew } : {})}
+        {...(f.picker.focusKey ? { focusKey: f.picker.focusKey } : {})}
+      />
+    ) : f.type === 'select' ? (
       <SelectField
         key={f.name}
         label={f.label}
