@@ -16,6 +16,15 @@ export function checkRecord(type: RecordType, data: Record<string, unknown>): vo
   if (!parsed.success) throw new InvalidInput(parsed.error.issues[0]?.path.join('.') ?? '');
 }
 
+/** Medication link lists: compared sorted, an absent list equal to `[]` (CON-003 2.5.6). */
+const LINK_LISTS: readonly string[] = ['conditionIds', 'symptomIds'];
+
+function comparable(key: string, value: unknown): string {
+  if (!LINK_LISTS.includes(key)) return JSON.stringify(value);
+  const list = Array.isArray(value) ? [...(value as unknown[])].map(String).sort() : [];
+  return JSON.stringify(list);
+}
+
 /**
  * What to send to turn `current` into `next` (the whole new record data, empty values already
  * left out): the values that differ, and `null` for a field that is no longer there.
@@ -31,7 +40,7 @@ export function changedFields(
   const mine = (key: string) => owned === undefined || owned.includes(key);
   for (const [key, value] of Object.entries(next)) {
     if (!mine(key)) continue;
-    if (JSON.stringify(current[key]) !== JSON.stringify(value)) fields[key] = value;
+    if (comparable(key, current[key]) !== comparable(key, value)) fields[key] = value;
   }
   for (const key of Object.keys(current)) {
     if (!mine(key)) continue;
@@ -43,7 +52,7 @@ export function changedFields(
 }
 
 /** The keys the entity schema of this bundle declares (undefined when it is not an object schema). */
-function declaredKeys(type: RecordType): string[] | undefined {
+export function declaredKeys(type: RecordType): string[] | undefined {
   const shape = (getEntity(type).schema as { shape?: Record<string, unknown> }).shape;
   return shape ? Object.keys(shape) : undefined;
 }

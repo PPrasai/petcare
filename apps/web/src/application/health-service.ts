@@ -1,9 +1,9 @@
-import { getEntity } from '@petcare/domain';
+import { getEntity, normalizeMedicationLinks } from '@petcare/domain';
 import type { RecordType } from '@petcare/domain';
 import { InvalidInput } from './pet-service';
 import type { RecordStore, StoredRecord } from './ports/record-store';
 import type { IdGenerator } from './ports/runtime';
-import { updateRecord } from './record-checks';
+import { declaredKeys, updateRecord } from './record-checks';
 
 export type HealthType =
   | 'vaccination'
@@ -26,6 +26,26 @@ const ORDER_FIELD: Record<HealthType, string> = {
   careRoutine: 'title',
   reminder: 'title',
 };
+
+const LINK_LISTS = ['conditionIds', 'symptomIds'] as const;
+
+/**
+ * The medication write path (CON-003 2.5.6): when a write carries a link list, each list loses its
+ * duplicates, then `normalizeMedicationLinks` sorts it and mirrors `conditionId`. A write with no
+ * list (the "For" select, `conditionId` only) passes through unchanged: the server translates it.
+ */
+function withNormalizedLinks(
+  type: HealthType,
+  data: Record<string, unknown>,
+): Record<string, unknown> {
+  if (type !== 'medication' || !LINK_LISTS.some((k) => Array.isArray(data[k]))) return data;
+  const deduped = { ...data };
+  for (const key of LINK_LISTS) {
+    const list = deduped[key];
+    if (Array.isArray(list)) deduped[key] = [...new Set(list as string[])];
+  }
+  return normalizeMedicationLinks(deduped);
+}
 
 const isEmpty = (v: unknown): boolean => v === undefined || v === null || v === '';
 
@@ -62,23 +82,37 @@ export class HealthService {
     householdId: string,
     input: Record<string, unknown>,
   ): Promise<StoredRecord> {
-    const data = Object.fromEntries(Object.entries(input).filter(([, v]) => !isEmpty(v)));
+    const data = withNormalizedLinks(
+      type,
+      Object.fromEntries(Object.entries(input).filter(([, v]) => !isEmpty(v))),
+    );
     this.check(type, data);
     return this.records.create(type, householdId, data);
   }
 
-  /** Changes fields of a record; null clears one. The result is validated whole. */
+  /**
+   * Changes fields of a record; null clears one. The merged result is validated with the keys
+   * this bundle does not declare left out (a newer bundle's field must not block this write,
+   * UQ-16); only `fields` is sent and every stored field is kept locally.
+   */
   async update(
     type: HealthType,
     id: string,
-    fields: Record<string, unknown>,
+    changes: Record<string, unknown>,
   ): Promise<StoredRecord> {
     const current = await this.records.get(type, id);
     if (!current) throw new InvalidInput('id');
+    const fields = withNormalizedLinks(type, changes);
     const merged = { ...current.data, ...fields };
+    const declared = declaredKeys(type);
     this.check(
       type,
-      Object.fromEntries(Object.entries(merged).filter(([, v]) => v !== null && v !== undefined)),
+      Object.fromEntries(
+        Object.entries(merged).filter(
+          ([k, v]) =>
+            v !== null && v !== undefined && (declared === undefined || declared.includes(k)),
+        ),
+      ),
     );
     return this.records.update(type, id, fields);
   }
@@ -96,9 +130,12 @@ export class HealthService {
   ): Promise<StoredRecord> {
     const current = await this.records.get(type, id);
     if (!current) throw new InvalidInput('id');
-    const data = Object.fromEntries(Object.entries(input).filter(([, v]) => !isEmpty(v)));
+    const data = withNormalizedLinks(
+      type,
+      Object.fromEntries(Object.entries(input).filter(([, v]) => !isEmpty(v))),
+    );
     // Only the keys the form has are compared: a stored key it does not know is left alone.
-    const owned = ['petId', ...Object.keys(input), ...alsoOwned];
+    const owned = ['petId', ...Object.keys(input), ...Object.keys(data), ...alsoOwned];
     return updateRecord(this.records, type, id, { petId: current.data.petId, ...data }, owned);
   }
 

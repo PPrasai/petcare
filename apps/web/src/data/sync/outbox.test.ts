@@ -141,3 +141,31 @@ describe('batch cut', () => {
     expect(await nextBatch(db, 10)).toHaveLength(4);
   });
 });
+
+// CON-003 2.5.2 "List references (v0.7.0)", I-30.
+describe('list-valued references (S1-6)', () => {
+  const MED = '0197c8a0-0000-7000-8000-0000000000c1';
+  const SYM = '0197c8a0-0000-7000-8000-0000000000c2';
+  const med = (op: OutboxEntry['op'], fields: Record<string, unknown>) =>
+    entry(op, fields, { type: 'medication', id: MED });
+  const symptom = () => entry('create', { description: 'Itch' }, { type: 'symptomEntry', id: SYM });
+
+  it('appends an update whose symptomIds names a symptom created later in the queue', async () => {
+    await enqueue(db, med('create', { name: 'Drops' }));
+    await enqueue(db, symptom());
+    const outcome = await enqueue(db, med('update', { symptomIds: [SYM] }));
+    expect(outcome).toBe('added');
+    expect((await db.outbox.orderBy('seq').toArray()).map((e) => [e.type, e.op])).toEqual([
+      ['medication', 'create'],
+      ['symptomEntry', 'create'],
+      ['medication', 'update'],
+    ]);
+  });
+
+  it('queues the delete of an unsent create that a queued list names', async () => {
+    await enqueue(db, symptom());
+    await enqueue(db, med('create', { name: 'Drops', symptomIds: [SYM] }));
+    const outcome = await enqueue(db, entry('delete', {}, { type: 'symptomEntry', id: SYM }));
+    expect(outcome).toBe('added');
+  });
+});
