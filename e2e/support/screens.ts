@@ -1232,6 +1232,18 @@ export const SCREENS: Screen[] = [
     },
   },
   {
+    id: 'S-50 empty',
+    path: '/',
+    session: 'account',
+    two: true,
+    desk: { layout: 'lists' },
+    ready: mainReady,
+    open: async (page) => {
+      await page.goto('/list?mode=upcoming');
+      await expect(page.getByText('Nothing coming up in the next 30 days.')).toBeVisible();
+    },
+  },
+  {
     id: 'S-45 empty',
     path: '/',
     session: 'account',
@@ -1254,6 +1266,30 @@ export const SCREENS: Screen[] = [
     open: async (page) => {
       await profileTab('Care')(page);
       await expect(page.getByRole('heading', { level: 2, name: 'Today' })).toBeVisible();
+    },
+  },
+  {
+    id: 'S-50 upcoming',
+    path: '/',
+    session: 'demo',
+    two: true,
+    desk: { layout: 'lists' },
+    ready: mainReady,
+    open: async (page) => {
+      await page.goto('/list?mode=upcoming');
+      await expect(page.getByRole('heading', { level: 2, name: 'Upcoming' })).toBeVisible();
+    },
+  },
+  {
+    id: 'S-50 done',
+    path: '/',
+    session: 'demo',
+    two: true,
+    desk: { layout: 'lists' },
+    ready: mainReady,
+    open: async (page) => {
+      await page.goto('/list?mode=done');
+      await expect(page.getByRole('heading', { level: 2, name: 'Done' })).toBeVisible();
     },
   },
   {

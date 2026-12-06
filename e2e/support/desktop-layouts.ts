@@ -19,6 +19,7 @@ export const DESKTOP_LAYOUTS: Record<string, { wide: number; mid: number }> = {
   wizard: { wide: 2, mid: 2 },
   auth: { wide: 2, mid: 2 },
   public: { wide: 3, mid: 2 },
+  lists: { wide: 2, mid: 2 },
   single: { wide: 1, mid: 1 },
 };
 

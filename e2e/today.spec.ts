@@ -84,17 +84,22 @@ test('Up next shows the next task, and the Care tab works offline', async ({ pag
 
   await context.setOffline(true);
   await page.reload();
+  await page.clock.install();
   await petLink(page, 'Momo').first().click();
   await expect(page.getByRole('heading', { name: 'Up next' })).toBeVisible();
   await expect(task(page, 'Brush teeth')).toBeVisible();
   await act(page, 'Brush teeth', 'Done');
   await expect(page.getByTestId('pending-count')).toHaveAttribute('data-count', '1');
   await page.getByRole('tab', { name: 'Care' }).click();
-  // The row is held while the Undo toast shows, then folds into the done line.
-  await expect(page.getByRole('link', { name: '1 done today · See all' })).toBeVisible({
-    timeout: 10_000,
-  });
+  // The row is held while the Undo toast shows; its five seconds end at once on the page clock.
+  await page.clock.fastForward(6_000);
+  await expect(page.getByRole('link', { name: '1 done today · See all' })).toBeVisible();
   await expect(task(page, 'Brush teeth')).toHaveCount(0);
+  // Who did it is on the Done list.
+  await page.getByRole('link', { name: '1 done today · See all' }).click();
+  await expect(page.getByTestId('list-row').filter({ hasText: 'Brush teeth' })).toContainText(
+    'You',
+  );
 
   await page.getByRole('link', { name: 'Home', exact: true }).first().click();
   await petLink(page, 'Biralo').first().click();
