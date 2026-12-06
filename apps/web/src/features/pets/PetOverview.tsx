@@ -13,6 +13,7 @@ import { Banner, Button, Dialog, SelectField, Sheet, SheetHead, TextField } from
 import { useDemo } from '../shared/demo';
 import { useCan, useHouseholdId } from '../shared/permissions';
 import { useServices } from '../shared/services-context';
+import { useFocusInvalid } from '../shared/use-focus-invalid';
 import { useToastStore } from '../shared/toast';
 import { useToday } from '../health/hooks';
 import { PetForm } from './PetForm';
@@ -72,6 +73,8 @@ export function PetEditSheet({
   );
 }
 
+const NO_ERRORS = {};
+
 /**
  * The archive dialog (SPEC-petcare-003 5.8.3). "Passed away" asks for a date, says that lost mode
  * goes off, and offers to turn off the tag link: a checkbox when an active link is known
@@ -101,7 +104,9 @@ function ArchiveDialog({
   const [reason, setReason] = useState<ArchiveReason>('other');
   const [passedOn, setPassedOn] = useState(today);
   const [revoke, setRevoke] = useState(true);
-  const [invalid, setInvalid] = useState(false);
+  const [invalid, setInvalid] = useState<{ passedOn: true } | null>(null);
+  const dialogEl = useRef<HTMLElement | null>(null);
+  useFocusInvalid(dialogEl, invalid ?? NO_ERRORS);
   const passing = reason === 'deceased';
   const cardId = card?.id ?? '';
   const link = useQuery({
@@ -115,7 +120,7 @@ function ArchiveDialog({
 
   const confirm = async () => {
     if (passing && (passedOn === '' || passedOn > today)) {
-      setInvalid(true);
+      setInvalid({ passedOn: true });
       return;
     }
     const revokeLink = passing && online && hasLink && revoke;
@@ -139,13 +144,19 @@ function ArchiveDialog({
 
   return (
     <Dialog open={open} title={t('pet.archiveTitle', { name })} onClose={onClose}>
-      <p>{passing ? t('pet.passedBody', { name }) : t('pet.archiveBody')}</p>
+      <p
+        ref={(el) => {
+          dialogEl.current = el?.closest('dialog') ?? null;
+        }}
+      >
+        {passing ? t('pet.passedBody', { name }) : t('pet.archiveBody')}
+      </p>
       <SelectField
         label={t('pet.archiveReason')}
         value={reason}
         onChange={(e) => {
           setReason(e.target.value as ArchiveReason);
-          setInvalid(false);
+          setInvalid(null);
         }}
         options={ARCHIVE_REASONS.map((r) => ({
           value: r,
@@ -162,7 +173,7 @@ function ArchiveDialog({
             error={invalid ? t('pet.passedOnInvalid') : undefined}
             onChange={(e) => {
               setPassedOn(e.target.value);
-              setInvalid(false);
+              setInvalid(null);
             }}
           />
           {lostNow ? <p className="muted">{t('pet.passedLostOff')}</p> : null}

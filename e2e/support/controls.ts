@@ -171,3 +171,14 @@ export async function leaveStoredStack(page: Page): Promise<string> {
     .toBe(true);
   return path;
 }
+
+/** A segmented field's group, named by its visible label (SPEC-petcare-003 5.10.6 S5-1). */
+export const segmentGroup = (scope: Page | Locator, label: string): Locator =>
+  scope.getByRole('group', { name: label, exact: true });
+
+/** Picks one option of a segmented field by the field's label and the option's name. */
+export async function segment(page: Page, label: string, option: string | RegExp): Promise<void> {
+  const button = segmentGroup(page, label).getByRole('button', { name: option });
+  await button.click();
+  await expect(button).toHaveAttribute('aria-pressed', 'true');
+}

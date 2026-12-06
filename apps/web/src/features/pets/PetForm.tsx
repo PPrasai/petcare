@@ -1,11 +1,12 @@
 import { useForm } from '@tanstack/react-form';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
 import { SEXES, SIZES, SPECIES } from '../../application/pet-form';
 import type { PetFormValues } from '../../application/pet-form';
 import { t } from '../../i18n/t';
 import type { MessageKey } from '../../i18n/en';
 import { Button, SelectField, TextField } from '../../ui';
+import { useFocusInvalid } from '../shared/use-focus-invalid';
 import { useSaveFailure } from '../shared/save-failure';
 import { zodField } from '../shared/validators';
 
@@ -41,6 +42,10 @@ export function PetForm({ initial, submitLabel, onSubmit, onCancel, focusField }
   });
 
   const focusRef = useRef<HTMLInputElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  // A failed submit (not a blur) moves focus to the first invalid field (UQ-17).
+  const [failedSubmit, setFailedSubmit] = useState<{ name?: true }>({});
+  useFocusInvalid(formRef, failedSubmit);
   // After the effects of the sheet around the form, which opens its dialog (and picks its own
   // first control) in the same commit.
   useEffect(() => {
@@ -99,9 +104,12 @@ export function PetForm({ initial, submitLabel, onSubmit, onCancel, focusField }
 
   return (
     <form
+      ref={formRef}
       onSubmit={(e) => {
         e.preventDefault();
-        void form.handleSubmit();
+        void form.handleSubmit().then(() => {
+          setFailedSubmit(form.getFieldMeta('name')?.errors.length ? { name: true } : {});
+        });
       }}
     >
       <form.Field
