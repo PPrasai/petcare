@@ -15,7 +15,10 @@ vi.mock('../../sync/SyncIndicator', () => ({ SyncIndicator: () => null }));
 vi.mock('../../log/LogSheet', () => ({ LogSheet: () => <div id="logsheet" /> }));
 vi.mock('../../log/log-sheet', () => ({ useLogSheet: () => ({ open: vi.fn() }) }));
 vi.mock('../ToastHost', () => ({ ToastHost: () => <div id="toasts" /> }));
-vi.mock('../UpdateBanner', () => ({ UpdateBanner: () => null }));
+vi.mock('../UpdateBanner', () => ({ UpdateBanner: () => <div id="update" /> }));
+vi.mock('../../shared/form-stack/ResumeNotice', () => ({
+  ResumeNotice: () => <div id="resume" />,
+}));
 vi.mock('../DemoBanner', () => ({ DemoBanner: () => <div id="demo" /> }));
 vi.mock('../../shared/permissions', () => ({ useCan: () => true }));
 vi.mock('../../sync/use-rejected-toast', () => ({ useRejectedToast: () => undefined }));
@@ -53,6 +56,16 @@ const flip = (to: boolean) =>
   });
 
 describe('AppShell', () => {
+  it('renders the resume notice beside the update banner, above the routed page (SPEC-petcare-004 5.7.5)', () => {
+    const { container } = render(<AppShell />);
+    const main = container.querySelector('main#content') as HTMLElement;
+    expect(Array.from(main.children).map((c) => c.id || c.tagName.toLowerCase())).toEqual([
+      'update',
+      'resume',
+      'input',
+    ]);
+  });
+
   it('keeps an input under Outlet mounted (same node, same value) across a matchMedia flip', () => {
     render(<AppShell />);
     const input = screen.getByLabelText('typed') as HTMLInputElement;
