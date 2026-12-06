@@ -1,6 +1,7 @@
 import { expect, test } from './support/test';
 import type { Page } from './support/test';
 import { signUp, waitSynced } from './support/app';
+import { appBaseURL } from './support/base-url';
 
 // QA-21: with a seeded local database (20 pets, 10 of them with a photo) and the CPU throttled 4x, the first pet card
 // appears within 2 s, both online and offline (median of 5 runs). Production build, real API.
@@ -8,7 +9,6 @@ const PETS = 20;
 const PHOTOS = 10;
 const RUNS = 5;
 const LIMIT_MS = 2000;
-const ORIGIN = 'http://localhost:4173';
 
 /** A UUID v7 (the server validates ids as such). */
 function uuid7(): string {
@@ -41,7 +41,7 @@ async function uploadPhotos(page: Page, householdId: string): Promise<string[]> 
   const ids: string[] = [];
   for (let n = 0; n < PHOTOS; n++) {
     const res = await page.request.post('/api/files', {
-      headers: { origin: ORIGIN },
+      headers: { origin: appBaseURL() },
       multipart: { householdId, file: { name: `pet-${n}.jpg`, mimeType: 'image/jpeg', buffer } },
     });
     expect(res.status()).toBe(201);
@@ -69,7 +69,7 @@ async function seedPets(page: Page): Promise<void> {
     clientTime: new Date().toISOString(),
   }));
   const res = await page.request.post('/api/sync/push', {
-    headers: { origin: ORIGIN },
+    headers: { origin: appBaseURL() },
     data: { clientId: uuid7(), mutations },
   });
   expect(res.status()).toBe(200);

@@ -1,5 +1,6 @@
 import { expect, test } from './support/test';
 import { addPet, openDisclosure, signUp, waitSynced } from './support/app';
+import { appBaseURL } from './support/base-url';
 
 // CAP-05: measurements, weight chart with a table alternative, units by preference.
 test('weight is shown in the preferred unit with a chart and a table', async ({
@@ -47,7 +48,7 @@ test('weight is shown in the preferred unit with a chart and a table', async ({
   // Units follow the preference (stored values stay in kg).
   await waitSynced(page);
   const put = await page.request.put('/api/me/preferences', {
-    headers: { origin: 'http://localhost:4173' },
+    headers: { origin: appBaseURL() },
     data: {
       weightUnit: 'lb',
       lengthUnit: 'in',
