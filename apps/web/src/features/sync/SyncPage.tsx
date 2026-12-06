@@ -31,6 +31,22 @@ function ConflictLine({ conflict, onDone }: { conflict: ConflictItem; onDone: ()
     conflict.reason === 'updateAfterDelete'
       ? t('conflict.updateAfterDelete')
       : `${t('conflict.kept', { value: show(conflict.keptValue) })} · ${t('conflict.replaced', { value: show(conflict.replacedValue) })}`;
+  const failed = () => toast(t('form.saveFailed'));
+  // The value goes back first; a dismiss that then fails does not undo it, so it is caught alone.
+  const restore = async () => {
+    try {
+      await conflicts.restoreValue(conflict);
+    } catch {
+      failed();
+      return;
+    }
+    try {
+      await conflicts.dismiss(conflict);
+    } catch {
+      failed();
+    }
+    onDone();
+  };
   return (
     <Line
       title={t('conflict.what', { type: conflict.recordType, field })}
@@ -50,12 +66,7 @@ function ConflictLine({ conflict, onDone }: { conflict: ConflictItem; onDone: ()
                 type="button"
                 className="linkbtn"
                 aria-label={t('conflict.restoreLabel', { field })}
-                onClick={() =>
-                  void conflicts
-                    .restore(conflict)
-                    .then(onDone)
-                    .catch(() => toast(t('form.saveFailed')))
-                }
+                onClick={() => void restore()}
               >
                 {t('conflict.restore')}
               </button>
@@ -64,7 +75,7 @@ function ConflictLine({ conflict, onDone }: { conflict: ConflictItem; onDone: ()
               type="button"
               className="linkbtn"
               aria-label={t('conflict.dismissLabel', { field })}
-              onClick={() => void conflicts.dismiss(conflict).then(onDone)}
+              onClick={() => void conflicts.dismiss(conflict).then(onDone).catch(failed)}
             >
               {t('conflict.dismiss')}
             </button>

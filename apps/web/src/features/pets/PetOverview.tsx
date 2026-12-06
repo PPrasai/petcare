@@ -286,10 +286,12 @@ export function PetOverview({ pet, onEdit }: { pet: StoredRecord; onEdit?: () =>
                 <button
                   type="button"
                   className="btn"
-                  onClick={() => {
-                    void pets.archive(pet.id, null);
-                    show(t('pet.restored', { name }));
-                  }}
+                  onClick={() =>
+                    void pets
+                      .archive(pet.id, null)
+                      .then(() => show(t('pet.restored', { name })))
+                      .catch(() => show(t('form.saveFailed')))
+                  }
                 >
                   {t('pet.restore')}
                 </button>

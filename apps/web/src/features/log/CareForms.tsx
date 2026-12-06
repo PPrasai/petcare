@@ -19,6 +19,7 @@ import { Button, Chip, SelectField, TextField } from '../../ui';
 import { useHealthList, useToday } from '../health/hooks';
 import { useHouseholdId } from '../shared/permissions';
 import { useSaveFailure } from '../shared/save-failure';
+import { undoAction } from '../shared/undo-action';
 import { useServices } from '../shared/services-context';
 import { amountText, rememberUnit, rememberedUnit, unitName } from './quantity';
 
@@ -82,7 +83,10 @@ export function MealForm({ petId, petName, done }: CareFormProps) {
   const shown = (presets.data ?? []).slice(0, PRESETS_SHOWN);
 
   const finish = (message: string, written: StoredRecord[]) =>
-    done(message, () => void log.undo(written));
+    done(
+      message,
+      undoAction(() => log.undo(written)),
+    );
 
   const tap = async (preset: StoredRecord) => {
     failure.clear();
@@ -201,7 +205,10 @@ export function WalkForm({ petId, petName, done }: CareFormProps) {
     failure.clear();
     try {
       const written = await log.walk(householdId, petId, minutes, new Date());
-      done(t('log.walk.toast', { count: minutes, name: petName }), () => void log.undo(written));
+      done(
+        t('log.walk.toast', { count: minutes, name: petName }),
+        undoAction(() => log.undo(written)),
+      );
     } catch (e) {
       failure.fail(e);
     }
@@ -261,7 +268,7 @@ export function GroomingForm({ petId, petName, done }: CareFormProps) {
           name: petName,
           extra: againNote(againDays(again), prefs.timeZone, now),
         }),
-        () => void log.undo(written),
+        undoAction(() => log.undo(written)),
       );
     } catch (e) {
       if (!(e instanceof InvalidInput)) {
@@ -343,7 +350,7 @@ export function MedicationForm({ petId, petName, done }: CareFormProps) {
         matched
           ? t('log.med.toastDone', { name: name.trim(), task: matched.title, extra })
           : t('log.med.toast', { name: name.trim(), pet: petName, extra }),
-        () => void log.undo(records),
+        undoAction(() => log.undo(records)),
       );
     } catch (e) {
       if (!(e instanceof InvalidInput)) {

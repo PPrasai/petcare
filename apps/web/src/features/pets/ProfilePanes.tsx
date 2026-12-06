@@ -43,7 +43,9 @@ function usePetToday(petId: string) {
         .catch(() => show(t('form.saveFailed')));
     } else {
       const until: SnoozeFor = action === 'snoozeHour' ? 'hour' : 'tomorrow';
-      void today.snooze(householdId, userId, item, until, new Date(), tz);
+      today
+        .snooze(householdId, userId, item, until, new Date(), tz)
+        .catch(() => show(t('form.saveFailed')));
     }
   };
   return { view: view.data, now, tz, act };

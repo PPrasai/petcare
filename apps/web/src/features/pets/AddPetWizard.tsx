@@ -287,10 +287,12 @@ export function AddPetWizard() {
             : [],
       );
       const pet = created.current;
+      let photoFailed = false;
       if (photo) {
         try {
           await photos.set(householdId, pet.id, photo);
         } catch (e) {
+          photoFailed = true;
           showToast(
             t(
               e instanceof PhotoUnusable
@@ -302,7 +304,8 @@ export function AddPetWizard() {
           );
         }
       }
-      showToast(t('wizard.saved', { name }));
+      // The pet is saved but the photo is not: that is the message the person needs to see.
+      if (!photoFailed) showToast(t('wizard.saved', { name }));
       await navigate({
         to: '/pets/$petId',
         params: { petId: pet.id },

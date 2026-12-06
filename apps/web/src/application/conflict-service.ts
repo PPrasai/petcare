@@ -27,11 +27,16 @@ export class ConflictService {
    * conflict as seen.
    */
   async restore(conflict: ConflictItem): Promise<void> {
+    await this.restoreValue(conflict);
+    await this.dismiss(conflict);
+  }
+
+  /** The first half of `restore`: puts the replaced value back, without marking the conflict as seen. */
+  async restoreValue(conflict: ConflictItem): Promise<void> {
     if (conflict.field === null) throw new Error('conflict has no field to restore');
     await this.records.update(conflict.recordType, conflict.recordId, {
       [conflict.field]: conflict.replacedValue,
     });
-    await this.dismiss(conflict);
   }
 
   /** Marks the conflict as seen. The server is told when it can be reached. */

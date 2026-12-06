@@ -18,6 +18,7 @@ import { useHouseholdId } from '../shared/permissions';
 import { useSaveFailure } from '../shared/save-failure';
 import { useServices } from '../shared/services-context';
 import { useToastStore } from '../shared/toast';
+import { undoAction } from '../shared/undo-action';
 import { useWideScreen } from '../shared/use-wide-screen';
 import { GroomingForm, MealForm, MedicationForm, WalkForm } from './CareForms';
 import { useLogSheetStore } from './log-sheet';
@@ -72,7 +73,7 @@ function WeightForm({ petId, petName, done }: FormProps) {
           name: petName,
           value: formatMeasurement('weight', toStored('weight', shown, prefs), prefs),
         }),
-        () => void log.undo(written),
+        undoAction(() => log.undo(written)),
       );
     } catch (e) {
       failure.fail(e);
@@ -108,7 +109,10 @@ function NoteForm({ petId, petName, done }: FormProps) {
     failure.clear();
     try {
       const written = await log.note(householdId, petId, text, new Date());
-      done(t('log.note.toast', { name: petName }), () => void log.undo(written));
+      done(
+        t('log.note.toast', { name: petName }),
+        undoAction(() => log.undo(written)),
+      );
     } catch (e) {
       if (!(e instanceof InvalidInput)) {
         failure.fail(e);
@@ -180,7 +184,7 @@ function ExpenseForm({ petId, petName, done }: FormProps) {
           category: t(`expenses.category.${category}` as MessageKey).toLowerCase(),
           name: petName,
         }),
-        () => void log.undo(written),
+        undoAction(() => log.undo(written)),
       );
     } catch (e) {
       if (!(e instanceof InvalidInput)) {
@@ -249,7 +253,10 @@ function VetForm({ petId, petName, done }: FormProps) {
     failure.clear();
     try {
       const written = await log.vetVisit(householdId, petId, reason, cost, prefs, new Date());
-      done(t('log.vet.toast', { name: petName }), () => void log.undo(written));
+      done(
+        t('log.vet.toast', { name: petName }),
+        undoAction(() => log.undo(written)),
+      );
     } catch (e) {
       if (!(e instanceof InvalidInput)) {
         failure.fail(e);
@@ -309,7 +316,10 @@ function PhotoForm({ petId, petName, done }: FormProps) {
     }
     try {
       const written = await log.photo(householdId, petId, file);
-      done(t('log.photo.toast', { name: petName }), () => void log.undo(written));
+      done(
+        t('log.photo.toast', { name: petName }),
+        undoAction(() => log.undo(written)),
+      );
     } catch (e) {
       setError(
         t(

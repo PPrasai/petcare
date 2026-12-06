@@ -12,6 +12,7 @@ import { amountText, unitName } from '../log/quantity';
 import { useCan, useCanDelete, useHouseholdId } from '../shared/permissions';
 import { useSaveFailure } from '../shared/save-failure';
 import { useServices } from '../shared/services-context';
+import { useToastStore } from '../shared/toast';
 
 /** A preset's food, quantity and unit, edited in place (DIS-petcare-009). */
 function PresetEditor({ preset, onDone }: { preset: StoredRecord; onDone: () => void }) {
@@ -81,6 +82,7 @@ function PresetEditor({ preset, onDone }: { preset: StoredRecord; onDone: () => 
 /** The Feeding disclosure's presets: the usual meals of one pet, editable, removable, and a way to log one. */
 export function MealPresets({ petId, petName }: { petId: string; petName: string }) {
   const { log } = useServices();
+  const show = useToastStore((s) => s.show);
   const householdId = useHouseholdId();
   const canDelete = useCanDelete('mealPreset');
   const canUpdate = useCan('update', 'mealPreset');
@@ -127,7 +129,11 @@ export function MealPresets({ petId, petName }: { petId: string; petName: string
                           type="button"
                           className="linkbtn"
                           aria-label={t('feeding.removeLabel', { food })}
-                          onClick={() => void log.removePreset(p.id)}
+                          onClick={() =>
+                            void log
+                              .removePreset(p.id)
+                              .catch(() => show(t('form.deleteFailed', { name: food })))
+                          }
                         >
                           {t('feeding.remove')}
                         </button>

@@ -12,6 +12,7 @@ import type { ProfileTab } from '../pets/profile-tabs';
 import { useCan } from '../shared/permissions';
 import { useServices } from '../shared/services-context';
 import { useToastStore } from '../shared/toast';
+import { undoAction } from '../shared/undo-action';
 import { useNow } from '../shared/use-now';
 import { useWideScreen } from '../shared/use-wide-screen';
 import { HomeDashboard, Remembered } from './HomeDashboard';
@@ -85,7 +86,12 @@ export function HomePage({ petId, tab }: { petId?: string; tab?: ProfileTab }) {
       const earlier = active?.done.get(item.key);
       if (already && earlier) {
         // Ticking a ticked task takes it back.
-        await today.undo(earlier);
+        try {
+          await today.undo(earlier);
+        } catch {
+          showToast(t('form.undoActionFailed'));
+          return;
+        }
         const rest = new Map(active?.done);
         rest.delete(item.key);
         if (rest.size === 0) dismissToast();
@@ -96,7 +102,7 @@ export function HomePage({ petId, tab }: { petId?: string; tab?: ProfileTab }) {
         const completion = await today.complete(householdId, item, false, new Date());
         const done = new Map(active?.done).set(item.key, completion);
         showToast(t('home.checkDone', { task: item.title, pet: petName }), {
-          undo: () => void today.undo(completion),
+          undo: undoAction(() => today.undo(completion)),
         });
         setHold({
           view: active?.view ?? view.data ?? NOTHING,

@@ -95,6 +95,7 @@ export const en = {
   'form.deleted': 'Deleted {name}',
   'form.deleteFailed': "Couldn't delete {name}. Try again.",
   'form.undoFailed': "Couldn't bring back {name}. Try again.",
+  'form.undoActionFailed': "Couldn't undo that. Try again.",
   'schedule.title': 'Schedule',
   'schedule.kind': 'Repeats',
   'schedule.kind.once': 'Once',
