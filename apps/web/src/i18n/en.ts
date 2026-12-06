@@ -755,7 +755,6 @@ export const en = {
   // Desktop Home dashboard (SPEC-petcare-004 S-10).
   'home.yourPets': 'Your pets',
   'home.todayDone': '{done} of {total} done',
-  'home.groupDone': 'Done today',
   'home.thisWeek': 'This week',
   'home.petWhen': '{pet} · {when}',
   'home.weekEmpty': 'Nothing due in the next 7 days.',

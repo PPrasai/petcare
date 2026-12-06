@@ -620,6 +620,171 @@
     color: var(--muted);
     font-weight: 500;
   }
+
+  /* INC-petcare-001: "+n more · See all" and "N done today · See all" (one link, the whole line is the target). */
+  .morelink,
+  .doneline {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 8px 0;
+    border-top: 1px solid var(--line);
+    color: var(--accent);
+    font-weight: 800;
+    font-size: 14px;
+    text-decoration: none;
+  }
+  .doneline svg.i {
+    width: 18px;
+    height: 18px;
+    color: var(--ok);
+    stroke-width: 2.6;
+  }
+  .doneline .n {
+    color: var(--ink);
+  }
+  /* A held card wraps each task so focus can find it; the rule between tasks follows the wrapper. */
+  .holdrow + .holdrow > .task {
+    border-top: 1px solid var(--line);
+  }
+  .holdrow:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  /* Disclosure's card form: a card whose title is the card title. Opening or closing changes only the
+     chevron and the body; the title and the count never move or change size. */
+  .disc.dcard > summary {
+    justify-content: flex-start;
+    gap: 8px;
+    padding: 14px 18px;
+    min-height: 52px;
+    font-family: var(--fb);
+    font-size: 14px;
+  }
+  .dcard > summary .ttl {
+    font-family: var(--fd);
+    font-weight: 600;
+    line-height: 1.15;
+    letter-spacing: -0.01em;
+  }
+  .disc.dcard > summary span.cnt {
+    flex: none;
+    text-align: left;
+    font-size: 14px;
+  }
+  .disc.dcard > summary svg {
+    margin-left: auto;
+    flex: none;
+  }
+  .disc.dcard.overdue > summary .ttl {
+    color: var(--bad);
+  }
+  .disc.dcard .in {
+    padding: 0 18px 12px;
+  }
+  .disc.dcard .in > * + * {
+    margin-top: 0;
+  }
+  /* The list page (/list). */
+  .lp-head {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .lp-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .lp .seg {
+    display: flex;
+  }
+  .lp .seg button {
+    flex: 1;
+  }
+  .lp .groups {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .lp .line .lead {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    min-width: 0;
+    flex: 1;
+  }
+  .lp .line {
+    flex-wrap: nowrap;
+  }
+  .lp .line .linkbtn {
+    flex: none;
+    padding: 6px 4px;
+    min-width: 44px;
+    justify-content: center;
+  }
+  .lp .task .chk {
+    margin-left: auto;
+  }
+  .lp .task .tt span.overdue {
+    color: var(--bad);
+  }
+  .lp .task .tt span.today {
+    color: var(--warn);
+  }
+  .lp .task .tt span.ok {
+    color: var(--ok);
+  }
+  .lp .task.checked .tt b {
+    text-decoration: line-through;
+    color: var(--muted);
+    font-weight: 500;
+  }
+  /* Show more: hidden by default; shown only while a page load runs or after one failed. */
+  .lp .more {
+    margin-top: 8px;
+    width: 100%;
+    justify-content: center;
+  }
+  .lp .more[aria-disabled='true'] {
+    color: var(--muted);
+    cursor: progress;
+  }
+  .spin {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    border: 2px solid var(--line-strong);
+    border-top-color: var(--accent);
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .spin {
+      animation: none;
+      border-top-color: var(--line-strong);
+    }
+  }
+  .lp .status {
+    text-align: center;
+    color: var(--muted);
+    font-size: 13px;
+    padding: 10px 0 2px;
+  }
+  /* On a phone the switch names the list, so the column heading is for screen readers only. */
+  .lp [data-area] > .sech h2 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
   .sech {
     display: flex;
     justify-content: space-between;
@@ -627,7 +792,8 @@
     gap: 10px;
     margin-bottom: 4px;
   }
-  .sech h2 {
+  .sech h2,
+  .dcard > summary .ttl {
     font-size: 19px;
   }
   .line {
@@ -2515,7 +2681,8 @@
   .label {
     font-size: 11.5px;
   }
-  .sech h2 {
+  .sech h2,
+  .dcard > summary .ttl {
     font-size: 17px;
   }
   .stack:not([data-area]) {
@@ -2581,6 +2748,29 @@
     text-decoration: line-through;
     color: var(--muted);
     font-weight: 500;
+  }
+
+  /* INC-petcare-001, from 860 px: the list page shows both lists side by side, no switch. */
+  .lp .seg {
+    display: none;
+  }
+  .lp [data-area] > .sech h2 {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip: auto;
+  }
+  /* A column heading sits on the page, not on a card: no sticky panel-header strip. */
+  .two[data-layout='lists'] .stack[data-area] > .sech {
+    background: none;
+  }
+  .disc.dcard > summary {
+    min-height: 48px;
+    padding: 12px 16px;
+  }
+  .disc.dcard .in {
+    padding: 0 16px 10px;
   }
   .task .chk,
   .task .done-ic {
@@ -2731,6 +2921,22 @@
   }
 }
 @container content (min-width: 600px) {
+  .two[data-layout='lists'] {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas: 'upcoming done';
+    grid-template-rows: minmax(0, 1fr);
+    flex: 1;
+    min-height: 0;
+  }
+  .two[data-layout='lists'] [data-area] {
+    max-height: none;
+  }
+  .two[data-layout='lists'] > [data-area='upcoming'] {
+    grid-area: upcoming;
+  }
+  .two[data-layout='lists'] > [data-area='done'] {
+    grid-area: done;
+  }
   .split {
     flex: 1 1 0;
     min-height: 0;

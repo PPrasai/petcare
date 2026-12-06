@@ -7,6 +7,7 @@ import type { FileGateway } from './ports/file-gateway';
 import type { HealthService } from './health-service';
 import type { AccountService } from './account-service';
 import type { HouseholdService } from './household-service';
+import type { CareListService } from './care-list';
 import type { TodayService } from './today-service';
 import type { LogService } from './log-service';
 import type { MeasurementService } from './measurement-service';
@@ -43,6 +44,7 @@ export interface Services {
   measurements: MeasurementService;
   health: HealthService;
   today: TodayService;
+  careList: CareListService;
   push: PushControl;
   files: FileGateway;
   documents: DocumentService;

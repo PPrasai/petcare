@@ -11,6 +11,7 @@ import { Flow } from '../shared/Flow';
 import type { FlowPlan } from '../shared/Flow';
 import { PetAvatar } from '../shared/PetAvatar';
 import { PassedLabel } from '../shared/PetFlags';
+import { DoneLine } from '../lists/ShortList';
 import { useCan } from '../shared/permissions';
 import { whenText } from '../shared/when';
 import { PetRow } from './PetRow';
@@ -267,30 +268,7 @@ export function HomeDashboard(p: Props) {
       {group(t('task.tag.overdue'), overdue, 'overdue')}
       {group(t('task.tag.today'), today, 'today')}
       {group(t('home.label.comingUp'), soon, 'soon')}
-      {done.length > 0 ? (
-        <section aria-label={t('home.groupDone')} className="grp ok">
-          <h3>
-            {t('home.groupDone')} <span className="cnt">{done.length}</span>
-          </h3>
-          <ul className="plain">
-            {done.map((item) => {
-              const pet = item.petId ? byId.get(item.petId) : undefined;
-              return (
-                <li key={item.key} className="task checked" data-testid="today-row">
-                  {pet ? <PetAvatar pet={pet.record} size={28} /> : null}
-                  <span className="tt">
-                    <b>{item.title}</b>
-                    <span className="ok">{pet?.name ?? item.petName ?? ''}</span>
-                  </span>
-                  <span className="done-ic">
-                    <Icon name="check" />
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      ) : null}
+      <DoneLine count={done.length} />
     </div>
   );
   const weekCard = <WeekAhead week={week} pets={byId} tz={p.tz} />;
