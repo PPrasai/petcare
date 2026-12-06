@@ -1,0 +1,334 @@
+// @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { ReactElement, ReactNode } from 'react';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DEFAULT_PREFERENCES } from '@petcare/domain';
+import { ContactService } from '../../../application/contact-service';
+import { DocumentService } from '../../../application/document-service';
+import { EmergencyService } from '../../../application/emergency-service';
+import { ExpenseService } from '../../../application/expense-service';
+import { HealthService } from '../../../application/health-service';
+import { LogService } from '../../../application/log-service';
+import { MeasurementService } from '../../../application/measurement-service';
+import { PetService } from '../../../application/pet-service';
+import type { Services } from '../../../application/services';
+import { TodayService } from '../../../application/today-service';
+import { useSessionStore } from '../../../state/session';
+import { MealPresets } from '../../care/MealPresets';
+import { ReminderSheet } from '../../care/ReminderSheet';
+import { ContactsPage } from '../../contacts/ContactsPage';
+import { DocumentsPanel } from '../../documents/DocumentsPanel';
+import { EmergencyCardSheet } from '../../emergency/EmergencyCardSheet';
+import { AddExpenseSheet } from '../../expenses/AddExpenseSheet';
+import { ConditionsPanel } from '../../health/ConditionsPanel';
+import { memoryStore } from '../../health/__tests__/memory-store';
+import { AddPetWizard } from '../../pets/AddPetWizard';
+import { MeasurementsPanel } from '../../pets/MeasurementsPanel';
+import { PetForm } from '../../pets/PetForm';
+import { PetOverview } from '../../pets/PetOverview';
+import { emptyPetForm } from '../../../application/pet-form';
+import { ServicesProvider } from '../services-context';
+import { useToastStore } from '../toast';
+
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({ children, to }: { children?: ReactNode; to: string }) => <a href={to}>{children}</a>,
+  useNavigate: () => vi.fn(),
+  useSearch: () => ({}),
+  useLocation: () => ({ pathname: '/' }),
+}));
+
+// QA-68 (SPEC-petcare-003 5.10.6 S5-5, UQ-17): one row per form that can show a field error. A submit
+// with an invalid field shows the error beside the field, marks the field `aria-invalid` and focuses it.
+// The rows of the S2-S5 conversions and the form-stack bodies are added by pr2b-09 (which closes AC-163).
+
+beforeAll(() => {
+  HTMLDialogElement.prototype.showModal = function showModal() {
+    this.setAttribute('open', '');
+  };
+  HTMLDialogElement.prototype.close = function close() {
+    this.removeAttribute('open');
+  };
+});
+beforeEach(() => {
+  useToastStore.getState().dismiss();
+});
+afterEach(cleanup);
+
+const HOUSEHOLD = 'h1';
+const PET = '11111111-1111-4111-8111-111111111111';
+const FILE = '22222222-2222-4222-8222-222222222222';
+
+interface Seed {
+  type: string;
+  id: string;
+  data: Record<string, unknown>;
+}
+
+interface Row {
+  form: string;
+  seed?: Seed[];
+  ui: ReactElement;
+  /** A phone-width screen (the default is wide). */
+  phone?: boolean;
+  /** The button that opens the form, absent when `ui` shows it already. */
+  open?: string;
+  /** The container of the form: a dialog (default) or the form itself. */
+  scope?: { role: 'dialog' | 'form'; name: string };
+  /** Label -> value typed before the submit. */
+  fields?: Record<string, string>;
+  /** Other steps before the submit, inside the container. */
+  before?: (scope: HTMLElement) => Promise<void> | void;
+  /** The submit button, inside the container. */
+  submit: string;
+  /** The label of the field that must hold the error and the focus. */
+  invalid: string;
+}
+
+function servicesOn(store: ReturnType<typeof memoryStore>['store']): Services {
+  const ids = { next: () => `0197c8a0-0000-7000-8000-${String(Math.random()).slice(2, 14)}` };
+  const health = new HealthService(store, ids);
+  const measurements = new MeasurementService(store);
+  const documents = new DocumentService(store);
+  const expenses = new ExpenseService(store);
+  const today = new TodayService(store);
+  const files = {
+    attach: async () => ({ fileId: FILE }),
+    open: async () => null,
+    discard: async () => undefined,
+  };
+  const reducer = { reduce: async (file: File) => file };
+  return {
+    health,
+    measurements,
+    documents,
+    expenses,
+    today,
+    files,
+    contacts: new ContactService(store),
+    pets: new PetService(store, ids),
+    emergency: new EmergencyService(store, {
+      getLink: async () => null,
+      revokeLink: async () => undefined,
+    } as never),
+    log: new LogService(
+      measurements,
+      health,
+      expenses,
+      documents,
+      files as never,
+      reducer as never,
+      store,
+      today,
+    ),
+    sync: { problems: async () => [] },
+  } as unknown as Services;
+}
+
+async function mount(row: Row) {
+  const mem = memoryStore(() => undefined);
+  await mem.store.createMany(
+    HOUSEHOLD,
+    (row.seed ?? []).map((r) => ({ id: r.id, type: r.type as never, data: r.data })),
+  );
+  useSessionStore
+    .getState()
+    .setSignedIn(
+      { id: 'u1', name: 'Alex', email: 'a@example.test' },
+      [{ id: HOUSEHOLD, name: 'Home', role: 'owner' }],
+      DEFAULT_PREFERENCES,
+    );
+  useSessionStore.getState().setActiveHousehold(HOUSEHOLD);
+  vi.stubGlobal('matchMedia', () => ({
+    matches: !row.phone,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }));
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <ServicesProvider value={servicesOn(mem.store)}>{row.ui}</ServicesProvider>
+    </QueryClientProvider>,
+  );
+}
+
+const pet = { type: 'pet', id: PET, data: { name: 'Momo', species: 'dog' } };
+
+const ROWS: Row[] = [
+  // ---- The eight that have it ------------------------------------------------------------------
+  {
+    form: 'ReminderSheet',
+    ui: (
+      <ReminderSheet
+        target={{ mode: 'new', petId: PET, petName: 'Momo' }}
+        onClose={() => undefined}
+      />
+    ),
+    scope: { role: 'dialog', name: 'New reminder' },
+    fields: { 'Reminder name': '' },
+    submit: 'Save reminder',
+    invalid: 'Reminder name',
+  },
+  {
+    form: 'ContactsPage',
+    ui: <ContactsPage />,
+    phone: true,
+    open: 'Add a contact',
+    scope: { role: 'dialog', name: 'Add contact' },
+    submit: 'Add contact',
+    invalid: 'Name',
+  },
+  {
+    form: 'DocumentsPanel (add)',
+    seed: [
+      {
+        type: 'document',
+        id: 'd1',
+        data: { petId: PET, title: 'Rabies card', category: 'vetRecord', fileId: FILE },
+      },
+    ],
+    ui: <DocumentsPanel petId={PET} petName="Momo" />,
+    open: 'Add a document',
+    scope: { role: 'dialog', name: 'Add document' },
+    submit: 'Add document',
+    invalid: 'File (photo or PDF)',
+  },
+  {
+    form: 'DocumentsPanel (edit)',
+    seed: [
+      {
+        type: 'document',
+        id: 'd1',
+        data: { petId: PET, title: 'Rabies card', category: 'vetRecord', fileId: FILE },
+      },
+    ],
+    ui: <DocumentsPanel petId={PET} petName="Momo" />,
+    open: 'Edit Rabies card',
+    scope: { role: 'dialog', name: 'Edit document' },
+    fields: { Title: '' },
+    submit: 'Save changes',
+    invalid: 'Title',
+  },
+  {
+    form: 'AddExpenseSheet',
+    ui: <AddExpenseSheet open pets={[]} today="2026-12-06" onClose={() => undefined} />,
+    scope: { role: 'dialog', name: 'Add expense' },
+    submit: 'Add expense',
+    invalid: 'Amount',
+  },
+  {
+    form: 'RecordForm (ConditionsPanel)',
+    ui: <ConditionsPanel petId={PET} />,
+    open: 'Add a condition',
+    scope: { role: 'dialog', name: 'Add condition' },
+    submit: 'Add condition',
+    invalid: 'Condition name',
+  },
+  {
+    form: 'AddPetWizard',
+    ui: <AddPetWizard />,
+    submit: 'Save pet',
+    invalid: 'Name',
+  },
+  {
+    form: 'MeasurementsPanel',
+    ui: <MeasurementsPanel petId={PET} />,
+    open: 'Add a measurement',
+    scope: { role: 'dialog', name: 'Add measurement' },
+    submit: 'Add measurement',
+    invalid: 'Value (kg)',
+  },
+  // ---- The four this sprint adds it to ---------------------------------------------------------
+  {
+    form: 'PetForm',
+    ui: (
+      <PetForm
+        initial={{ ...emptyPetForm, name: '' }}
+        submitLabel="Save"
+        onSubmit={async () => undefined}
+      />
+    ),
+    submit: 'Save',
+    invalid: 'Pet name',
+  },
+  {
+    form: 'PetOverview archive dialog',
+    seed: [pet],
+    ui: (
+      <PetOverview
+        pet={{
+          id: PET,
+          type: 'pet',
+          householdId: HOUSEHOLD,
+          version: 1,
+          createdBy: 'u1',
+          updatedAt: '2026-12-01T10:00:00Z',
+          deletedAt: null,
+          pending: false,
+          data: pet.data,
+        }}
+      />
+    ),
+    open: 'Archive pet',
+    scope: { role: 'dialog', name: 'Archive Momo?' },
+    before: (scope) => {
+      fireEvent.change(within(scope).getByLabelText('Reason'), { target: { value: 'deceased' } });
+      fireEvent.change(within(scope).getByLabelText('Date'), { target: { value: '' } });
+    },
+    submit: 'Archive',
+    invalid: 'Date',
+  },
+  {
+    form: 'MealPresets',
+    seed: [
+      {
+        type: 'mealPreset',
+        id: 'm1',
+        data: { petId: PET, foodName: 'Kibble', quantity: 100, quantityUnit: 'g' },
+      },
+    ],
+    ui: <MealPresets petId={PET} petName="Momo" />,
+    open: 'Edit the Kibble preset',
+    scope: { role: 'form', name: 'Edit the Kibble preset' },
+    fields: { Food: '' },
+    submit: 'Save preset',
+    invalid: 'Food',
+  },
+  {
+    form: 'EmergencyCardSheet',
+    ui: <EmergencyCardSheet card={null} petId={PET} onClose={() => undefined} />,
+    scope: { role: 'form', name: 'What a finder sees' },
+    fields: { 'Name to show': 'x'.repeat(101) },
+    submit: 'Save card',
+    invalid: 'Name to show',
+  },
+];
+
+describe('S5-5 focus on the first invalid field', () => {
+  it.each(ROWS)(
+    'S5-5 $form: a failed submit shows the error beside the first invalid field and focuses it',
+    async (row) => {
+      await mount(row);
+      if (row.open) fireEvent.click(await screen.findByRole('button', { name: row.open }));
+      const scope = row.scope
+        ? await screen.findByRole(row.scope.role, { name: row.scope.name })
+        : document.body;
+      const submit = await within(scope).findByRole('button', { name: row.submit });
+      for (const [label, value] of Object.entries(row.fields ?? {})) {
+        fireEvent.change(await within(scope).findByLabelText(label), { target: { value } });
+      }
+      await act(async () => row.before?.(scope));
+      fireEvent.click(submit);
+      const field = await within(scope).findByLabelText(row.invalid);
+      await waitFor(() => expect(document.activeElement).toBe(field));
+      expect(field.getAttribute('aria-invalid')).toBe('true');
+      // The error stands beside the field: in the field's own wrapper.
+      const wrapper = field.closest('.fld, .pickfld') as HTMLElement;
+      const alert = within(wrapper).getByRole('alert');
+      expect(alert.classList.contains('err')).toBe(true);
+      // It is the first invalid field in DOM order.
+      expect(scope.querySelector('[aria-invalid="true"]')).toBe(field);
+    },
+  );
+});
