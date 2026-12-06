@@ -92,3 +92,60 @@ export const shownLink = (options: { value: string }[], stored: string): string 
 export const symptomCountLabel = (n: number): string => tn('condition.symptomCount', n);
 
 export const medCountLabel = (n: number): string => tn('condition.medCount', n);
+
+const isId = (v: unknown): v is string => typeof v === 'string' && v !== '';
+const idList = (v: unknown): string[] => (Array.isArray(v) ? v.filter(isId) : []);
+
+export interface LiveLinks {
+  conditions: StoredRecord[];
+  symptoms: StoredRecord[];
+}
+
+const liveIds = (rows: StoredRecord[], petId: unknown): Set<string> =>
+  new Set(rows.filter((r) => r.deletedAt === null && r.data.petId === petId).map((r) => r.id));
+
+/**
+ * What a medication is for (CON-003 2.5.6 Read): its conditions are `conditionIds` when that is
+ * non-empty, else `[conditionId]` when that is an id, else none; its symptoms are `symptomIds`.
+ * One rule for a record from before v0.7.0, a row with no lists and a legacy write. With `live`
+ * (the pet's condition and symptom records) an id that names no live record of the pet reads as
+ * no link.
+ */
+export function forLinks(
+  med: StoredRecord,
+  live?: LiveLinks,
+): { conditionIds: string[]; symptomIds: string[] } {
+  const listed = idList(med.data.conditionIds);
+  let conditionIds =
+    listed.length > 0 ? listed : isId(med.data.conditionId) ? [med.data.conditionId] : [];
+  let symptomIds = idList(med.data.symptomIds);
+  if (live) {
+    const conditions = liveIds(live.conditions, med.data.petId);
+    const symptoms = liveIds(live.symptoms, med.data.petId);
+    conditionIds = conditionIds.filter((id) => conditions.has(id));
+    symptomIds = symptomIds.filter((id) => symptoms.has(id));
+  }
+  return { conditionIds, symptomIds };
+}
+
+/**
+ * A medication's effective conditions: its conditions plus the live condition of each live symptom
+ * it is for. Derived, never stored; each id once, sorted. `symptoms` and `conditions` are the
+ * pet's records.
+ */
+export function effectiveConditions(
+  med: StoredRecord,
+  symptoms: StoredRecord[],
+  conditions: StoredRecord[],
+): string[] {
+  const live = { conditions, symptoms };
+  const links = forLinks(med, live);
+  const liveConditions = liveIds(conditions, med.data.petId);
+  const bySymptom = new Map(symptoms.map((s) => [s.id, s]));
+  const out = new Set(links.conditionIds);
+  for (const id of links.symptomIds) {
+    const link = linkOf(bySymptom.get(id) as StoredRecord);
+    if (link !== null && liveConditions.has(link)) out.add(link);
+  }
+  return [...out].sort();
+}
