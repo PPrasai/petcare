@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import type { Locator, Page } from '@playwright/test';
+import { expect, test } from './support/test';
+import type { Locator, Page } from './support/test';
 import { addPet, openDetails, signUp, waitSynced } from './support/app';
 
 // QA-58 (UQ-04, UQ-10), SPEC-petcare-003 5.9.1: layout stays put across 860 px. A dialog that is
@@ -40,6 +40,8 @@ interface Case {
   type?: (dialog: Locator) => Promise<void>;
   /** Asserts the typed state is still there. */
   kept?: (dialog: Locator) => Promise<void>;
+  /** Asserts the dialog's markup still has its styles at this width (DEF-015). */
+  laidOut?: (dialog: Locator) => Promise<void>;
 }
 
 const profile = async (page: Page) => {
@@ -76,6 +78,14 @@ const CASES: Case[] = [
     },
     type: (d) => d.getByLabel('Note', { exact: true }).fill('Typed before resize'),
     kept: (d) => expect(d.getByLabel('Note', { exact: true })).toHaveValue('Typed before resize'),
+    // Opened wide, the sheet keeps the rail of kinds while it is open (the tier is frozen). Below
+    // 860 px the rail must stay a column beside the form, not run its buttons together in a row.
+    laidOut: async (d) => {
+      const rail = d.locator('.kinds');
+      if ((await rail.count()) === 0) return;
+      await expect(d.locator('.logwide')).toHaveCSS('display', 'grid');
+      await expect(rail).toHaveCSS('flex-direction', 'column');
+    },
   },
   {
     name: 'End today after Mark resolved',
@@ -133,6 +143,7 @@ async function expectKept(page: Page, dialog: Locator, c: Case) {
   await expect(dialog).toBeVisible();
   expect(await stillSame(dialog)).toBe(true);
   if (c.kept) await c.kept(dialog);
+  if (c.laidOut) await c.laidOut(dialog);
   expect(await focusInside(dialog)).toBe(true);
 }
 
