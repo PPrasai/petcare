@@ -15,9 +15,12 @@ export function useRejectedToast(): void {
   const navigate = useNavigate();
   const syncing = useConnectivityStore((s) => s.syncing);
   const syncRef = useRef(sync);
-  syncRef.current = sync;
   const navigateRef = useRef(navigate);
-  navigateRef.current = navigate;
+  // Before the effects below, so they always read the current service and navigate function.
+  useEffect(() => {
+    syncRef.current = sync;
+    navigateRef.current = navigate;
+  });
   /** The highest problem id seen so far; 0 is the empty set. */
   const mark = useRef(0);
   /** A sync run ended before the mount-time read resolved (R-PR1-28). */

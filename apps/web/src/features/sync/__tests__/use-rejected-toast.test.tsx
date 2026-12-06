@@ -103,8 +103,8 @@ describe('use-rejected-toast', () => {
     await run();
     // The mount-time read resolves first, already holding the new row: its mark must be discarded,
     // or the run's own read would see nothing new.
-    await act(async () => pending[0]!([row(1)]));
-    await act(async () => pending[1]!([row(1)]));
+    await act(async () => pending[0]?.([row(1)]));
+    await act(async () => pending[1]?.([row(1)]));
     await flush();
     expect(useToastStore.getState().message).toBe(t('sync.rejected'));
     const serial = useToastStore.getState().serial;

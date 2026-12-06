@@ -10,6 +10,7 @@ import { Flow } from '../shared/Flow';
 import type { FlowPlan } from '../shared/Flow';
 import { useHouseholdId } from '../shared/permissions';
 import { useServices } from '../shared/services-context';
+import { useToastStore } from '../shared/toast';
 import { useWideScreen } from '../shared/use-wide-screen';
 import { LastSyncedLine } from './LastSyncedLine';
 
@@ -22,6 +23,7 @@ const show = (value: unknown): string =>
 
 function ConflictLine({ conflict, onDone }: { conflict: ConflictItem; onDone: () => void }) {
   const { conflicts } = useServices();
+  const toast = useToastStore((s) => s.show);
   const prefs = useSessionStore((s) => s.preferences);
   const open = conflict.resolvedAt === null;
   const field = conflict.field ?? conflict.recordType;
@@ -48,7 +50,12 @@ function ConflictLine({ conflict, onDone }: { conflict: ConflictItem; onDone: ()
                 type="button"
                 className="linkbtn"
                 aria-label={t('conflict.restoreLabel', { field })}
-                onClick={() => void conflicts.restore(conflict).then(onDone)}
+                onClick={() =>
+                  void conflicts
+                    .restore(conflict)
+                    .then(onDone)
+                    .catch(() => toast(t('form.saveFailed')))
+                }
               >
                 {t('conflict.restore')}
               </button>
