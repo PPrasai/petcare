@@ -308,6 +308,8 @@ test('an edit sheet is labelled, keeps focus inside, closes on Escape and gives 
   await opener.click();
   const dialog = sheet(page, 'Edit vaccination');
   await expect(dialog).toBeVisible();
+  // R-PR2-22 moved the initial focus to the first empty field; pin the old start so the loop measures the same 12 steps.
+  await dialog.getByRole('button', { name: 'Close' }).focus();
   // Tab never leaves the dialog.
   for (let i = 0; i < 12; i++) {
     await page.keyboard.press('Tab');
