@@ -6,7 +6,7 @@ import type { FormEvent } from 'react';
 import { InvalidInput } from '../../application/pet-service';
 import type { StoredRecord } from '../../application/ports/record-store';
 import { t } from '../../i18n/t';
-import { Button, EmptyState, Icon, Line, SelectField, TextField } from '../../ui';
+import { Button, EmptyState, Icon, Line, Picker, TextField } from '../../ui';
 import { useLogSheet } from '../log/log-sheet';
 import { amountText, unitName } from '../log/quantity';
 import { useCan, useCanDelete, useHouseholdId } from '../shared/permissions';
@@ -64,10 +64,13 @@ function PresetEditor({ preset, onDone }: { preset: StoredRecord; onDone: () => 
             onChange={(e) => setQuantity(e.target.value)}
             error={error?.field === 'quantity' ? t('form.invalid') : undefined}
           />
-          <SelectField
+          <Picker
             label={t('log.meal.unit')}
             value={unit}
-            onChange={(e) => setUnit(e.target.value as QuantityUnit)}
+            onChange={(v) => {
+              if (typeof v === 'string') setUnit(v as QuantityUnit);
+            }}
+            emptyText=""
             options={QUANTITY_UNITS.map((u) => ({ value: u, label: unitName(u, 2) }))}
           />
         </div>

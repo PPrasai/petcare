@@ -1,11 +1,11 @@
 import { useForm } from '@tanstack/react-form';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { z } from 'zod';
 import { SEXES, SIZES, SPECIES } from '../../application/pet-form';
 import type { PetFormValues } from '../../application/pet-form';
 import { t } from '../../i18n/t';
 import type { MessageKey } from '../../i18n/en';
-import { Button, SelectField, TextField } from '../../ui';
+import { Button, Picker, SegmentedControl, TextField } from '../../ui';
 import { useFocusInvalid } from '../shared/use-focus-invalid';
 import { useSaveFailure } from '../shared/save-failure';
 import { zodField } from '../shared/validators';
@@ -24,6 +24,25 @@ interface PetFormProps {
 type TextName = {
   [K in keyof PetFormValues]: PetFormValues[K] extends string ? K : never;
 }[keyof PetFormValues];
+
+/** A segmented field: the visible label names the group (SPEC-petcare-003 5.10.6). */
+function SegmentedField({
+  label,
+  children,
+}: {
+  label: string;
+  children: (labelledBy: string) => React.ReactNode;
+}) {
+  const id = useId();
+  return (
+    <div className="fld">
+      <span id={id} className="label">
+        {label}
+      </span>
+      {children(id)}
+    </div>
+  );
+}
 
 /** The pet profile form, used to add a pet and to edit one. */
 export function PetForm({ initial, submitLabel, onSubmit, onCancel, focusField }: PetFormProps) {
@@ -68,21 +87,25 @@ export function PetForm({ initial, submitLabel, onSubmit, onCancel, focusField }
   );
 
   const choice = (
-    name: 'sex' | 'neutered' | 'sizeCategory',
+    name: 'sex' | 'neutered',
     label: MessageKey,
     options: { value: string; label: MessageKey }[],
   ) => (
     <form.Field name={name}>
       {(field) => (
-        <SelectField
-          label={t(label)}
-          value={field.state.value}
-          onChange={(e) => field.handleChange(e.target.value as never)}
-          options={[
-            { value: '', label: t('petForm.unspecified') },
-            ...options.map((o) => ({ value: o.value, label: t(o.label) })),
-          ]}
-        />
+        <SegmentedField label={t(label)}>
+          {(labelledBy) => (
+            <SegmentedControl
+              labelledBy={labelledBy}
+              options={[
+                { value: '', label: t('petForm.unspecified') },
+                ...options.map((o) => ({ value: o.value, label: t(o.label) })),
+              ]}
+              value={field.state.value}
+              onChange={(v) => field.handleChange(v as never)}
+            />
+          )}
+        </SegmentedField>
       )}
     </form.Field>
   );
@@ -128,10 +151,11 @@ export function PetForm({ initial, submitLabel, onSubmit, onCancel, focusField }
       </form.Field>
       <form.Field name="species">
         {(field) => (
-          <SelectField
+          <Picker
             label={t('petForm.species')}
             value={field.state.value}
-            onChange={(e) => field.handleChange(e.target.value as PetFormValues['species'])}
+            onChange={(v) => field.handleChange(v as PetFormValues['species'])}
+            emptyText=""
             options={SPECIES.map((s) => ({
               value: s,
               label: t(`pets.species.${s}` as MessageKey),
@@ -172,11 +196,21 @@ export function PetForm({ initial, submitLabel, onSubmit, onCancel, focusField }
         {text('diet', 'petForm.diet')}
         {text('bloodType', 'petForm.bloodType')}
       </div>
-      {choice(
-        'sizeCategory',
-        'petForm.size',
-        SIZES.map((s) => ({ value: s, label: `petForm.size.${s}` as MessageKey })),
-      )}
+      <form.Field name="sizeCategory">
+        {(field) => (
+          <Picker
+            label={t('petForm.size')}
+            value={field.state.value}
+            onChange={(v) => field.handleChange((v ?? '') as PetFormValues['sizeCategory'])}
+            noneLabel={t('petForm.unspecified')}
+            emptyText=""
+            options={SIZES.map((s) => ({
+              value: s,
+              label: t(`petForm.size.${s}` as MessageKey),
+            }))}
+          />
+        )}
+      </form.Field>
       {failure.view}
       <div className="acts">
         <form.Subscribe selector={(s) => s.isSubmitting}>

@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import type { UseQueryResult } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { MemberRole } from '../../application/ports/household-api';
 import { t } from '../../i18n/t';
@@ -14,7 +14,7 @@ import {
   Initials,
   Line,
   Pill,
-  SelectField,
+  SegmentedControl,
   Sheet,
   SheetHead,
 } from '../../ui';
@@ -86,6 +86,7 @@ function MemberSheet({
   const showToast = useToastStore((s) => s.show);
   const { run, error, busy } = useHouseholdAction();
   const reload = () => client.invalidateQueries({ queryKey: ['members', householdId] });
+  const roleId = useId();
   return (
     <>
       <SheetHead title={person.name} onClose={onClose} />
@@ -96,28 +97,33 @@ function MemberSheet({
         sub={roleHint(person.role)}
       />
       {error ? <Banner tone="warn">{error}</Banner> : null}
-      <SelectField
-        label={t('household.roleOf', { name: person.name })}
-        value={person.role}
-        options={(['caretaker', 'viewer'] as const).map((r) => ({
-          value: r,
-          label: roleLabel(r),
-        }))}
-        disabled={busy}
-        onChange={(e) => {
-          const role = e.target.value === 'viewer' ? 'viewer' : 'caretaker';
-          void run(async () => {
-            await households.changeRole(householdId, person.userId, role);
-            await reload();
-            showToast(
-              t('household.roleChanged', {
-                name: person.name,
-                role: roleLabel(role).toLowerCase(),
-              }),
-            );
-          });
-        }}
-      />
+      <div className="fld">
+        <span id={roleId} className="label">
+          {t('household.roleOf', { name: person.name })}
+        </span>
+        <SegmentedControl
+          labelledBy={roleId}
+          value={person.role}
+          options={(['caretaker', 'viewer'] as const).map((r) => ({
+            value: r,
+            label: roleLabel(r),
+          }))}
+          onChange={(v) => {
+            if (busy) return;
+            const role = v === 'viewer' ? 'viewer' : 'caretaker';
+            void run(async () => {
+              await households.changeRole(householdId, person.userId, role);
+              await reload();
+              showToast(
+                t('household.roleChanged', {
+                  name: person.name,
+                  role: roleLabel(role).toLowerCase(),
+                }),
+              );
+            });
+          }}
+        />
+      </div>
       {onTransfer ? (
         <Button variant="secondary" disabled={busy} onClick={onTransfer}>
           {t('household.makeOwner', { name: person.name })}

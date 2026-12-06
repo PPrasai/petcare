@@ -1,6 +1,7 @@
 import { expect, test } from './support/test';
 import type { Page } from './support/test';
 import { addPet, openDisclosure, signUp, waitSynced } from './support/app';
+import { pick, pickerTrigger } from './support/controls';
 
 type Change = { type: string; deletedAt: string | null; data: Record<string, unknown> };
 const pulled = async (page: Page, type: string): Promise<Change[]> => {
@@ -16,7 +17,7 @@ const openMeal = async (page: Page) => {
 };
 const logMeal = async (page: Page, food: string, quantity: string, unit = 'g') => {
   await openMeal(page);
-  await sheet(page).getByLabel('Unit').selectOption(unit);
+  await pick(page, 'Unit', new RegExp(`^${unit}(es|s)?$`));
   await sheet(page).getByLabel('Food').fill(food);
   await sheet(page).getByLabel('Quantity').fill(quantity);
   await sheet(page).getByRole('button', { name: 'Save meal' }).click();
@@ -56,7 +57,7 @@ test('meal presets: saved, limited to the four newest, logged in three taps, uni
   await openMeal(page);
   await sheet(page).getByLabel('Food').fill('Food E');
   await sheet(page).getByLabel('Quantity').fill('1');
-  await sheet(page).getByLabel('Unit').selectOption('pouch');
+  await pick(page, 'Unit', /^pouch(es)?$/);
   await sheet(page).getByRole('button', { name: 'Save meal' }).click();
   await expect(sheet(page)).toHaveCount(0);
   await openMeal(page);
@@ -66,7 +67,7 @@ test('meal presets: saved, limited to the four newest, logged in three taps, uni
     /Food C\s*120 g/,
     /Food B\s*110 g/,
   ]);
-  await expect(sheet(page).getByLabel('Unit')).toHaveValue('pouch');
+  await expect(pickerTrigger(sheet(page), 'Unit')).toContainText(/pouch/);
   await page.keyboard.press('Escape');
 
   // Saving the same meal again does not make a second preset.
@@ -107,7 +108,7 @@ test('meal presets: saved, limited to the four newest, logged in three taps, uni
   await editor.getByRole('button', { name: 'Save preset' }).click();
   await expect(editor.getByText('Check this value.')).toBeVisible();
   await editor.getByLabel('Quantity').fill('2');
-  await editor.getByLabel('Unit').selectOption('pouch');
+  await pick(page, 'Unit', /^pouch(es)?$/);
   await editor.getByRole('button', { name: 'Save preset' }).click();
   await expect(editor).toHaveCount(0);
   await expect(rows.filter({ hasText: 'Food B2' })).toContainText('2 pouches');

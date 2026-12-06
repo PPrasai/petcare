@@ -1,5 +1,6 @@
 import { expect, test } from './support/test';
 import { addPet, openDetails, openDisclosure, signUp, waitSynced } from './support/app';
+import { segment } from './support/controls';
 
 // CAP-04: pet profiles, edit, archive and restore, including offline.
 test('add, edit, archive and restore a pet; data survives a reload and reaches the server', async ({
@@ -51,7 +52,7 @@ test('add, edit, archive and restore a pet; data survives a reload and reaches t
   expect(pet.data.insurance).toBeUndefined();
 
   await page.getByRole('button', { name: 'Archive pet' }).click();
-  await page.getByLabel('Reason').selectOption('rehomed');
+  await segment(page, 'Reason', 'Rehomed');
   await page.getByRole('button', { name: 'Archive', exact: true }).click();
   await expect(page.getByText('This pet is archived')).toBeVisible();
   await page.reload();

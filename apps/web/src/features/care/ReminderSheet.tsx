@@ -1,6 +1,6 @@
 import { scheduleSchema } from '@petcare/domain';
 import type { Schedule } from '@petcare/domain';
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { InvalidInput } from '../../application/pet-service';
 import type { StoredRecord } from '../../application/ports/record-store';
@@ -20,7 +20,7 @@ import type { ReminderCategory, ReminderFormValues, Repeat } from '../../applica
 import type { MessageKey } from '../../i18n/en';
 import { t } from '../../i18n/t';
 import { useSessionStore } from '../../state/session';
-import { Button, Chip, Sheet, SheetHead, SelectField, TextField } from '../../ui';
+import { Button, Chip, SegmentedControl, Sheet, SheetHead, TextField } from '../../ui';
 import { useToday } from '../health/hooks';
 import { useCan, useCanDelete, useHouseholdId } from '../shared/permissions';
 import { useRemoval } from '../shared/removal';
@@ -59,6 +59,7 @@ function ReminderForm({ target, onClose }: { target: ReminderTarget; onClose: ()
   const canDelete = useCanDelete(type);
   const removeRecord = useRemoval();
   const canUpdate = useCan('update', type);
+  const audienceId = useId();
   const storedAudience =
     target.mode === 'edit' ? audienceOf(target.record.data.audienceUserId, me) : 'everyone';
   const [values, setValues] = useState<ReminderFormValues>(() =>
@@ -252,25 +253,30 @@ function ReminderForm({ target, onClose }: { target: ReminderTarget; onClose: ()
           onChange={(e) => e.target.value && set({ time: e.target.value })}
         />
         {hasAudience ? (
-          <SelectField
-            label={t('reminder.who')}
-            value={values.audience}
-            options={[
-              { value: 'everyone', label: t('reminder.who.everyone') },
-              { value: 'me', label: t('reminder.who.me') },
-              ...(storedAudience === 'other'
-                ? [
-                    {
-                      value: 'other',
-                      label: t('reminder.who.only', {
-                        name: otherName ?? t('reminder.who.otherMember'),
-                      }),
-                    },
-                  ]
-                : []),
-            ]}
-            onChange={(e) => set({ audience: e.target.value as ReminderFormValues['audience'] })}
-          />
+          <div className="fld">
+            <span id={audienceId} className="label">
+              {t('reminder.who')}
+            </span>
+            <SegmentedControl
+              labelledBy={audienceId}
+              value={values.audience}
+              options={[
+                { value: 'everyone', label: t('reminder.who.everyone') },
+                { value: 'me', label: t('reminder.who.me') },
+                ...(storedAudience === 'other'
+                  ? [
+                      {
+                        value: 'other',
+                        label: t('reminder.who.only', {
+                          name: otherName ?? t('reminder.who.otherMember'),
+                        }),
+                      },
+                    ]
+                  : []),
+              ]}
+              onChange={(v) => set({ audience: v as ReminderFormValues['audience'] })}
+            />
+          </div>
         ) : null}
       </div>
       {values.repeat === 'daily' ? (

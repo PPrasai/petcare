@@ -1,5 +1,6 @@
 import { expect, test } from './support/test';
 import { addPet, addReminder, signUp, waitSynced } from './support/app';
+import { segment } from './support/controls';
 
 // QA-57 (c), DIS-petcare-016 (G3): a lost pet with a link and a reminder is archived as passed
 // away with the revoke box checked, then restored. chromium and webkit. Locators are scoped by
@@ -44,7 +45,7 @@ test('a pet that passed away: Remembered, the look, no due items, lost off, link
   await page.getByTestId('pet-row').filter({ hasText: 'Momo' }).click();
   await page.getByRole('button', { name: 'Archive pet' }).click();
   const dialog = page.getByRole('dialog', { name: 'Archive Momo?' });
-  await dialog.getByLabel('Reason').selectOption({ label: 'Passed away' });
+  await segment(page, 'Reason', 'Passed away');
   await expect(dialog.getByLabel('Date')).toHaveValue(/^\d{4}-\d{2}-\d{2}$/);
   await expect(dialog.getByText('Lost mode will be turned off.')).toBeVisible();
   const revoke = dialog.getByLabel('Also turn off the tag link. Its messages are deleted.');

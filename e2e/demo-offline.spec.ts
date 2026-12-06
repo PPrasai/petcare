@@ -1,5 +1,6 @@
 import { expect, test } from './support/test';
 import type { Page } from './support/test';
+import { segment, segmentGroup } from './support/controls';
 
 // CAP-03: the demo is complete on the device alone. /api is unreachable for the whole test (the
 // preview has no server behind it either), and the page must log no console error.
@@ -128,12 +129,14 @@ test('demo: reminders, vaccines, medications, expenses, contacts and preferences
 
   // Preferences save in the demo database.
   await page.goto('/settings');
-  await page.getByLabel('Weight unit').selectOption('lb');
+  await segment(page, 'Weight unit', 'Pounds (lb)');
   await page.getByRole('button', { name: 'Save preferences' }).click();
   await expect(page.getByText('Preferences saved.')).toBeVisible();
 
   await page.reload();
-  await expect(page.getByLabel('Weight unit')).toHaveValue('lb');
+  await expect(
+    segmentGroup(page, 'Weight unit').getByRole('button', { name: 'Pounds (lb)' }),
+  ).toHaveAttribute('aria-pressed', 'true');
   await page.goto('/contacts');
   await expect(page.getByText('Dr. Demo', { exact: true })).toBeVisible();
   await openPet(page, 'Pip');
