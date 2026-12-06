@@ -203,7 +203,11 @@ describe('S2-9: stored stack', () => {
 describe('one idempotent close per level', () => {
   it('close pops the top once whatever the path, and consumes one history entry for a page close', () => {
     const parent = store().open('visit', {});
-    const child = store().open('contact', {}, { returnTo: { entryId: parent, field: 'vet', multiple: false } });
+    const child = store().open(
+      'contact',
+      {},
+      { returnTo: { entryId: parent, field: 'vet', multiple: false } },
+    );
     expect(history.log).toEqual([parent, child]);
     store().close(parent, 'ui'); // not the top: nothing
     expect(store().entries).toHaveLength(2);
@@ -285,30 +289,55 @@ describe('one idempotent close per level', () => {
 describe('complete and the results channel', () => {
   it('complete writes the result into the parent field (single replaces, multi appends once) and marks it dirty', () => {
     const parent = store().open('visit', {});
-    const c1 = store().open('contact', {}, { returnTo: { entryId: parent, field: 'vet', multiple: false } });
+    const c1 = store().open(
+      'contact',
+      {},
+      { returnTo: { entryId: parent, field: 'vet', multiple: false } },
+    );
     store().complete(c1, { id: 'k1', label: 'Dr Rai' });
     expect(store().entries.map((e) => e.id)).toEqual([parent]);
     expect(store().entries[0]?.draft.vet).toBe('k1');
     expect(store().entries[0]?.dirty).toBe(true);
-    const c2 = store().open('contact', {}, { returnTo: { entryId: parent, field: 'vet', multiple: false } });
+    const c2 = store().open(
+      'contact',
+      {},
+      { returnTo: { entryId: parent, field: 'vet', multiple: false } },
+    );
     store().complete(c2, { id: 'k2', label: 'Dr B' });
     expect(store().entries[0]?.draft.vet).toBe('k2');
     for (const id of ['m1', 'm2', 'm2']) {
-      const c = store().open('medication', {}, { returnTo: { entryId: parent, field: 'meds', multiple: true } });
+      const c = store().open(
+        'medication',
+        {},
+        { returnTo: { entryId: parent, field: 'meds', multiple: true } },
+      );
       store().complete(c, { id, label: id });
     }
     expect(store().entries[0]?.draft.meds).toEqual(['m1', 'm2']);
   });
 
   it('S4-4: results reach a non-stack parent once; Cancel delivers nothing', () => {
-    const c = store().open('contact', {}, { returnTo: { entryId: 'log', field: 'vet', multiple: false } });
+    const c = store().open(
+      'contact',
+      {},
+      { returnTo: { entryId: 'log', field: 'vet', multiple: false } },
+    );
     store().close(c, 'ui'); // Cancel
     expect(store().results).toBeNull();
-    const c2 = store().open('contact', {}, { returnTo: { entryId: 'log', field: 'vet', multiple: false } });
+    const c2 = store().open(
+      'contact',
+      {},
+      { returnTo: { entryId: 'log', field: 'vet', multiple: false } },
+    );
     store().complete(c2, { id: 'k9', label: 'Dr Nine' });
     expect(store().entries).toHaveLength(0);
     expect(store().takeResult('other')).toBeNull();
-    expect(store().takeResult('log')).toEqual({ to: 'log', field: 'vet', id: 'k9', label: 'Dr Nine' });
+    expect(store().takeResult('log')).toEqual({
+      to: 'log',
+      field: 'vet',
+      id: 'k9',
+      label: 'Dr Nine',
+    });
     expect(store().takeResult('log')).toBeNull();
   });
 });
@@ -316,13 +345,17 @@ describe('complete and the results channel', () => {
 describe('S2-11 unit: the focus target after a close', () => {
   it('a child returns to the parent trigger, a root to its opener data-focus', () => {
     const parent = store().open('visit', {}, { opener: 'visit-add' });
-    const child = store().open('contact', {}, { returnTo: { entryId: parent, field: 'vet', multiple: false } });
-    const entries = store().entries;
-    expect(focusSelectorAfterClose(entries[1]!)).toBe(`[data-picker-trigger="${parent}:vet"]`);
-    expect(focusSelectorAfterClose(entries[0]!)).toBe('[data-focus="visit-add"]');
+    const link = { entryId: parent, field: 'vet', multiple: false };
+    const child = store().open('contact', {}, { returnTo: link });
+    const [root, level] = store().entries;
+    if (!root || !level) throw new Error('two levels expected');
+    expect(focusSelectorAfterClose(level)).toBe(`[data-picker-trigger="${parent}:vet"]`);
+    expect(focusSelectorAfterClose(root)).toBe('[data-focus="visit-add"]');
     store().close(child, 'ui');
     expect(takeLastClosed()?.id).toBe(child);
     expect(takeLastClosed()).toBeNull();
-    expect(focusSelectorAfterClose(((): StackEntry => { const { opener: _o, ...rest } = entries[0]!; return rest; })())).toBeNull();
+    const swapped: StackEntry = { ...root };
+    delete swapped.opener;
+    expect(focusSelectorAfterClose(swapped)).toBeNull();
   });
 });

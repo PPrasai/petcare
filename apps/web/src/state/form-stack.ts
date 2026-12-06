@@ -210,12 +210,13 @@ export const useFormStackStore = create<FormStackState>()((set, get) => {
       for (const k of keys) if (k !== mine) store.removeItem(k);
       const raw = store.getItem(mine);
       if (raw === null) return;
-      let parsed: Stored | null = null;
-      try {
-        parsed = JSON.parse(raw) as Stored;
-      } catch {
-        parsed = null;
-      }
+      const parsed = ((): Stored | null => {
+        try {
+          return JSON.parse(raw) as Stored;
+        } catch {
+          return null;
+        }
+      })();
       const fresh =
         parsed !== null &&
         typeof parsed.path === 'string' &&

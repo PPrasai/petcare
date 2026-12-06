@@ -771,6 +771,19 @@
     background: color-mix(in srgb, var(--warn) 14%, var(--surface));
     color: var(--warn);
   }
+  /* Form stack and resume notice (SPEC-petcare-004 5.7.5): the update banner's look, two buttons in a row. */
+  .banner.resume {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+  }
+  .banner.resume .acts {
+    display: flex;
+    gap: 8px;
+  }
   .alert {
     border-radius: var(--r);
     padding: 14px 16px;
