@@ -874,7 +874,7 @@
     border: 0;
     background: none;
     padding: 6px 14px;
-    min-height: 36px;
+    min-height: 44px;
     border-radius: 999px;
     font-size: 13px;
     font-weight: 700;
@@ -3379,6 +3379,10 @@
     }
     .sbsec .iconbtn.sm::after {
       inset: -2px;
+    }
+    /* ESC-006: .seg buttons are 44 px at touch, 36 px here (QA-40 rule 5 asks 32). */
+    .seg button {
+      min-height: 36px;
     }
   }
 }

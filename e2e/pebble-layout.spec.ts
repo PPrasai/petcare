@@ -44,6 +44,8 @@ const HIT_CONTROLS = [
   'button.pick',
   '.pickpanel [role=option]',
   'button.pickx',
+  // ESC-006 default: .seg buttons hold the same 44 px (32 px fine pointer) hit area (UQ-08, QA-64).
+  '.seg button',
 ];
 
 interface HitProbe {
