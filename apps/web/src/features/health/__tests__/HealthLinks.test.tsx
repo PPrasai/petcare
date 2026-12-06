@@ -141,7 +141,7 @@ describe('the symptoms journal', () => {
     const resolved = screen.getByText('Resolved').closest('details') as HTMLDetailsElement;
     expect(resolved.open).toBe(false);
     expect(screen.queryByText('Red patch')).toBeNull();
-    expect(within(resolved).getByText('1 symptoms')).toBeTruthy();
+    expect(within(resolved).getByText('1 symptom')).toBeTruthy();
     resolved.open = true;
     fireEvent(resolved, new Event('toggle'));
     expect(await screen.findByRole('heading', { level: 3, name: 'Skin rash' })).toBeTruthy();
