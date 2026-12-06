@@ -1,6 +1,7 @@
 import { expect, test } from './support/test';
 import type { Page } from './support/test';
 import { addPet, openDisclosure, signUp, waitSynced } from './support/app';
+import { pick } from './support/controls';
 
 // A real 1x1 PNG, so the server's content sniffing accepts it.
 const PNG = Buffer.from(
@@ -185,7 +186,7 @@ test('a contact can be added and linked to a vet visit', async ({ page }) => {
   await openDisclosure(page, 'Vet visits');
   await page.getByRole('button', { name: 'Add a visit' }).click();
   await page.getByLabel('Reason').fill('Annual check');
-  await page.getByLabel('Vet or clinic').selectOption({ label: 'Dr. Rai' });
+  await pick(page, 'Vet or clinic', 'Dr. Rai');
   await page.getByRole('button', { name: 'Add visit' }).click();
   await expect(page.getByText('With Dr. Rai')).toBeVisible();
 
