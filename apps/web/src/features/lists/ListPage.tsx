@@ -54,17 +54,35 @@ function startsOpen(mode: ListMode, groups: GroupHead[], id: string): boolean {
 }
 
 /** What Back restores, kept in the history entry's state (Q-L). */
-interface Memory {
+class ListMemory {
   open: Record<string, boolean>;
   pages: Record<string, number>;
   scroll: Record<string, number>;
+  constructor() {
+    const saved = (window.history.state as { lp?: ListMemory } | null)?.lp;
+    this.open = { ...saved?.open };
+    this.pages = { ...saved?.pages };
+    this.scroll = { ...saved?.scroll };
+  }
+  setOpen(key: string, value: boolean) {
+    this.open[key] = value;
+    this.save();
+  }
+  setPages(key: string, value: number) {
+    this.pages[key] = value;
+    this.save();
+  }
+  setScroll(key: string, value: number) {
+    this.scroll[key] = value;
+  }
+  save() {
+    const { open, pages, scroll } = this;
+    window.history.replaceState(
+      { ...(window.history.state as object | null), lp: { open, pages, scroll } },
+      '',
+    );
+  }
 }
-const readMemory = (): Memory => {
-  const saved = (window.history.state as { lp?: Memory } | null)?.lp;
-  return saved ?? { open: {}, pages: {}, scroll: {} };
-};
-const writeMemory = (m: Memory) =>
-  window.history.replaceState({ ...(window.history.state as object | null), lp: m }, '');
 
 /** Moves keyboard focus onto an element that is not normally in the tab order. */
 const focusHeading = (el: HTMLElement | null) => {
@@ -79,8 +97,7 @@ interface Shared {
   tz: string;
   userId: string;
   version: unknown;
-  memory: RefObject<Memory>;
-  save: () => void;
+  memory: ListMemory;
   onLoaded: () => void;
   who: (id: string) => string;
   held: ReadonlyMap<string, HeldTick>;
@@ -192,12 +209,9 @@ function GroupBody({ mode, id, s }: { mode: ListMode; id: string; s: Shared }) {
   const win = usePageWindow({
     read,
     active: true,
-    pages: s.memory.current?.pages[key] ?? 1,
+    pages: s.memory.pages[key] ?? 1,
     version: s.version,
-    onPages: (pages) => {
-      if (s.memory.current) s.memory.current.pages[key] = pages;
-      s.save();
-    },
+    onPages: (pages) => s.memory.setPages(key, pages),
   });
   const loadedOnce = useRef(false);
   useEffect(() => {
@@ -206,6 +220,7 @@ function GroupBody({ mode, id, s }: { mode: ListMode; id: string; s: Shared }) {
       s.onLoaded();
     }
   }, [win.loaded, s]);
+  /* eslint-disable react-hooks/refs -- the page window hands back plain values and event handlers; its refs are only read inside callbacks, which the rule cannot see through the hook's return value */
   return (
     <>
       <ul className={mode === 'upcoming' ? 'plain' : undefined} onFocus={win.onFocusRows}>
@@ -248,6 +263,7 @@ function GroupBody({ mode, id, s }: { mode: ListMode; id: string; s: Shared }) {
       ) : null}
     </>
   );
+  /* eslint-enable react-hooks/refs */
 }
 
 /** One column: Upcoming or Done, as group cards (or its loading, empty or error view). */
@@ -275,7 +291,7 @@ function ListColumn({
       {view ??
         groups.map((g) => {
           const key = `${mode}:${g.id}`;
-          const open = s.memory.current?.open[key] ?? startsOpen(mode, groups, g.id);
+          const open = s.memory.open[key] ?? startsOpen(mode, groups, g.id);
           return (
             <Disclosure
               key={g.id}
@@ -286,8 +302,7 @@ function ListColumn({
               {...(g.id === 'overdue' && mode === 'upcoming' ? { tone: 'overdue' } : {})}
               open={open}
               onOpenChange={(next) => {
-                if (s.memory.current) s.memory.current.open[key] = next;
-                s.save();
+                s.memory.setOpen(key, next);
                 rerender((n) => n + 1);
               }}
             >
@@ -383,8 +398,7 @@ export function ListPage() {
   );
   const hold = useTickHold(live, root);
 
-  const memory = useRef<Memory>(readMemory());
-  const save = useCallback(() => writeMemory(memory.current), []);
+  const [memory] = useState(() => new ListMemory());
   const headings = {
     upcoming: useRef<HTMLHeadingElement>(null),
     done: useRef<HTMLHeadingElement>(null),
@@ -414,9 +428,9 @@ export function ListPage() {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         for (const { key, el } of scrollers()) {
-          memory.current.scroll[key] = el ? el.scrollTop : window.scrollY;
+          memory.setScroll(key, el ? el.scrollTop : window.scrollY);
         }
-        save();
+        memory.save();
       });
     };
     window.addEventListener('scroll', remember);
@@ -427,22 +441,22 @@ export function ListPage() {
       window.removeEventListener('scroll', remember);
       el?.removeEventListener('scroll', remember, true);
     };
-  }, [scrollers, save]);
+  }, [scrollers, memory]);
   const onLoaded = useCallback(() => {
     loaded.current += 1;
     if (restored.current) return;
-    const openGroups = Object.entries(memory.current.open).filter(([, o]) => o).length;
+    const openGroups = Object.entries(memory.open).filter(([, o]) => o).length;
     if (loaded.current < Math.max(openGroups, 1)) return;
     restored.current = true;
     requestAnimationFrame(() => {
       for (const { key, el } of scrollers()) {
-        const y = memory.current.scroll[key];
+        const y = memory.scroll[key];
         if (y === undefined) continue;
         if (el) el.scrollTop = y;
         else window.scrollTo(0, y);
       }
     });
-  }, [scrollers]);
+  }, [scrollers, memory]);
 
   const onCheck = useCallback(
     (row: UpcomingRow, pet: string) => {
@@ -471,7 +485,6 @@ export function ListPage() {
     userId,
     version: hold.shown,
     memory,
-    save,
     onLoaded,
     who,
     held: hold.ticks,

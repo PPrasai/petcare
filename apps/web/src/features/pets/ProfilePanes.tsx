@@ -70,7 +70,7 @@ export function OverviewPane({ pet, onEdit }: { pet: StoredRecord; onEdit: () =>
     [view, now, pet.id],
   );
   const card = useRef<HTMLDivElement>(null);
-  const hold = useTickHold(open, card);
+  const hold = useTickHold(open, card, 'form.saveFailed');
   const cap = wide ? UP_NEXT_WIDE : UP_NEXT_PHONE;
   const rows = hold.shown.slice(0, cap);
   const snoozed = new Map((view?.snoozed ?? []).map((i) => [i.key, i]));
@@ -137,7 +137,7 @@ export function CarePane({ pet }: { pet: StoredRecord }) {
     };
   }, [view, now, pet.id]);
   const card = useRef<HTMLDivElement>(null);
-  const hold = useTickHold(day, card);
+  const hold = useTickHold(day, card, 'form.saveFailed');
   const total = day.open.length + day.snoozed.length + day.done;
   const liveSnoozed = new Map(day.snoozed.map((i) => [i.key, i]));
   const act = (item: TodayItem, action: TaskAction) =>

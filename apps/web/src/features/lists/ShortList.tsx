@@ -1,5 +1,6 @@
 import { Link } from '@tanstack/react-router';
-import type { ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import type { TodayItem } from '../../application/today';
 import { t, tn } from '../../i18n/t';
 import { Icon } from '../../ui';
@@ -43,10 +44,38 @@ export function DoneLine({ count, petId }: { count: number; petId?: string | nul
   );
 }
 
-/** A row of a held card: marked, so focus can move on when it leaves. */
-export function HoldRow({ id, children }: { id: string; children: ReactNode }) {
+/**
+ * A row of a held card: marked, so focus can move on when it leaves. A ticked row loses its menu, so it
+ * keeps the height it had while open: nothing below it moves (INC-petcare-001 Q-E).
+ */
+export function HoldRow({
+  id,
+  held = false,
+  children,
+}: {
+  id: string;
+  held?: boolean;
+  children: ReactNode;
+}) {
+  const el = useRef<HTMLDivElement>(null);
+  const [openHeight, setOpenHeight] = useState(0);
+  // While open, keep the row's height (the observer reports it once on start, too).
+  useEffect(() => {
+    const node = el.current;
+    if (held || !node || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => setOpenHeight(node.getBoundingClientRect().height));
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [held]);
   return (
-    <div className="holdrow" data-hold-key={id}>
+    <div
+      ref={el}
+      className="holdrow"
+      data-hold-key={id}
+      {...(held && openHeight > 0
+        ? { 'data-held': '', style: { '--hold-h': `${openHeight}px` } as CSSProperties }
+        : {})}
+    >
       {children}
     </div>
   );
@@ -78,7 +107,7 @@ export function HoldableTask({
     ? { ...item, doneBy: 'me', skipped: held.skipped }
     : (snoozed ?? item);
   return (
-    <HoldRow id={item.key}>
+    <HoldRow id={item.key} held={held !== undefined}>
       <TaskRow
         item={shown}
         {...(status && !held && !snoozed ? { status } : {})}

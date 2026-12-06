@@ -43,10 +43,12 @@ export function usePageWindow<R>({
   const shown = useRef(0);
   const seq = useRef(0);
   const readRef = useRef(read);
-  readRef.current = read;
   const onPagesRef = useRef(onPages);
-  onPagesRef.current = onPages;
-  const auto = useRef(canObserve());
+  useEffect(() => {
+    readRef.current = read;
+    onPagesRef.current = onPages;
+  });
+  const [auto] = useState(canObserve);
 
   const load = useCallback(async (pages: number) => {
     const mine = ++seq.current;
@@ -86,7 +88,7 @@ export function usePageWindow<R>({
   const [sentinel, setSentinel] = useState<HTMLElement | null>(null);
   const rows = data?.rows.length ?? 0;
   useEffect(() => {
-    if (!sentinel || !auto.current || !hasMore || phase !== 'idle') return;
+    if (!sentinel || !auto || !hasMore || phase !== 'idle') return;
     const root = sentinel.closest<HTMLElement>('[data-scroll-root]');
     const observer = new IntersectionObserver(
       (entries) => {
@@ -96,7 +98,7 @@ export function usePageWindow<R>({
     );
     observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [sentinel, hasMore, phase, rows, loadMore]);
+  }, [sentinel, auto, hasMore, phase, rows, loadMore]);
 
   /** Focus reaching the last loaded row pages in the next 20 (the rows go in `onFocus` of their list). */
   const onFocusRows = useCallback(
@@ -112,7 +114,7 @@ export function usePageWindow<R>({
       ? 'failed'
       : phase === 'loading' && slow
         ? 'loading'
-        : !auto.current && hasMore && phase === 'idle'
+        : !auto && hasMore && phase === 'idle'
           ? 'manual'
           : 'hidden';
 

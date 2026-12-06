@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { RefObject } from 'react';
 import type { StoredRecord } from '../../application/ports/record-store';
 import type { TodayItem } from '../../application/today';
+import type { MessageKey } from '../../i18n/en';
 import { t } from '../../i18n/t';
 import { useHouseholdId } from '../shared/permissions';
 import { useServices } from '../shared/services-context';
@@ -33,6 +34,8 @@ const controlOf = (row: Element): HTMLElement | null =>
 
 interface FocusMemory {
   key: string;
+  /** The element that had focus: recovery runs only once it has left the page. */
+  el: Element;
   card: Element;
   after: string[];
   before: string[];
@@ -46,7 +49,11 @@ interface FocusMemory {
  * No motion of its own (SPEC-petcare-003 5.12.4 owns it). `root` holds the card's rows, each marked
  * `data-hold-key`, so focus can move on when they leave (Q-P).
  */
-export function useTickHold<S>(live: S, root: RefObject<HTMLElement | null>) {
+export function useTickHold<S>(
+  live: S,
+  root: RefObject<HTMLElement | null>,
+  failure: MessageKey = 'home.checkFailed',
+) {
   const { today } = useServices();
   const householdId = useHouseholdId();
   const showToast = useToastStore((s) => s.show);
@@ -60,8 +67,11 @@ export function useTickHold<S>(live: S, root: RefObject<HTMLElement | null>) {
   const shown = active ? active.snapshot : live;
   const ticks: ReadonlyMap<string, HeldTick> = active?.ticks ?? EMPTY;
 
+  // A hold whose toast is gone is not `active`, so the next tick freezes the card afresh.
   const latest = useRef({ live, active });
-  latest.current = { live, active };
+  useEffect(() => {
+    latest.current = { live, active };
+  });
 
   const toastFor = useCallback(
     (key: string, tick: HeldTick, others: Map<string, HeldTick>, snapshot: S) => {
@@ -98,10 +108,10 @@ export function useTickHold<S>(live: S, root: RefObject<HTMLElement | null>) {
         });
         toastFor(item.key, next.get(item.key) as HeldTick, next, on ? on.snapshot : now);
       } catch {
-        showToast(t('home.checkFailed'));
+        showToast(t(failure));
       }
     },
-    [today, householdId, toastFor, showToast],
+    [today, householdId, toastFor, showToast, failure],
   );
 
   /** Pressing a held row's check again takes that tick back. */
@@ -126,11 +136,6 @@ export function useTickHold<S>(live: S, root: RefObject<HTMLElement | null>) {
     [today, showToast, dismissToast, toastFor],
   );
 
-  // A hold whose toast is gone is over: forget it, so the next tick freezes the card afresh.
-  useEffect(() => {
-    if (hold && !holding) setHold(null);
-  }, [hold, holding]);
-
   // Focus (Q-P): remember where it was inside the card's rows; when rows leave and it is lost,
   // move to the next remaining row's control, else the previous, else the card's heading.
   const memory = useRef<FocusMemory | null>(null);
@@ -149,6 +154,7 @@ export function useTickHold<S>(live: S, root: RefObject<HTMLElement | null>) {
       );
       const at = keys.indexOf(row.getAttribute('data-hold-key') ?? '');
       memory.current = {
+        el: event.target as Element,
         key: row.getAttribute('data-hold-key') ?? '',
         card,
         after: keys.slice(at + 1),
@@ -160,32 +166,51 @@ export function useTickHold<S>(live: S, root: RefObject<HTMLElement | null>) {
   }, [root]);
 
   const was = useRef(false);
+  const watcher = useRef<MutationObserver | null>(null);
+  const isLost = () =>
+    document.activeElement === null ||
+    document.activeElement === document.body ||
+    !document.activeElement.isConnected;
   useLayoutEffect(() => {
     const el = root.current;
-    const m = memory.current;
     const ended = was.current && !holding;
     was.current = holding;
-    const lost =
-      document.activeElement === null ||
-      document.activeElement === document.body ||
-      !document.activeElement.isConnected;
-    if (!el || !m || !lost || (!holding && !ended)) return;
-    const find = (k: string) => el.querySelector(`[data-hold-key="${CSS.escape(k)}"]`);
+    watcher.current?.disconnect();
+    watcher.current = null;
+    if (!el) return;
     const focusOn = (target: HTMLElement) => {
       if (!/^(A|BUTTON|SUMMARY)$/.test(target.tagName)) target.setAttribute('tabindex', '-1');
       target.focus();
     };
+    const find = (k: string) => el.querySelector(`[data-hold-key="${CSS.escape(k)}"]`);
+    // Focus left with a row that went: the next row's control, else the card's heading.
+    const recover = (): boolean => {
+      const m = memory.current;
+      if (!m || m.el.isConnected || !isLost()) return false;
+      const next = [...m.after, ...m.before].map(find).find((r) => r !== null);
+      const card = m.card.isConnected ? m.card : el;
+      const target = next ? controlOf(next) : card.querySelector<HTMLElement>('h2, h3');
+      if (!target) return false;
+      focusOn(target);
+      return true;
+    };
     if (holding) {
       // A ticked row has lost its menu: keep focus on the row until it leaves.
-      const row = find(m.key);
-      if (row && ticks.has(m.key)) focusOn(row as HTMLElement);
+      const m = memory.current;
+      const row = m ? find(m.key) : null;
+      if (m && row && ticks.has(m.key) && isLost()) focusOn(row as HTMLElement);
       return;
     }
-    const next = [...m.after, ...m.before].map(find).find((r) => r !== null);
-    const card = m.card.isConnected ? m.card : el;
-    const target = next ? controlOf(next) : card.querySelector<HTMLElement>('h2, h3');
-    if (target) focusOn(target);
+    if (!ended) return;
+    // The rows leave when the page re-reads the store, which can be after this commit: watch for it.
+    if (recover() || typeof MutationObserver === 'undefined') return;
+    const observer = new MutationObserver(() => {
+      if (recover()) observer.disconnect();
+    });
+    observer.observe(el, { childList: true, subtree: true });
+    watcher.current = observer;
   }, [holding, root, ticks]);
+  useEffect(() => () => watcher.current?.disconnect(), []);
 
   return { shown, holding, ticks, tick, untick };
 }

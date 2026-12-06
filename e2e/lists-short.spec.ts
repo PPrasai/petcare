@@ -1,16 +1,7 @@
 import { expect, test } from './support/test';
 import type { Page } from './support/test';
 import { waitSynced } from './support/app';
-import {
-  completion,
-  petIds,
-  pull,
-  push,
-  reminder,
-  routine,
-  startList,
-  walkLog,
-} from './support/lists';
+import { completion, pull, push, reminder, routine, startList, walkLog } from './support/lists';
 
 // INC-petcare-001: short lists on a phone (Up next, Care, Recent activity) and the wide Home panels.
 // The page clock is Thursday 17 December 2026, 12:00 in the account's time zone (UTC), locale en-US.
@@ -151,11 +142,9 @@ test.describe('on a phone', () => {
     });
     await expect(today.locator('.cnt')).toHaveText('· 3');
     await expect(today).toHaveAttribute('open', '');
-    await expect(today.getByTestId('list-row')).toHaveText([
-      /Done: (Ear drops|Brush coat)/,
-      /Done: (Ear drops|Brush coat)|Skipped: Heartworm/,
-      /Skipped: Heartworm|Done: (Ear drops|Brush coat)/,
-    ]);
+    await expect(today.getByTestId('list-row')).toHaveCount(3);
+    await expect(today.getByText('Done: Brush coat')).toBeVisible();
+    await expect(today.getByText('Done: Ear drops')).toBeVisible();
     await expect(today.getByText('Skipped: Heartworm')).toBeVisible();
   });
 });
@@ -176,7 +165,7 @@ test.describe('from 860 px', () => {
       completion(momo, r1 as string, '2026-12-17T07:00:00Z', '2026-12-17T08:00:00Z'),
       completion(biralo, r2 as string, '2026-12-17T07:30:00Z', '2026-12-17T08:05:00Z'),
       ...[18, 19, 20, 21, 22, 23, 24, 24].map((d, i) =>
-        reminder(i % 2 ? momo : biralo, `Week task ${i + 1}`, `2026-12-${d}`, `1${i}:00`),
+        reminder(i % 2 ? momo : biralo, `Week task ${i + 1}`, `2026-12-${d}`, `0${i}:00`),
       ),
     ]);
     await pull(page, '/');
@@ -191,7 +180,7 @@ test.describe('from 860 px', () => {
       'href',
       /\/list\?mode=upcoming/,
     );
-    await expect(week.locator('.task, .line').filter({ hasText: 'Week task' })).toHaveCount(5);
+    await expect(week.getByTestId('week-row')).toHaveCount(5);
   });
 
   test('Home keeps the order while Undo shows, then the done line counts the tick', async ({

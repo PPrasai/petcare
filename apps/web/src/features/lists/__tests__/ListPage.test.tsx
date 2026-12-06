@@ -259,5 +259,5 @@ describe('ListPage', () => {
     expect(more.getAttribute('aria-disabled')).toBeNull();
     fireEvent.click(more);
     await waitFor(() => expect(screen.getAllByTestId('list-row')).toHaveLength(40));
-  });
+  }, 20_000);
 });

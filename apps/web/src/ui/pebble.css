@@ -648,6 +648,9 @@
   .holdrow + .holdrow > .task {
     border-top: 1px solid var(--line);
   }
+  .holdrow[data-held] > .task {
+    min-height: var(--hold-h);
+  }
   .holdrow:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
@@ -702,6 +705,7 @@
   }
   .lp .seg button {
     flex: 1;
+    min-height: 44px;
   }
   .lp .groups {
     display: flex;
@@ -2921,6 +2925,14 @@
   }
 }
 @container content (min-width: 600px) {
+  /* The list page fills the content column: its two lists scroll on their own, not the page. */
+  .lp {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
   .two[data-layout='lists'] {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     grid-template-areas: 'upcoming done';

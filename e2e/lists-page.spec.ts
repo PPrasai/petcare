@@ -153,6 +153,9 @@ test.describe('at 390', () => {
     await expect(rows).toHaveCount(40);
     await rows.nth(29).evaluate((el) => el.scrollIntoView({ block: 'start' }));
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+    // With row 30 at the top the end of the group is near, so the last page loads on its own.
+    await expect(rows).toHaveCount(41);
+    const loaded = 41;
     const before = await page.evaluate(() => window.scrollY);
     const entries = await page.evaluate(() => window.history.length);
     await page
@@ -161,7 +164,7 @@ test.describe('at 390', () => {
       .click();
     await expect(page.getByTestId('pet-row').first()).toBeVisible();
     await page.goBack();
-    await expect(card(page, 'Later').getByTestId('list-row')).toHaveCount(40);
+    await expect(card(page, 'Later').getByTestId('list-row')).toHaveCount(loaded);
     expect(await openStates(page)).toEqual([true, false, false, false, true, true]);
     const row = await rows.first().boundingBox();
     await expect
@@ -206,6 +209,8 @@ test.describe('at 390', () => {
     await push(page, doneWorld(momo, biralo));
     await pull(page, `/list?mode=done&pet=${momo}`);
     await expect(page.locator('details.dcard').first()).toBeVisible();
+    // The records arrive in pages: wait for the last group.
+    await expect.poll(() => titles(page), { timeout: 15_000 }).toHaveLength(9);
     expect(await titles(page)).toEqual([
       'Today · 2',
       'Yesterday · 1',
@@ -283,7 +288,7 @@ test.describe('at 390', () => {
       completion(momo, r as string, '2026-12-17T06:00:00Z', '2026-12-17T07:00:00Z'),
     ]);
     await pull(page, `/pets/${momo}?tab=overview`);
-    await expect(page.getByText('Drops').first()).toBeVisible();
+    await expect(page.locator('.task').filter({ hasText: 'Drops' })).toBeVisible();
     await context.setOffline(true);
     await page.reload();
     await page
@@ -369,6 +374,7 @@ test.describe('at 390', () => {
       const upnext = await style('Up next');
       await pull(page, `/list?mode=done&pet=${momo}`);
       const group = card(page, 'Last week');
+      await expect(group).toBeVisible();
       expect(await style('Last week')).toEqual(upnext);
       expect((upnext as string[])[1]).toBe(px);
       const geometry = () =>
@@ -465,7 +471,7 @@ test.describe('who may undo', () => {
     await waitSynced(page);
     const contexts: { close: () => Promise<void> }[] = [];
     const join = async (role: 'Caretaker' | 'Viewer') => {
-      await page.getByRole('link', { name: 'Household', exact: true }).click();
+      await page.goto('/household');
       await createInvite(page, role);
       const code = (await page.getByTestId('invite-code').textContent()) ?? '';
       const ctx = await browser.newContext({
