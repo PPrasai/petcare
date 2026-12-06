@@ -77,7 +77,14 @@ test('a reordered but equal file reports no change', () => {
 test('a git ref that matches a folder is read from git, not as a file', () => {
   const work = join(dir, 'refdir');
   mkdirSync(join(work, 'main'), { recursive: true });
-  const r = spawnSync('node', [script, 'main', '--expect', ''], {
+  // Compare main with its own copy, so the result does not depend on this branch's fingerprint.
+  const atMain = spawnSync('git', ['show', 'main:e2e/support/layout-fingerprint.json'], {
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+  }).stdout;
+  const current = join(dir, 'at-main.json');
+  writeFileSync(current, atMain);
+  const r = spawnSync('node', [script, 'main', '--current', current, '--expect', ''], {
     encoding: 'utf8',
     cwd: work,
   });
