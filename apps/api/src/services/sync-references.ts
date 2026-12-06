@@ -24,6 +24,14 @@ export async function checkReferences(
         if (!(await tx.records.existsLive(refType, element, m.householdId))) {
           return { message: `${field} not found in household`, path: `/${field}/${i}` };
         }
+        // The same-pet check (v0.7.0), per element, so the path is the first failing index.
+        if (m.type === 'medication') {
+          const found = await tx.records.find(refType, element);
+          const petId = found ? toEnvelope(refType, found).data.petId : null;
+          if (petId !== values.petId) {
+            return { message: `${field} names a record of another pet`, path: `/${field}/${i}` };
+          }
+        }
       }
       continue;
     }
@@ -43,22 +51,6 @@ export async function checkReferences(
     const petId = found ? toEnvelope('condition', found).data.petId : null;
     if (petId !== values.petId) {
       return { message: 'conditionId belongs to another pet', path: '/conditionId' };
-    }
-  }
-  // The same-pet check of the lists (v0.7.0): each element names a record of the medication's pet.
-  if (m.type === 'medication') {
-    for (const field of ['conditionIds', 'symptomIds'] as const) {
-      const list = values[field];
-      if (!keys.includes(field) || !Array.isArray(list)) continue;
-      const refType = field === 'conditionIds' ? 'condition' : 'symptomEntry';
-      for (const [i, element] of list.entries()) {
-        if (typeof element !== 'string') continue;
-        const found = await tx.records.find(refType, element);
-        const petId = found ? toEnvelope(refType, found).data.petId : null;
-        if (petId !== values.petId) {
-          return { message: `${field} names a record of another pet`, path: `/${field}/${i}` };
-        }
-      }
     }
   }
   for (const field of entity.fileRefs) {

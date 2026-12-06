@@ -114,13 +114,20 @@ export function createPushProcessor(deps: SyncServiceDeps) {
       );
       if (problem) {
         // A conditionId-only write (I-26) is reported at the field the client wrote.
-        const path =
+        const remapped =
           mutation.type === 'medication' &&
           !('conditionIds' in mutation.fields) &&
-          problem.path.startsWith('/conditionIds/')
-            ? '/conditionId'
-            : problem.path;
-        return reject(m, 'invalidReference', problem.message, path);
+          problem.path.startsWith('/conditionIds/');
+        return reject(
+          m,
+          'invalidReference',
+          remapped
+            ? problem.message.endsWith('another pet')
+              ? 'conditionId belongs to another pet'
+              : 'conditionId not found in household'
+            : problem.message,
+          remapped ? '/conditionId' : problem.path,
+        );
       }
       if (
         m.type === 'emergencyCard' &&

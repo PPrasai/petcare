@@ -80,6 +80,18 @@ describe.each(lists)('medication $field (I-29)', ({ field, make }) => {
     expect(result.error?.path).toBe(`/${field}/${sent.indexOf(bad)}`);
   });
 
+  it('with two different bad elements, the path is the first failing index', async () => {
+    const petId = await newPet();
+    // The other-pet record sorts first, the unknown id second: an existence pass over the whole
+    // list would name index 1, the per-element check names index 0.
+    const otherPet = await make(await newPet('Rex'));
+    let unknown = uid();
+    while (unknown <= otherPet) unknown = uid();
+    const { result } = await newMedication(petId, { [field]: [unknown, otherPet] });
+    expect(result.error).toMatchObject({ code: 'invalidReference', path: `/${field}/0` });
+    expect(result.error?.message).toContain('another pet');
+  });
+
   it("rejects another household's record", async () => {
     const petId = await newPet();
     const outsider = w.people.outsider;
@@ -181,7 +193,11 @@ describe('conditionId mirror and translation (I-29)', () => {
     const petId = await newPet();
     const other = await newCondition(await newPet('Rex'));
     const { result } = await newMedication(petId, { conditionId: other });
-    expect(result.error).toMatchObject({ code: 'invalidReference' });
+    expect(result.error).toMatchObject({
+      code: 'invalidReference',
+      path: '/conditionId',
+      message: 'conditionId belongs to another pet',
+    });
   });
 });
 
@@ -204,6 +220,18 @@ describe('envelopes leave empty lists out (I-29, R-PR2-01)', () => {
     expect(legacy?.data.conditionId).toBe(cond);
     expect(legacy?.data).not.toHaveProperty('conditionIds');
     expect(legacy?.data).not.toHaveProperty('symptomIds');
+
+    // A push on the legacy row returns it without the lists too.
+    const pushed = await push(
+      'medication',
+      'update',
+      { note: 'x' },
+      { id: legacyId, baseVersion: legacy?.version ?? 1 },
+    );
+    expect(pushed.result.status, JSON.stringify(pushed.result.error)).toBe('applied');
+    expect(pushed.result.record?.data.conditionId).toBe(cond);
+    expect(pushed.result.record?.data).not.toHaveProperty('conditionIds');
+    expect(pushed.result.record?.data).not.toHaveProperty('symptomIds');
 
     // A non-empty list does show.
     const withList = await newMedication(petId, { conditionIds: [cond] });
