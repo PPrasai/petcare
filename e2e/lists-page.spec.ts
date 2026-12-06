@@ -353,7 +353,7 @@ test.describe('at 390', () => {
     expect(await overflow()).toEqual({ sideways: false, wide: false });
   });
 
-  test('a group card’s title looks like a card title and does not move when it opens', async ({
+  test("a group card's title looks like a card title and does not move when it opens", async ({
     page,
   }) => {
     const pets = await startList(page, 'title', ['Momo', 'Biralo']);

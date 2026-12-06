@@ -340,8 +340,10 @@ test.describe('holding rows on a phone', () => {
     const first = today.getByRole('button', { name: /^Mark done: Task A/ });
     await first.focus();
     await page.keyboard.press('Space');
+    await expect(page.locator('.toast')).toContainText('Done: Task A (Momo)');
     await toastGone(page);
     const next = today.getByRole('button', { name: /^Mark done: Task B/ });
+    await expect(next).toBeVisible();
     await expect(next).toBeFocused();
     expect(await page.evaluate(() => document.activeElement === document.body)).toBe(false);
   });
