@@ -1,83 +1,81 @@
 # PetCare
 
-An installable, offline-first web app for keeping a household's pets: health records, vaccinations,
-medications and reminders, care routines, documents, expenses and an emergency page. It works
-without a connection and syncs when one is back. Several people can share one household.
+PetCare is a web app for looking after your household's pets. It keeps each pet's health records,
+reminders, daily care, documents and costs in one place, and it has an emergency page you can
+share if a pet goes missing. It installs on a phone like an app, keeps working with no signal, and
+syncs when you are back online. Everyone in the household sees the same pets.
 
-## What is in the repository
+It is for families, couples and flatmates who share the care of a dog, a cat or any other pet, and
+who are tired of asking "did you feed her?" and "when was the last jab?".
 
-| Path                 | What it is                                                                            |
-| -------------------- | ------------------------------------------------------------------------------------- |
-| `apps/web`           | The React PWA: UI, local database (IndexedDB), sync engine, demo mode, browser traces |
-| `apps/api`           | The Fastify API: auth, households, sync, files, push, calendar, jobs, telemetry relay |
-| `packages/domain`    | Rules shared by both sides: entities, permissions, merge, recurrence, units           |
-| `packages/contracts` | The OpenAPI file and the types generated from it (frozen; do not edit)                |
-| `e2e`                | Playwright tests against the production web build and a real API                      |
-| `tests/system`       | Two-client sync tests (conflicts, idempotency, extensibility)                         |
-| `deploy`             | Production images, compose file, Caddy config, Grafana dashboards and alerts          |
+## What you can do
 
-Layering is enforced by `pnpm lint:deps`: features depend on ui, application and state;
-application depends on ports and the domain; data implements the ports; `app` wires it together.
+- **Keep a profile for each pet.** Dogs, cats, birds, rabbits, fish, horses and more. Add breed,
+  birth date, colour, microchip, insurance and diet, and a weight chart with other measurements.
+  Archive a pet (passed away, rehomed, lost) and its history is kept.
+- **See what needs doing today.** The home screen lists your pets with the most urgent first:
+  what is overdue, what is due today and what is coming up this week.
+- **Set reminders.** Walks, medication, grooming, vet visits or anything else. They can repeat
+  daily, weekly, monthly, yearly or every few days, at one or two times a day, for everyone or
+  just for you.
+- **Log care in a tap.** Mark a dose as given, log a meal or a walk, and save usual meals as presets.
+- **Keep health records.** Vaccinations with the next due date, medications and doses, vet visits
+  with findings and costs, conditions and allergies, and a symptoms journal.
+- **Store documents and photos.** Vet records, certificates, receipts, insurance and lab results,
+  as images or PDFs.
+- **Track spending.** Add expenses per pet, with a receipt, and see the month and year add up.
+- **Save contacts.** Vets, clinics, groomers and sitters, one tap to call or email.
+- **Share an emergency card.** Choose what a finder may see, such as your phone number, the
+  pet's medical alerts and a photo. Print the QR code on a tag. A finder opens the page with no
+  account, can send you a message and share their location, and you see it in the app. You can
+  mark a pet as lost and turn the link off at any time.
+- **Share the household.** Invite people by link or QR code as owner (full access), caretaker (can
+  log care and change records) or viewer (can look, and see the emergency card).
+- **Get reminders where you are.** Push notifications on your phone, with lead times you choose,
+  and a calendar address you can add to Google, Apple or Outlook calendar.
+- **Own your data.** Download an export of your data, or delete your account.
+- **Try before you sign up.** "Try the demo" opens the app with sample data. It needs no account
+  and sends nothing to a server.
 
-## Run it locally
+## How it works
 
-You need Node 24, pnpm 9 and Docker.
+- **Works offline.** The app is a progressive web app. Every screen is saved on the device, so it
+  opens and works with no connection. Changes are stored on the phone first and sent to the server
+  when you are online. A small indicator shows whether you are online and how many changes are
+  waiting, and the Sync screen lists what happened.
+- **Works on phones and computers.** It uses a bottom bar on a phone and a sidebar on a wide screen.
+- **Sign in** with an email and password, or with Google, GitHub, Microsoft or Apple when the
+  server is set up for them.
+- **Sync keeps people in step.** Two people can change the same pet while offline and their edits
+  are merged when they reconnect. A device that has been offline for more than 90 days does a
+  full refresh.
+- **Private by default.** Only members of a household can see its pets. Anyone with an emergency
+  link sees only the fields the owner ticked. Passwords, cookies and record contents are not logged.
+- **Built with** React and TypeScript for the web app, Fastify and Node for the API, PostgreSQL
+  for storage, Redis for rate limits, and Web Push for notifications. Traces go to
+  OpenTelemetry. The app is in English.
+
+## Status
+
+The app is built and tested end to end: offline use, sync between devices, sharing, push,
+accessibility and load. It is deployed at petcare.pprasai.io.
+
+Coming next: a pet picker and list pages for households with many pets.
+
+## Running it locally
+
+For developers. You need Node 24 and Docker.
 
 ```sh
-pnpm install
-cp .env.example .env     # then set BETTER_AUTH_SECRET to 32+ random characters
+node scripts/setup.mjs   # checks your tools, installs packages and git hooks (add --check to only look)
 pnpm dev                 # Postgres, Redis and Grafana in Docker; API on :3000, web on :5173
+pnpm test                # unit and integration tests
+pnpm verify              # everything CI runs; do this before a commit
 ```
 
-Open http://localhost:5173. "Try the demo" needs no account and sends nothing to the server.
+Then open http://localhost:5173. Settings for the API are in `apps/api/.env`, copied from `.env.example` by the setup script.
+Set `BETTER_AUTH_SECRET` to 32 or more random characters.
+`pnpm e2e` runs the browser tests and `pnpm perf` runs the load test.
 
-## Commands
-
-| Command                                             | What it does                                                               |
-| --------------------------------------------------- | -------------------------------------------------------------------------- |
-| `pnpm verify`                                       | Everything below, in order. Run it before every commit.                    |
-| `pnpm typecheck` / `lint` / `lint:deps`             | Types, eslint and prettier, layering rules                                 |
-| `pnpm lint:openapi`                                 | Lints the contract                                                         |
-| `pnpm test`                                         | Unit and integration tests (integration uses Docker containers)            |
-| `pnpm e2e`                                          | Playwright: offline, sync, accessibility, tracing, cached start, and more  |
-| `pnpm perf`                                         | QA-01 load run on the envelope seed; writes `reports/perf-<date>.json`     |
-| `pnpm --filter @petcare/api cli vapid`              | Prints a VAPID key pair for web push                                       |
-| `pnpm --filter @petcare/api cli reset-link <email>` | Prints a one-time password-reset link                                      |
-| `pnpm --filter @petcare/api cli seed-envelope`      | Fills an empty, migrated database with 1,000 users and 10 x 20,000 records |
-
-Notes for `pnpm perf`: virtual users pause 0.5-1.5 s between requests. Set `PERF_THINK_MS=0` to remove
-the pause and find where the API saturates. The run exits non-zero if reads p95 is over 300 ms,
-push p95 over 500 ms, or API memory over 512 MB.
-
-## Configuration
-
-The API reads its settings from environment variables; `.env.example` lists them with development
-values and `loadConfig` in `apps/api/src/config/env.ts` validates them. The ones you will touch:
-`APP_ORIGIN` (the only origin allowed to write), `DATABASE_URL`, `REDIS_URL`, `BETTER_AUTH_SECRET`,
-`AUTH_<PROVIDER>_CLIENT_ID` / `_SECRET` (a sign-in provider is on when both are set),
-`VAPID_*` (push), `FILES_DIR`, and the cron settings for the background jobs.
-
-## Background jobs
-
-Run in the API process (`RUN_JOBS=true`): dispatch due notifications every minute, re-derive reminder
-schedules nightly, and purge nightly (`PURGE_CRON`): tombstones and change-log rows older than 90
-days, sent notifications older than 30 days, and files older than 24 hours that no record uses.
-A device that has been offline longer than 90 days gets `410 cursorExpired` and pulls everything again.
-
-## Observability
-
-The API and the browser send OpenTelemetry traces; the browser's go through `POST /api/telemetry/v1/traces`
-so the collector is never exposed. `compose.dev.yaml` runs Grafana, Tempo, Loki and Prometheus with
-four provisioned dashboards (API, sync, notifications, auth) and five alert rules from
-`deploy/observability`. Passwords, cookies, tokens and record contents are never logged or traced.
-
-## Deploying
-
-Merging to `main` runs CI and then the `deploy` workflow. See `deploy/README.md` for how it works,
-how to roll back, and the server setup. The web image is Caddy serving the built PWA with a fallback
-to `index.html` (this is what makes `/e/:token` links work) and forwarding `/api` and `/cal` to the API.
-
-## Where the requirements live
-
-The quality checks QA-01 to QA-23 each have an executable test; `pnpm verify` runs them all except
-the load run, which is `pnpm perf`.
+Deploying: a merge to `main` runs CI and then deploys to a single server with Docker. See
+`deploy/README.md` for how it works and how to roll back.
