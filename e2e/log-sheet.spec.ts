@@ -342,3 +342,122 @@ test('the profile opens the sheet on the weight form for that pet', async ({ pag
   await expect(sheet(page).getByRole('heading', { name: 'Weight for Biralo' })).toBeVisible();
   await expect(page.getByTestId('log-open')).toHaveCount(1);
 });
+
+// AC-090 (RACC-10): on the real stack, Undo in the toast takes a Log back for every kind: the record
+// is gone from the lists, is still gone after a reload, and the server holds no live record for it.
+test('Undo after each Log kind removes the record from the lists, after a reload and on the server', async ({
+  page,
+}) => {
+  await signUp(page, 'log-undo');
+  await addPet(page, 'Momo');
+  await waitSynced(page);
+
+  const kind = async (name: string) => {
+    await openSheet(page);
+    await sheet(page).getByRole('button', { name, exact: true }).first().click();
+  };
+  const undo = async (text: string) => {
+    const t = toast(page, text);
+    await expect(t).toBeVisible();
+    await t.getByRole('button', { name: 'Undo' }).click();
+    await expect(t).toHaveCount(0);
+  };
+
+  // text: what the saved record shows in a list, checked gone below.
+  const written: { text?: string; list: string }[] = [];
+  const marked = (list: string) =>
+    written.flatMap((w) => (w.list === list && w.text ? [w.text] : []));
+
+  await kind('Meal');
+  await sheet(page).getByLabel('Food').fill('Undo kibble');
+  await sheet(page).getByLabel('Quantity').fill('300');
+  await sheet(page).getByRole('button', { name: 'Save meal' }).click();
+  await undo('Logged a meal for Momo');
+  written.push({ text: 'Undo kibble', list: 'health' });
+
+  await kind('Walk');
+  await sheet(page).getByRole('button', { name: '45 min' }).click();
+  await undo('Logged a 45 minute walk for Momo');
+  written.push({ text: 'Walk, 45 min', list: 'health' });
+
+  await kind('Grooming');
+  await sheet(page).getByRole('button', { name: 'Bath', exact: true }).click();
+  await sheet(page).getByLabel('Note (optional)').fill('Undo shampoo');
+  await sheet(page).getByRole('button', { name: 'Save grooming' }).click();
+  await undo('Grooming logged for Momo.');
+  written.push({ text: 'Undo shampoo', list: 'health' });
+
+  await kind('Medication');
+  await sheet(page).getByLabel('Medication', { exact: true }).fill('Undo drops');
+  await sheet(page).getByRole('button', { name: 'Save medication' }).click();
+  await undo('Logged Undo drops for Momo.');
+  written.push({ text: 'Undo drops', list: 'health' });
+
+  await kind('Weight');
+  await sheet(page).getByRole('button', { name: 'Raise by 0.1' }).click();
+  await sheet(page).getByRole('button', { name: 'Save weight' }).click();
+  await undo('Saved Momo’s weight');
+  written.push({ list: 'health' });
+
+  await kind('Note');
+  await sheet(page).getByRole('button', { name: 'Limping' }).click();
+  await sheet(page).getByRole('button', { name: 'Save note' }).click();
+  await undo('Note saved for Momo');
+  written.push({ text: 'Limping', list: 'health' });
+
+  await kind('Expense');
+  await sheet(page).getByLabel('Amount').fill('77.77');
+  await sheet(page).getByRole('button', { name: 'Vet', exact: true }).click();
+  await sheet(page).getByRole('button', { name: 'Save expense' }).click();
+  await undo('Added ');
+  written.push({ text: '77.77', list: 'expenses' });
+
+  await kind('Vet visit');
+  await sheet(page).getByLabel('Reason').fill('Undo check-up');
+  await sheet(page).getByRole('button', { name: 'Save visit' }).click();
+  await undo('Vet visit added for Momo');
+  written.push({ text: 'Undo check-up', list: 'health' });
+
+  await kind('Photo');
+  await sheet(page).getByLabel('Choose a photo').setInputFiles({
+    name: 'undo.png',
+    mimeType: 'image/png',
+    buffer: PNG,
+  });
+  await undo('New photo for Momo');
+  written.push({ list: 'health' });
+
+  const expectGone = async () => {
+    await page.getByRole('link', { name: 'Home', exact: true }).first().click();
+    await page.getByRole('link', { name: /Momo/ }).first().click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Momo' })).toBeVisible();
+    await page.getByRole('tab', { name: 'Health' }).click();
+    await expect(page.getByTestId('activity-row')).toHaveCount(0);
+    for (const text of marked('health')) {
+      await expect(page.getByText(text)).toHaveCount(0);
+    }
+    await page.goto('/expenses');
+    for (const text of marked('expenses')) {
+      await expect(page.getByText(text)).toHaveCount(0);
+    }
+  };
+  const expectServerEmpty = async () => {
+    await waitSynced(page);
+    for (const type of [
+      'careLog',
+      'measurement',
+      'symptomEntry',
+      'expense',
+      'vetVisit',
+      'document',
+    ]) {
+      expect(await pulled(page, type), `live ${type} records`).toHaveLength(0);
+    }
+  };
+
+  await expectGone();
+  await page.reload();
+  await expect(page.getByTestId('log-open')).toHaveCount(1);
+  await expectGone();
+  await expectServerEmpty();
+});
