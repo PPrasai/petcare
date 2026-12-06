@@ -176,8 +176,13 @@ const profileDetails = async (page: Page) => {
   await profile(page);
   await openDisclosure(page, 'Details');
 };
-/** Archives the named pet as "Passed away" from its profile, unless it is archived already. */
+/**
+ * Archives the named pet as "Passed away" from its profile, unless it is archived already. It starts
+ * on Home: from 860 px a profile hides Home's list (`.split .listcol`), whose rows stay in the page.
+ */
 const passAway = async (page: Page, name: string) => {
+  await page.goto('/');
+  await expect(page.getByTestId('pet-row').first()).toBeVisible();
   const row = page.getByTestId('pet-row').filter({ hasText: name });
   if ((await row.count()) === 0) return;
   await row.click();
