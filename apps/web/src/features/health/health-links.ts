@@ -1,5 +1,5 @@
 import type { StoredRecord } from '../../application/ports/record-store';
-import { t, tn } from '../../i18n/t';
+import { tn } from '../../i18n/t';
 import { conditionKindLabel } from './condition-kind';
 
 /** Links are optional and may dangle: an id that names no live condition reads as no link. */
