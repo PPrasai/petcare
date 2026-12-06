@@ -52,7 +52,7 @@ export function changedFields(
 }
 
 /** The keys the entity schema of this bundle declares (undefined when it is not an object schema). */
-function declaredKeys(type: RecordType): string[] | undefined {
+export function declaredKeys(type: RecordType): string[] | undefined {
   const shape = (getEntity(type).schema as { shape?: Record<string, unknown> }).shape;
   return shape ? Object.keys(shape) : undefined;
 }
