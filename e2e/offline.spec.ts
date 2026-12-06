@@ -21,8 +21,8 @@ interface Change {
   deletedAt: string | null;
   data: Record<string, unknown>;
 }
-const pullAll = async (page: Page): Promise<Change[]> =>
-  (await (await page.request.get('/api/sync/pull')).json()).changes as Change[];
+const pull = async (page: Page): Promise<{ changes: Change[]; conflicts: unknown[] }> =>
+  (await page.request.get('/api/sync/pull')).json();
 
 const openPet = async (page: Page) => {
   await page.getByRole('link', { name: 'Home', exact: true }).first().click();
@@ -74,6 +74,15 @@ test('every record type works offline, survives a reload, and syncs when back on
   await page.getByLabel('Colour').fill('Brindle');
   await page.getByRole('button', { name: 'Save changes' }).click();
   await expect(page.getByText('Brindle')).toBeVisible();
+
+  // UQ-25 (QA-02): a pet created offline and renamed before it reconnects, so one push carries
+  // its create and its update (DIS-018 #18).
+  await addPet(page, 'Pip');
+  await openDetails(page);
+  await page.getByRole('button', { name: 'Edit details' }).first().click();
+  await page.getByLabel('Pet name', { exact: true }).fill('Pip Two');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Pip Two' })).toBeVisible();
 
   // Measurements (create, then delete one).
   await tab(page, 'Health');
@@ -182,9 +191,14 @@ test('every record type works offline, survives a reload, and syncs when back on
   // Back online: the server has every change.
   await context.setOffline(false);
   await waitSynced(page);
-  const changes = await pullAll(page);
+  const { changes, conflicts } = await pull(page);
+  // The create and the rename of the offline pet arrive without a conflict, and the server has
+  // the edited name.
+  expect(conflicts).toEqual([]);
   const live = (type: string) => changes.filter((c) => c.type === type && c.deletedAt === null);
-  expect(live('pet')[0]?.data.colour).toBe('Brindle');
+  expect(live('pet').find((c) => c.data.name === 'Momo')?.data.colour).toBe('Brindle');
+  expect(live('pet').map((c) => c.data.name)).toEqual(expect.arrayContaining(['Momo', 'Pip Two']));
+  expect(live('pet').map((c) => c.data.name)).not.toContain('Pip');
   expect(live('measurement')).toHaveLength(1);
   expect(changes.filter((c) => c.type === 'measurement' && c.deletedAt !== null)).toHaveLength(1);
   expect(live('vaccination').map((c) => c.data.vaccineName)).toContain('Rabies');
