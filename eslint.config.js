@@ -13,6 +13,7 @@ export default tseslint.config(
       'reports/**',
       'packages/contracts/src/generated/**',
       '.aeom/**',
+      '.data/**',
       'playwright-report/**',
       'test-results/**',
     ],
