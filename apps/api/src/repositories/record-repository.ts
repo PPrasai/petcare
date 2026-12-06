@@ -25,6 +25,15 @@ export function toEnvelope(type: RecordType, row: RecordRow): RecordEnvelope {
     // care_logs.grooming_tasks is NOT NULL DEFAULT '{}' (CON-003): empty means "not a grooming log".
     if (type === 'careLog' && key === 'groomingTasks' && Array.isArray(value) && value.length === 0)
       continue;
+    // medications.condition_ids and symptom_ids are NOT NULL DEFAULT '{}' (CON-003 v0.7.0): empty
+    // means "no list", so an old reader and a row from before 0007 look the same.
+    if (
+      type === 'medication' &&
+      (key === 'conditionIds' || key === 'symptomIds') &&
+      Array.isArray(value) &&
+      value.length === 0
+    )
+      continue;
     data[key] = fromColumnValue(column, value);
   }
   return {

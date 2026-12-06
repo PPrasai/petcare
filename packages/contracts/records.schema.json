@@ -15,6 +15,7 @@
     "NullableUuid": { "oneOf": [{ "$ref": "#/$defs/Uuid" }, { "type": "null" }] },
     "NullableDate": { "oneOf": [{ "$ref": "#/$defs/Date" }, { "type": "null" }] },
     "FileIds": { "type": "array", "items": { "$ref": "#/$defs/Uuid" }, "maxItems": 20, "uniqueItems": true },
+    "LinkIds": { "type": "array", "items": { "$ref": "#/$defs/Uuid" }, "maxItems": 50, "uniqueItems": true },
     "RecordType": {
       "enum": ["pet", "measurement", "vaccination", "medication", "medicationDose", "vetVisit", "condition", "symptomEntry",
                "careRoutine", "careCompletion", "reminder", "reminderCompletion", "reminderSnooze", "document", "expense",
@@ -139,6 +140,8 @@
         "doseUnit": { "enum": ["mg", "ml", "tablet", "capsule", "drop", "puff", "application", "other", null] },
         "schedule": { "$ref": "#/$defs/Schedule" },
         "prescribedByContactId": { "$ref": "#/$defs/NullableUuid" },
+        "conditionIds": { "$ref": "#/$defs/LinkIds" },
+        "symptomIds": { "$ref": "#/$defs/LinkIds" },
         "note": { "$ref": "#/$defs/Note" },
         "conditionId": { "$ref": "#/$defs/NullableUuid" }
       }

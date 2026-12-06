@@ -14,3 +14,4 @@ export * from './vaccine-suggestions';
 export * from './preferences';
 export { EMERGENCY_FIELDS } from './entities/emergency-card';
 export * from './demo-seed';
+export { normalizeMedicationLinks } from './entities/medication';

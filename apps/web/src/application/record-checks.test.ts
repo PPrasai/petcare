@@ -111,3 +111,33 @@ describe('updateRecord without owned keys (G2-04)', () => {
     expect(updates).toEqual([{ phone: null }]);
   });
 });
+
+describe('a medication conditionId of null equals an absent one', () => {
+  it('changedFields sends nothing either way round', () => {
+    expect(changedFields({ name: 'x' }, { name: 'x', conditionId: null })).toEqual({});
+    expect(changedFields({ name: 'x', conditionId: null }, { name: 'x' })).toEqual({});
+  });
+});
+
+// CON-003 2.5.6: conditionIds and symptomIds compare as sorted lists, an absent list equals [].
+describe.each(['conditionIds', 'symptomIds'])('changedFields with %s (S1-7)', (key) => {
+  it('treats equal lists in another order as no change', () => {
+    expect(changedFields({ [key]: ['b', 'a'] }, { [key]: ['a', 'b'] })).toEqual({});
+  });
+
+  it('treats an absent list as empty', () => {
+    expect(changedFields({ name: 'x' }, { name: 'x', [key]: [] })).toEqual({});
+    expect(changedFields({ name: 'x', [key]: [] }, { name: 'x' })).toEqual({});
+  });
+
+  it('reports a list that really differs, and sends it as it came', () => {
+    expect(changedFields({ [key]: ['a'] }, { [key]: ['a', 'b'] })).toEqual({ [key]: ['a', 'b'] });
+    expect(changedFields({ name: 'x' }, { name: 'x', [key]: ['a'] })).toEqual({ [key]: ['a'] });
+  });
+
+  it('is not fooled by lists of different content that sort alike in length', () => {
+    expect(changedFields({ [key]: ['a', 'b'] }, { [key]: ['a', 'c'] })).toEqual({
+      [key]: ['a', 'c'],
+    });
+  });
+});

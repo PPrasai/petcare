@@ -170,6 +170,12 @@
       "commit": "c2ee53d",
       "precacheBytes": 1253636,
       "entryChunkGzipBytes": 165646
+    },
+    {
+      "slice": "pr2-s1",
+      "commit": "10403e5",
+      "precacheBytes": 1254967,
+      "entryChunkGzipBytes": 165824
     }
   ]
 }

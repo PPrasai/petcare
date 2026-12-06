@@ -1,4 +1,4 @@
-import { can, getEntity } from '@petcare/domain';
+import { can, getEntity, normalizeMedicationLinks } from '@petcare/domain';
 import {
   columnsOf,
   fromColumnValue,
@@ -33,9 +33,14 @@ export function createPushProcessor(deps: SyncServiceDeps) {
     tx: Repositories,
     actor: string,
     role: Role | null,
-    m: Mutation,
+    mutation: Mutation,
     pending: Pending,
   ): Promise<PushResult> {
+    // 1b. Normalisation (CON-003 v0.7.0): every later step sees the rewritten medication links.
+    const m: Mutation =
+      mutation.type === 'medication' && mutation.op !== 'delete'
+        ? { ...mutation, fields: normalizeMedicationLinks(mutation.fields) }
+        : mutation;
     const entity = getEntity(m.type);
     const now = clock();
     const existing = await tx.records.findForUpdate(m.type, m.id);
@@ -107,7 +112,23 @@ export function createPushProcessor(deps: SyncServiceDeps) {
         data,
         m.op === 'create' && !existing ? Object.keys(data) : fieldKeys,
       );
-      if (problem) return reject(m, 'invalidReference', problem.message, problem.path);
+      if (problem) {
+        // A conditionId-only write (I-26) is reported at the field the client wrote.
+        const remapped =
+          mutation.type === 'medication' &&
+          !('conditionIds' in mutation.fields) &&
+          problem.path.startsWith('/conditionIds/');
+        return reject(
+          m,
+          'invalidReference',
+          remapped
+            ? problem.message.endsWith('another pet')
+              ? 'conditionId belongs to another pet'
+              : 'conditionId not found in household'
+            : problem.message,
+          remapped ? '/conditionId' : problem.path,
+        );
+      }
       if (
         m.type === 'emergencyCard' &&
         (!existing || 'petId' in m.fields) &&

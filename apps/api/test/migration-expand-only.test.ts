@@ -14,8 +14,8 @@ const read = (prefix: string) => {
 };
 
 describe('migrations from 0002 on are expand-only (I-20)', () => {
-  it('includes 0002 to 0006', () => {
-    for (const prefix of ['0002_', '0003_', '0004_', '0005_', '0006_']) {
+  it('includes 0002 to 0007', () => {
+    for (const prefix of ['0002_', '0003_', '0004_', '0005_', '0006_', '0007_']) {
       expect(
         files.some((f) => f.startsWith(prefix)),
         prefix,
@@ -56,5 +56,17 @@ describe('migrations from 0002 on are expand-only (I-20)', () => {
     expect(sql).toMatch(/ALTER TABLE "medications" ADD COLUMN "condition_id" uuid;/);
     expect(sql).toMatch(/ALTER TABLE "symptom_entries" ADD COLUMN "condition_id" uuid;/);
     expect(sql.match(/ADD COLUMN/g)).toHaveLength(3);
+  });
+
+  it('0007 adds the two list columns', () => {
+    const sql = read('0007_');
+    expect(sql).toContain(
+      `ALTER TABLE "medications" ADD COLUMN "condition_ids" uuid[] DEFAULT '{}' NOT NULL;`,
+    );
+    expect(sql).toContain(
+      `ALTER TABLE "medications" ADD COLUMN "symptom_ids" uuid[] DEFAULT '{}' NOT NULL;`,
+    );
+    expect(sql.match(/ADD COLUMN/g)).toHaveLength(2);
+    expect(sql.match(/ALTER TABLE/g)).toHaveLength(2);
   });
 });

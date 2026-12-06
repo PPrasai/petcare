@@ -449,6 +449,42 @@
     "archivedReason": "deceased",
     "passedOn": "2026-12-03"
    }
+  },
+  {
+   "id": "01930f6e-7c2a-7b3e-8a11-2f4c5d6e7fc8",
+   "type": "medication",
+   "householdId": "01930f6e-0000-7000-8000-000000000001",
+   "version": 1,
+   "createdAt": "2026-12-05T09:00:00Z",
+   "createdBy": "usr_a1",
+   "updatedAt": "2026-12-05T09:00:00Z",
+   "updatedBy": "usr_a1",
+   "deletedAt": null,
+   "data": {
+    "petId": "01930f6e-7c2a-7b3e-8a11-2f4c5d6e7f80",
+    "name": "Famotidine",
+    "dose": 5,
+    "doseUnit": "mg",
+    "schedule": {
+     "kind": "daily",
+     "times": [
+      "08:00",
+      "20:00"
+     ],
+     "tz": "Asia/Kathmandu",
+     "startOn": "2026-12-05",
+     "endOn": null
+    },
+    "prescribedByContactId": null,
+    "conditionId": "01930f6e-7c2a-7b3e-8a11-2f4c5d6e7fc0",
+    "conditionIds": [
+     "01930f6e-7c2a-7b3e-8a11-2f4c5d6e7fc0"
+    ],
+    "symptomIds": [
+     "01930f6e-7c2a-7b3e-8a11-2f4c5d6e7fc1",
+     "01930f6e-7c2a-7b3e-8a11-2f4c5d6e7fc2"
+    ]
+   }
   }
  ],
  "invalid": [
@@ -717,6 +753,69 @@
      "petId": "01930f6e-7c2a-7b3e-8a11-2f4c5d6e7f80",
      "kind": "illness",
      "name": "Upset stomach"
+    }
+   }
+  },
+  {
+   "why": "medication symptomIds item not a uuid",
+   "record": {
+    "id": "01930f6e-7c2a-7b3e-8a11-2f4c5d6e7fc9",
+    "type": "medication",
+    "householdId": "01930f6e-0000-7000-8000-000000000001",
+    "version": 1,
+    "createdAt": "2026-12-05T09:00:00Z",
+    "createdBy": "usr_a1",
+    "updatedAt": "2026-12-05T09:00:00Z",
+    "updatedBy": "usr_a1",
+    "deletedAt": null,
+    "data": {
+     "petId": "01930f6e-7c2a-7b3e-8a11-2f4c5d6e7f80",
+     "name": "Famotidine",
+     "schedule": {
+      "kind": "daily",
+      "times": [
+       "08:00",
+       "20:00"
+      ],
+      "tz": "Asia/Kathmandu",
+      "startOn": "2026-12-05",
+      "endOn": null
+     },
+     "symptomIds": [
+      "vomiting"
+     ]
+    }
+   }
+  },
+  {
+   "why": "medication conditionIds holds the same id twice",
+   "record": {
+    "id": "01930f6e-7c2a-7b3e-8a11-2f4c5d6e7fca",
+    "type": "medication",
+    "householdId": "01930f6e-0000-7000-8000-000000000001",
+    "version": 1,
+    "createdAt": "2026-12-05T09:00:00Z",
+    "createdBy": "usr_a1",
+    "updatedAt": "2026-12-05T09:00:00Z",
+    "updatedBy": "usr_a1",
+    "deletedAt": null,
+    "data": {
+     "petId": "01930f6e-7c2a-7b3e-8a11-2f4c5d6e7f80",
+     "name": "Famotidine",
+     "schedule": {
+      "kind": "daily",
+      "times": [
+       "08:00",
+       "20:00"
+      ],
+      "tz": "Asia/Kathmandu",
+      "startOn": "2026-12-05",
+      "endOn": null
+     },
+     "conditionIds": [
+      "01930f6e-7c2a-7b3e-8a11-2f4c5d6e7fc0",
+      "01930f6e-7c2a-7b3e-8a11-2f4c5d6e7fc0"
+     ]
     }
    }
   }
