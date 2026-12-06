@@ -86,8 +86,11 @@ function probeHitAreas({ selectors, size, strict }: HitProbe) {
       ['right', cx + half - 1, cy],
     ];
     for (const [edge, x, y] of edges) {
-      if (!inside(document.elementFromPoint(x, y))) {
-        problems.push(`${name} does not own its ${size} px hit box at the ${edge} edge`);
+      const hit = document.elementFromPoint(x, y);
+      if (!inside(hit)) {
+        problems.push(
+          `${name} does not own its ${size} px hit box at the ${edge} edge (${hit?.tagName.toLowerCase()}.${hit?.className} at ${Math.round(x)},${Math.round(y)}; control ${Math.round(r.left)},${Math.round(r.top)} ${Math.round(r.width)}x${Math.round(r.height)})`,
+        );
       }
     }
   }
