@@ -90,7 +90,11 @@ test('Up next shows the next task, and the Care tab works offline', async ({ pag
   await act(page, 'Brush teeth', 'Done');
   await expect(page.getByTestId('pending-count')).toHaveAttribute('data-count', '1');
   await page.getByRole('tab', { name: 'Care' }).click();
-  await expect(task(page, 'Brush teeth')).toContainText('Done by you');
+  // The row is held while the Undo toast shows, then folds into the done line.
+  await expect(page.getByRole('link', { name: '1 done today · See all' })).toBeVisible({
+    timeout: 10_000,
+  });
+  await expect(task(page, 'Brush teeth')).toHaveCount(0);
 
   await page.getByRole('link', { name: 'Home', exact: true }).first().click();
   await petLink(page, 'Biralo').first().click();
