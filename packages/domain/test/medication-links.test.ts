@@ -8,6 +8,12 @@ const C = '33333333-3333-4333-8333-333333333333';
 const S1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const S2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 
+function medicationEntity() {
+  const found = entities.find((e) => e.type === 'medication');
+  if (!found) throw new Error('no medication entity');
+  return found;
+}
+
 describe('normalizeMedicationLinks', () => {
   it('sorts each list ascending and mirrors conditionId as the first condition', () => {
     const out = normalizeMedicationLinks({ conditionIds: [C, A, B], symptomIds: [S2, S1] });
@@ -44,7 +50,7 @@ describe('normalizeMedicationLinks', () => {
       name: 'Drops',
       schedule: { tz: 'UTC', kind: 'daily', startOn: '2026-01-01' },
     };
-    const medicationSchema = entities.find((e) => e.type === 'medication')!.schema;
+    const medicationSchema = medicationEntity().schema;
     expect(medicationSchema.safeParse({ ...base, ...out }).success).toBe(false);
     expect(
       medicationSchema.safeParse({ ...base, conditionIds: [A, B], symptomIds: [S1] }).success,
@@ -60,7 +66,7 @@ describe('normalizeMedicationLinks', () => {
   });
 
   it('declares the list refs', () => {
-    const refs = entities.find((e) => e.type === 'medication')!.refs;
+    const refs = medicationEntity().refs;
     expect(refs).toMatchObject({ conditionIds: 'condition', symptomIds: 'symptomEntry' });
   });
 
@@ -74,7 +80,7 @@ describe('normalizeMedicationLinks', () => {
       name: 'D',
       schedule: { tz: 'UTC', kind: 'daily', startOn: '2026-01-01' },
     };
-    const schema = entities.find((e) => e.type === 'medication')!.schema;
+    const schema = medicationEntity().schema;
     expect(schema.safeParse({ ...base, symptomIds: ids.slice(0, 50) }).success).toBe(true);
     expect(schema.safeParse({ ...base, symptomIds: ids }).success).toBe(false);
   });
