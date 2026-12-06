@@ -96,6 +96,14 @@ export const medications = pgTable(
     prescribedByContactId: uuid('prescribed_by_contact_id'),
     note: text('note'),
     conditionId: uuid('condition_id'),
+    conditionIds: uuid('condition_ids')
+      .array()
+      .notNull()
+      .default(sql`'{}'`),
+    symptomIds: uuid('symptom_ids')
+      .array()
+      .notNull()
+      .default(sql`'{}'`),
   },
   (t) => [index('medications_pet_idx').on(t.petId), versionCheck('medications', t.version)],
 );
