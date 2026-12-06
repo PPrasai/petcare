@@ -13,6 +13,15 @@ describe('Initials', () => {
     expect(ini?.getAttribute('aria-hidden')).toBe('true');
   });
 
+  it('takes letters and digits only: a word in brackets or a mark is not an initial (DEF-016)', () => {
+    const text = (name: string) =>
+      render(<Initials name={name} seed="u1" />).container.querySelector('span.ini')?.textContent;
+    expect(text('Alex (demo)')).toBe('A');
+    expect(text('"Sam" O’Neil')).toBe('SO');
+    expect(text('— Jo -')).toBe('J');
+    expect(text('élodie 2nd')).toBe('É2');
+  });
+
   it('takes the same colour for the same seed', () => {
     const colour = (seed: string) =>
       render(<Initials name="Sam" seed={seed} />).container.querySelector<HTMLElement>('.ini')
