@@ -245,8 +245,18 @@ test('P1-1.5 the S-33 composer keeps its text and Post error across 1280 -> 820 
   await expect(composer(page)).toBeFocused();
 });
 
-/** The column count once it has been the same for several frames in a row (no fixed sleep). */
+/**
+ * The column count once it has been the same for several frames in a row (no fixed sleep). A sidebar
+ * toggle animates `grid-template-columns` for 0.18 s, and 5 frames can pass before the content width
+ * crosses a tier, so the sidebar track must reach `--sbw` first (CI run 47614217417 read 3, not 2).
+ */
 async function stableColumns(page: Page): Promise<number> {
+  await page.waitForFunction(() => {
+    const app = document.querySelector('.app[data-sidebar]');
+    if (!app) return true;
+    const style = getComputedStyle(app);
+    return style.gridTemplateColumns.split(' ')[0] === style.getPropertyValue('--sbw').trim();
+  });
   const read = () => page.locator('[data-flow] > .col').count();
   let last = await read();
   let same = 0;
