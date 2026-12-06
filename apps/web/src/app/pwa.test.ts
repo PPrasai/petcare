@@ -9,9 +9,12 @@ class FakeWorkbox {
   /** What register() resolves to: a registration, with or without a waiting worker. */
   static registration: { waiting: object | null } = { waiting: {} };
   listeners = new Map<string, Listener[]>();
-  register = vi.fn(async () => FakeWorkbox.registration);
+  /** WebKit while a worker waits (DEF-017): register() never settles. */
+  static hang = false;
+  register = vi.fn(() =>
+    FakeWorkbox.hang ? new Promise(() => undefined) : Promise.resolve(FakeWorkbox.registration),
+  );
   update = vi.fn(async () => undefined);
-  messageSkipWaiting = vi.fn();
   constructor(public url: string) {
     FakeWorkbox.last = this;
   }
@@ -27,6 +30,15 @@ vi.mock('workbox-window', () => ({ Workbox: FakeWorkbox }));
 const reload = vi.fn();
 let visibility = 'visible';
 let documentListeners: Record<string, (() => void)[]> = {};
+/** What `navigator.serviceWorker.getRegistration()` reports: the browser's own view (DEF-017). */
+let browserWaiting: { postMessage: ReturnType<typeof vi.fn> } | null = null;
+/** `navigator.serviceWorker.controller` when the page registers: null on a first install. */
+let controller: object | null = {};
+let controllerListeners: (() => void)[] = [];
+/** The browser's `controllerchange`: a new worker took over. */
+const takeOver = () => {
+  for (const listener of controllerListeners) listener();
+};
 
 async function load() {
   vi.resetModules();
@@ -38,16 +50,31 @@ const becomeVisible = () => {
   visibility = 'visible';
   for (const listener of documentListeners.visibilitychange ?? []) listener();
 };
+const settle = () => vi.advanceTimersByTimeAsync(0);
 
 beforeEach(() => {
   FakeWorkbox.last = undefined;
   FakeWorkbox.registration = { waiting: {} };
+  FakeWorkbox.hang = false;
+  browserWaiting = null;
+  controller = {};
+  controllerListeners = [];
   vi.useFakeTimers();
   vi.stubEnv('PROD', true);
   visibility = 'visible';
   reload.mockReset();
   documentListeners = {};
-  vi.stubGlobal('navigator', { serviceWorker: {} });
+  vi.stubGlobal('navigator', {
+    serviceWorker: {
+      getRegistration: async () => ({ waiting: browserWaiting }),
+      get controller() {
+        return controller;
+      },
+      addEventListener: (type: string, listener: () => void) => {
+        if (type === 'controllerchange') controllerListeners.push(listener);
+      },
+    },
+  });
   vi.stubGlobal('location', { reload });
   vi.stubGlobal('document', {
     get visibilityState() {
@@ -76,15 +103,19 @@ describe('registerServiceWorker', () => {
     expect(FakeWorkbox.last?.register).toHaveBeenCalledTimes(1);
   });
 
-  it('hands applyUpdate to the update store, which the banner calls', async () => {
-    const { registerServiceWorker, applyUpdate, store } = await load();
+  it('hands Reload to the update store, which the banner calls', async () => {
+    const { registerServiceWorker, store } = await load();
     registerServiceWorker();
-    expect(store.getState().apply).toBe(applyUpdate);
+    browserWaiting = { postMessage: vi.fn() };
+    store.getState().apply();
+    await settle();
+    expect(browserWaiting.postMessage).toHaveBeenCalledWith({ type: 'SKIP_WAITING' });
   });
 
   it('a waiting worker sets updateReady', async () => {
     const { registerServiceWorker, store } = await load();
     registerServiceWorker();
+    await settle();
     expect(store.getState().updateReady).toBe(false);
     FakeWorkbox.last?.emit('waiting', { isUpdate: true });
     expect(store.getState().updateReady).toBe(true);
@@ -94,6 +125,26 @@ describe('registerServiceWorker', () => {
     const { registerServiceWorker, store } = await load();
     registerServiceWorker();
     FakeWorkbox.last?.emit('waiting', { wasWaitingBeforeRegister: true });
+    expect(store.getState().updateReady).toBe(true);
+  });
+
+  it('a worker the browser reports as waiting when the page opens shows the banner, with no waiting event and register() pending (DEF-017, WebKit)', async () => {
+    const { registerServiceWorker, store } = await load();
+    browserWaiting = { postMessage: vi.fn() };
+    FakeWorkbox.hang = true;
+    registerServiceWorker();
+    await settle();
+    expect(store.getState().updateReady).toBe(true);
+  });
+
+  it('after an update check, a waiting worker shows the banner, with no waiting event (DEF-017)', async () => {
+    const { registerServiceWorker, store } = await load();
+    registerServiceWorker();
+    await settle();
+    expect(store.getState().updateReady).toBe(false);
+    browserWaiting = { postMessage: vi.fn() };
+    becomeVisible();
+    await settle();
     expect(store.getState().updateReady).toBe(true);
   });
 
@@ -117,61 +168,78 @@ describe('registerServiceWorker', () => {
 });
 
 describe('applyUpdate', () => {
-  it('posts skip-waiting, and reloads once on controlling in the tab that tapped', async () => {
+  it('posts skip-waiting to the waiting worker, and reloads once on the takeover in the tab that tapped', async () => {
     const { registerServiceWorker, applyUpdate } = await load();
     registerServiceWorker();
     const wb = FakeWorkbox.last;
+    browserWaiting = { postMessage: vi.fn() };
     wb?.emit('waiting', { isUpdate: true });
-    await vi.advanceTimersByTimeAsync(0);
-    applyUpdate();
-    expect(wb?.messageSkipWaiting).toHaveBeenCalledTimes(1);
+    await applyUpdate();
+    expect(browserWaiting.postMessage).toHaveBeenCalledWith({ type: 'SKIP_WAITING' });
     expect(reload).not.toHaveBeenCalled();
-    wb?.emit('controlling', { isUpdate: true, isExternal: false });
-    wb?.emit('controlling', { isUpdate: true, isExternal: false });
+    takeOver();
+    takeOver();
+    expect(reload).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('works when register() never settles and no waiting event comes (DEF-017, WebKit)', async () => {
+    const { registerServiceWorker, applyUpdate, store } = await load();
+    browserWaiting = { postMessage: vi.fn() };
+    FakeWorkbox.hang = true;
+    registerServiceWorker();
+    await settle();
+    expect(store.getState().updateReady).toBe(true);
+    browserWaiting = { postMessage: vi.fn() };
+    await applyUpdate();
+    expect(browserWaiting.postMessage).toHaveBeenCalledWith({ type: 'SKIP_WAITING' });
+    takeOver();
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
   it('reloads at once, and arms nothing, when no worker is waiting any more', async () => {
     const { registerServiceWorker, applyUpdate } = await load();
-    FakeWorkbox.registration = { waiting: null };
     registerServiceWorker();
     const wb = FakeWorkbox.last;
     wb?.emit('waiting', { isUpdate: true });
-    await vi.advanceTimersByTimeAsync(0);
-    applyUpdate();
-    expect(wb?.messageSkipWaiting).not.toHaveBeenCalled();
+    await applyUpdate();
     expect(reload).toHaveBeenCalledTimes(1);
     // A takeover caused by another tab later does not reload this tab again.
-    wb?.emit('controlling', { isUpdate: true, isExternal: true });
+    takeOver();
+    await vi.advanceTimersByTimeAsync(6000);
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
-  it('if the worker never takes over after a tap, a later takeover by another tab does not reload', async () => {
-    const { registerServiceWorker, applyUpdate, store } = await load();
+  it('if the worker has not taken over 5 s after the tap, the tab reloads anyway, once (DEF-017)', async () => {
+    const { registerServiceWorker, applyUpdate } = await load();
     registerServiceWorker();
     const wb = FakeWorkbox.last;
+    browserWaiting = { postMessage: vi.fn() };
     wb?.emit('waiting', { isUpdate: true });
-    await vi.advanceTimersByTimeAsync(0);
-    applyUpdate();
-    expect(wb?.messageSkipWaiting).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(6000);
-    wb?.emit('controlling', { isUpdate: true, isExternal: true });
+    await applyUpdate();
+    await vi.advanceTimersByTimeAsync(4900);
     expect(reload).not.toHaveBeenCalled();
-    expect(store.getState().updateReady).toBe(true);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(reload).toHaveBeenCalledTimes(1);
+    // A late takeover does not reload a second time.
+    takeOver();
+    expect(reload).toHaveBeenCalledTimes(1);
   });
 
-  it('controlling without a tap in this tab does not reload, and the banner shows', async () => {
+  it('a takeover without a tap in this tab does not reload, and the banner shows', async () => {
     const { registerServiceWorker, store } = await load();
     registerServiceWorker();
-    FakeWorkbox.last?.emit('controlling', { isUpdate: true, isExternal: true });
+    takeOver();
     expect(reload).not.toHaveBeenCalled();
     expect(store.getState().updateReady).toBe(true);
   });
 
   it('the first worker taking over a new install is not an update', async () => {
     const { registerServiceWorker, store } = await load();
+    controller = null;
     registerServiceWorker();
-    FakeWorkbox.last?.emit('controlling', { isUpdate: false, isExternal: false });
+    takeOver();
     expect(reload).not.toHaveBeenCalled();
     expect(store.getState().updateReady).toBe(false);
   });
@@ -181,15 +249,17 @@ describe('applyUpdate', () => {
     registerServiceWorker();
     const wb = FakeWorkbox.last;
     wb?.emit('waiting', { isUpdate: true });
-    wb?.emit('controlling', { isUpdate: true, isExternal: true });
-    applyUpdate();
-    expect(wb?.messageSkipWaiting).not.toHaveBeenCalled();
+    takeOver();
+    browserWaiting = null;
+    await applyUpdate();
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
-  it('reloads at once when there is no registration (nothing to activate)', async () => {
+  it('reloads at once when the worker was never registered (nothing to activate)', async () => {
     const { applyUpdate } = await load();
-    applyUpdate();
+    browserWaiting = { postMessage: vi.fn() };
+    await applyUpdate();
+    expect(browserWaiting.postMessage).not.toHaveBeenCalled();
     expect(reload).toHaveBeenCalledTimes(1);
   });
 });
