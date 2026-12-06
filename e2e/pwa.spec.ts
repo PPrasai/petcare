@@ -1,12 +1,13 @@
 import { expect, test } from './support/test';
 import { addPet, signUp, waitSynced } from './support/app';
 import { revisit, serveChangedWorker, workerControls } from './support/sw-update';
+import { appBaseURL } from './support/base-url';
 
 // QA-14: installable, and the shell plus cached data load offline.
 test('manifest is installable and the app opens offline', async ({ page, context }) => {
   const foreign: string[] = [];
   // The configured app origin, not a fixed port: the local config serves on another one (DEF-018).
-  const origin = new URL(test.info().project.use.baseURL ?? 'http://localhost:4173').origin;
+  const origin = appBaseURL();
   page.on('request', (request) => {
     const url = new URL(request.url());
     if (url.protocol.startsWith('http') && url.origin !== origin) foreign.push(request.url());

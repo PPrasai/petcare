@@ -3,6 +3,7 @@ import type { Browser, BrowserContext, Page } from './test';
 import { signUp } from './app';
 import { SCREENS } from './screens';
 import type { Screen, Session } from './screens';
+import { appBaseURL } from './base-url';
 
 /** The widths and themes every screen state is checked at (SPEC-petcare-003 §6.2). */
 export const WIDTHS = [
@@ -60,7 +61,7 @@ async function open(
     hasTouch: cell.width.touch,
     colorScheme: cell.theme,
     reducedMotion: 'reduce',
-    baseURL: 'http://localhost:4173',
+    baseURL: appBaseURL(),
     ...(options.fixedTime ? { timezoneId: 'UTC', locale: 'en-US' } : {}),
   });
   if (options.fixedTime) await context.clock.setFixedTime(new Date(options.fixedTime));

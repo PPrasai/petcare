@@ -3,6 +3,7 @@ import { expect, test } from './support/test';
 import type { BrowserContext, Page } from './support/test';
 import { expectedTracks } from './support/desktop-layouts';
 import { addPet, signUp } from './support/app';
+import { appBaseURL } from './support/base-url';
 
 // QA-43: the sidebar's contents, width default, collapse, remembered choice, blocked storage,
 // keyboard, accessible names and axe; and no sidebar at 820 px (SPEC-petcare-004 5.4).
@@ -154,7 +155,7 @@ test('the toggle works from the keyboard and keeps focus', async ({ page }) => {
 test('with storage blocked the default applies and nothing throws', async ({ browser }) => {
   const context: BrowserContext = await browser.newContext({
     viewport: { width: 900, height: 720 },
-    baseURL: 'http://localhost:4173',
+    baseURL: appBaseURL(),
   });
   await context.addInitScript(() => {
     Object.defineProperty(window, 'localStorage', {

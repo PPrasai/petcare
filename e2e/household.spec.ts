@@ -1,8 +1,8 @@
 import { expect, test } from './support/test';
 import type { Page } from './support/test';
 import { addPet, createInvite, signUp, uniqueEmail, waitSynced } from './support/app';
+import { appBaseURL } from './support/base-url';
 
-const ORIGIN = 'http://localhost:4173';
 const octet = () => Math.floor(Math.random() * 250) + 1;
 
 type Change = {
@@ -128,7 +128,7 @@ test('a conflict can be reviewed and its replaced value restored', async ({ page
   if (!pet) throw new Error('the mate did not receive the pet');
   const push = (who: Page, fields: Record<string, unknown>, clientTime: string) =>
     who.request.post('/api/sync/push', {
-      headers: { origin: ORIGIN },
+      headers: { origin: appBaseURL() },
       data: {
         clientId: crypto.randomUUID(),
         mutations: [

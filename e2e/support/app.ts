@@ -1,5 +1,6 @@
 import { expect } from '@playwright/test';
 import type { Browser, Page } from '@playwright/test';
+import { appBaseURL } from './base-url';
 
 let counter = 0;
 export const uniqueEmail = (label: string) => `${label}-${Date.now()}-${counter++}@example.test`;
@@ -219,7 +220,7 @@ export async function sendFinderMessage(
   options: { location?: boolean } = {},
 ) {
   const context = await browser.newContext({
-    baseURL: 'http://localhost:4173',
+    baseURL: appBaseURL(),
     ...(options.location
       ? {
           geolocation: { latitude: 27.7, longitude: 85.3, accuracy: 25 },
@@ -251,7 +252,7 @@ export async function shareEmergencyCard(
   browser: Browser,
   options: { lost?: boolean; board?: boolean } = {},
 ): Promise<string> {
-  const context = await browser.newContext({ baseURL: 'http://localhost:4173' });
+  const context = await browser.newContext({ baseURL: appBaseURL() });
   try {
     const page = await context.newPage();
     await signUp(page, 'public-card');

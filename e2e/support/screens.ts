@@ -11,6 +11,7 @@ import {
   waitSynced,
 } from './app';
 import { offerUpdate } from './sw-update';
+import { appBaseURL } from './base-url';
 
 /**
  * The table of screen states that QA-39 (axe), QA-40 (layout) and QA-32 walk. One entry per
@@ -116,7 +117,7 @@ const withGuest = async (page: Page, browser: Browser) => {
   if (!guests.has(page)) {
     await createInvite(page);
     const code = (await page.getByTestId('invite-code').textContent()) ?? '';
-    const context = await browser.newContext({ baseURL: 'http://localhost:4173' });
+    const context = await browser.newContext({ baseURL: appBaseURL() });
     try {
       const guest = await context.newPage();
       await signUp(guest, 'guest');
