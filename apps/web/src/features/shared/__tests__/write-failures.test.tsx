@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import type { ReactElement } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_PREFERENCES } from '@petcare/domain';
 import { ContactService } from '../../../application/contact-service';
@@ -24,6 +24,9 @@ import { MealPresets } from '../../care/MealPresets';
 import { ContactsPage } from '../../contacts/ContactsPage';
 import { DocumentsPanel } from '../../documents/DocumentsPanel';
 import { EmergencyCardSheet } from '../../emergency/EmergencyCardSheet';
+import { HomePage } from '../../home/HomePage';
+import { AddPetWizard } from '../../pets/AddPetWizard';
+import { PetOverview } from '../../pets/PetOverview';
 import { CareLists } from '../../care/CareLists';
 import { EmergencyPanel } from '../../emergency/EmergencyPanel';
 import { AddExpenseSheet } from '../../expenses/AddExpenseSheet';
@@ -43,6 +46,14 @@ import { PetPhotoService } from '../../../application/photo-service';
 import type { ConflictItem } from '../../../application/ports/remote-api';
 import { ServicesProvider } from '../services-context';
 import { useToastStore } from '../toast';
+
+// The screens that link or navigate need a router; none of these rows follows a link.
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({ children, to }: { children?: ReactNode; to: string }) => <a href={to}>{children}</a>,
+  useNavigate: () => vi.fn(),
+  useSearch: () => ({}),
+  useLocation: () => ({ pathname: '/' }),
+}));
 
 // QA-63 (SPEC-petcare-003 5.9.5 and 5.9.6, P1-5.5 and P1-6.5): a write that rejects is never silent.
 // The file is table-driven: each row is one local write call site with a service whose write
@@ -158,6 +169,7 @@ async function writeWasRefused() {
 
 /** Record references are uuids in the shared schemas. */
 const PET = '11111111-1111-4111-8111-111111111111';
+const COND = '33333333-3333-4333-8333-333333333333';
 const FILE = '22222222-2222-4222-8222-222222222222';
 
 /** Services that replace the real ones; a function gets the row's rejecting store. */
@@ -705,6 +717,90 @@ const ROWS: Row[] = [
     act: async () => {
       fireEvent.click(await screen.findByLabelText('Change Momo’s photo'));
       await click('Remove photo');
+    },
+  }),
+
+  toastRow({
+    site: 'ResolveFlow: Mark resolved (form.saveFailed)',
+    seed: [rec('condition', COND, { petId: PET, name: 'Ear infection', kind: 'other' })],
+    message: 'form.saveFailed',
+    ui: <ConditionsPanel petId={PET} />,
+    act: () => click('Mark resolved: Ear infection'),
+  }),
+  toastRow({
+    site: 'ResolveFlow: End today on a linked medication (form.saveFailed)',
+    seed: [
+      rec('condition', COND, { petId: PET, name: 'Ear infection', kind: 'other' }),
+      rec('medication', 'm1', {
+        petId: PET,
+        name: 'Ear drops',
+        conditionId: COND,
+        schedule: DAILY,
+      }),
+    ],
+    message: 'form.saveFailed',
+    // Resolving the condition succeeds, so the dialog opens; the medication's end date then fails.
+    extra: (store) => {
+      const real = new HealthService(store, { next: () => 'id' });
+      return {
+        health: new Proxy(real, {
+          get: (target, key) => {
+            if (key === 'update') {
+              return (type: string, id: string, fields: Record<string, unknown>) =>
+                type === 'condition'
+                  ? Promise.resolve(undefined)
+                  : target.update(type as never, id, fields);
+            }
+            const value = Reflect.get(target, key) as unknown;
+            return typeof value === 'function' ? value.bind(target) : value;
+          },
+        }),
+      };
+    },
+    ui: <ConditionsPanel petId={PET} />,
+    act: async () => {
+      await click('Mark resolved: Ear infection');
+      await click('End today: Ear drops');
+    },
+    after: () => expect(screen.getByRole('button', { name: 'End today: Ear drops' })).toBeTruthy(),
+  }),
+  toastRow({
+    site: 'PetOverview: Archive pet (form.saveFailed)',
+    seed: [PET_RECORD],
+    message: 'form.saveFailed',
+    ui: <PetOverview pet={PET_RECORD} />,
+    act: async () => {
+      await click('Archive pet');
+      await click('Archive');
+    },
+  }),
+  {
+    site: 'AddPetWizard: Save pet (wizard.saveFailed, inline)',
+    message: 'wizard.saveFailed',
+    run: async (message) => {
+      backing = rejectingStore([]);
+      mountUi(<AddPetWizard />);
+      fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Momo' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save pet' }));
+      const alert = await screen.findByRole('alert');
+      expect(alert.textContent).toBe(t(message, { name: 'Momo' }));
+      // The wizard keeps what was typed, so the person can try again.
+      expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Momo');
+    },
+    nothingWritten: writeWasRefused,
+  },
+
+  toastRow({
+    site: 'HomePage: tick a task (home.checkFailed)',
+    seed: [
+      PET_RECORD,
+      rec('reminder', 'r1', { petId: PET, title: 'Walk', active: true, schedule: DAILY }),
+    ],
+    message: 'home.checkFailed',
+    ui: <HomePage />,
+    phone: true,
+    act: async () => {
+      fireEvent.click(await screen.findByRole('button', { name: /^Mark done: Walk/ }));
     },
   }),
 ];
