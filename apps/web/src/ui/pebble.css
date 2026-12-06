@@ -1877,10 +1877,12 @@
   .prow.checked .l2 b {
     text-decoration: line-through;
   }
+  /* DEF-012: above the lost-pet pill's hit layer, which reaches into the button's corner (S-11). */
   .camslot {
     position: absolute;
     right: -8px;
     bottom: -8px;
+    z-index: 1;
   }
   .camslot .camb {
     position: relative;
