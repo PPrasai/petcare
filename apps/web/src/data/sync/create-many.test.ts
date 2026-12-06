@@ -232,6 +232,48 @@ describe('unsent create that a queued entry references', () => {
   });
 });
 
+// CON-003 I-30 / 2.5.2 "List references (v0.7.0)": a ref field may hold a list.
+describe.each([
+  ['symptomIds', 'symptomEntry'],
+  ['conditionIds', 'condition'],
+] as const)('list reference %s (S1-6)', (field, target) => {
+  it('an update that adds a later-queued id is appended, not merged', async () => {
+    const med = await store.create('medication', 'h1', { name: 'Drops' });
+    await store.create(target, 'h1', { name: 'x' }, 'n1');
+    await store.update('medication', med.id, { [field]: ['n1'] });
+    const outbox = await db.outbox.orderBy('seq').toArray();
+    expect(outbox.map((o) => [o.type, o.op])).toEqual([
+      ['medication', 'create'],
+      [target, 'create'],
+      ['medication', 'update'],
+    ]);
+    expect(outbox[0]?.fields).toEqual({ name: 'Drops' });
+    expect(outbox[2]?.fields).toEqual({ [field]: ['n1'] });
+  });
+
+  it('merges an update whose list names nothing queued', async () => {
+    const med = await store.create('medication', 'h1', { name: 'Drops' });
+    await store.create(target, 'h1', { name: 'x' }, 'n1');
+    await store.update('medication', med.id, { [field]: ['sent-id'] });
+    expect(await db.outbox.count()).toBe(2);
+    expect((await db.outbox.orderBy('seq').first())?.fields).toEqual({
+      name: 'Drops',
+      [field]: ['sent-id'],
+    });
+  });
+
+  it('a delete of an unsent create named inside a queued list is queued, not eliminated', async () => {
+    await store.create(target, 'h1', { name: 'x' }, 'n1');
+    await store.create('medication', 'h1', { name: 'Drops', [field]: ['n0', 'n1'] });
+    await store.writeMany('h1', [{ op: 'delete', type: target, id: 'n1' }]);
+    expect((await db.outbox.orderBy('seq').toArray()).map((o) => [o.type, o.op])).toEqual([
+      [target, 'create'],
+      ['medication', 'create'],
+      [target, 'delete'],
+    ]);
+  });
+});
+
 describe('a delete after an appended update', () => {
   it('eliminates the whole chain of an unsent create', async () => {
     const rec = await store.create('symptomEntry', 'h1', { description: 'Itch' });

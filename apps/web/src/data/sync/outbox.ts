@@ -9,6 +9,13 @@ export function entriesFor(db: LocalDb, type: RecordType, id: string): Promise<O
   return db.outbox.where('[type+id]').equals([type, id]).sortBy('seq');
 }
 
+/** The ids a reference field names: one id, or each element of a list-valued field (CON-003 2.5.2). */
+function idsOf(value: unknown): string[] {
+  if (typeof value === 'string') return [value];
+  if (Array.isArray(value)) return value.filter((v): v is string => typeof v === 'string');
+  return [];
+}
+
 /**
  * Whether an update carries a reference (for example a symptom's `conditionId`) to a record whose
  * create is still queued after `last`. Merging the update into `last` would put the reference
@@ -21,10 +28,10 @@ async function namesLaterCreate(
 ): Promise<boolean> {
   const refs = getEntity(mutation.type).refs;
   for (const [field, target] of Object.entries(refs)) {
-    const id = mutation.fields[field];
-    if (typeof id !== 'string') continue;
-    const queued = await entriesFor(db, target, id);
-    if (queued.some((e) => e.op === 'create' && (e.seq ?? 0) > (last.seq ?? 0))) return true;
+    for (const id of idsOf(mutation.fields[field])) {
+      const queued = await entriesFor(db, target, id);
+      if (queued.some((e) => e.op === 'create' && (e.seq ?? 0) > (last.seq ?? 0))) return true;
+    }
   }
   return false;
 }
@@ -44,7 +51,7 @@ async function isReferencedByQueued(db: LocalDb, type: RecordType, id: string): 
   }
   if (fieldsByType.size === 0) return false;
   const hit = await db.outbox
-    .filter((e) => (fieldsByType.get(e.type) ?? []).some((f) => e.fields[f] === id))
+    .filter((e) => (fieldsByType.get(e.type) ?? []).some((f) => idsOf(e.fields[f]).includes(id)))
     .first();
   return hit !== undefined;
 }
