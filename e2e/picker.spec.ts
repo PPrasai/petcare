@@ -1,0 +1,131 @@
+import { expect, test } from './support/test';
+import {
+  animationsSettled,
+  healthWithContacts,
+  openPicker,
+  openVaccinationForm,
+  pickerPanel,
+  pickerTrigger,
+} from './support/controls';
+
+// SPEC-petcare-003 5.10.3 S2-1 and S2-3; SPEC-petcare-004 5.7.4 (keyboard table, placement). Written from the SPEC
+// before the Given by picker exists on the vaccination form (pr2b-05); red until then.
+
+test('S2-1: the picker works by keyboard in single and multi mode, and Escape closes only the panel', async ({
+  page,
+}) => {
+  await healthWithContacts(page, 'pk-keys');
+  const dialog = await openVaccinationForm(page);
+  const trigger = pickerTrigger(page, 'Given by');
+  const panel = pickerPanel(trigger);
+  const search = panel.getByRole('combobox');
+  const options = panel.getByRole('listbox').getByRole('option');
+
+  await test.step('single: open from the keyboard, search, move, pick with the table keys', async () => {
+    await trigger.focus();
+    await page.keyboard.press('Enter');
+    await expect(panel).toBeVisible();
+    await expect(search).toBeFocused();
+
+    // Home, End, Down and Up move the active option; the arrows reach the "+ Add new" row (the last option).
+    await page.keyboard.press('Home');
+    await expect(search).toHaveAttribute(
+      'aria-activedescendant',
+      (await options.first().getAttribute('id')) ?? '',
+    );
+    await page.keyboard.press('End');
+    const last = options.last();
+    await expect(last).toHaveAttribute('data-action', 'add');
+    await expect(search).toHaveAttribute(
+      'aria-activedescendant',
+      (await last.getAttribute('id')) ?? '',
+    );
+    await page.keyboard.press('Home');
+    await page.keyboard.press('ArrowDown');
+    await expect(search).toHaveAttribute(
+      'aria-activedescendant',
+      (await options.nth(1).getAttribute('id')) ?? '',
+    );
+    await page.keyboard.press('ArrowUp');
+    await expect(search).toHaveAttribute(
+      'aria-activedescendant',
+      (await options.first().getAttribute('id')) ?? '',
+    );
+
+    // Search narrows the list; Enter chooses the active option, closes the panel and focuses the trigger.
+    await search.fill('Shah');
+    await page.keyboard.press('ArrowDown');
+    const shah = options.filter({ hasText: 'Dr Shah' });
+    await expect(shah).toHaveCount(1);
+    await expect(search).toHaveAttribute(
+      'aria-activedescendant',
+      (await shah.getAttribute('id')) ?? '',
+    );
+    await page.keyboard.press('Enter');
+    await expect(panel).toBeHidden();
+    await expect(trigger).toBeFocused();
+    await expect(trigger).toHaveAccessibleName(/^Given by.*Dr Shah/);
+  });
+
+  await test.step('single: Escape closes only the panel; the sheet stays and the old value stays', async () => {
+    await page.keyboard.press('Enter');
+    await expect(panel).toBeVisible();
+    await search.fill('Rai');
+    await page.keyboard.press('Escape');
+    await expect(panel).toBeHidden();
+    await expect(dialog).toBeVisible();
+    await expect(trigger).toBeFocused();
+    await expect(trigger).toHaveAccessibleName(/^Given by.*Dr Shah/);
+  });
+
+  await test.step('single: Tab closes the panel and moves focus on', async () => {
+    await page.keyboard.press('Enter');
+    await expect(panel).toBeVisible();
+    await page.keyboard.press('Tab');
+    await expect(panel).toBeHidden();
+    await expect(dialog).toBeVisible();
+    expect(await page.evaluate(() => document.activeElement === document.body)).toBe(false);
+  });
+
+  // The multi step (For on the medication form: toggle two options, the panel stays open) is added by pr2b-06t at S3,
+  // when the first multi picker exists (DIS-petcare-020). The item is judged at S3's close.
+});
+
+test('S2-3: an open panel stays inside the viewport at 390, 820 and 1280 with no sideways scroll', async ({
+  page,
+}) => {
+  await healthWithContacts(page, 'pk-fit');
+  for (const width of [390, 820, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    await animationsSettled(page);
+    await openVaccinationForm(page);
+    const panel = await openPicker(page, 'Given by');
+    await animationsSettled(page);
+
+    const geometry = await page.evaluate(() => {
+      const doc = document.documentElement;
+      const r = document
+        .querySelector<HTMLElement>('.pickpanel:popover-open')
+        ?.getBoundingClientRect();
+      return {
+        overflow: doc.scrollWidth - doc.clientWidth,
+        box: r ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom } : null,
+        vw: window.innerWidth,
+        vh: window.innerHeight,
+      };
+    });
+    expect(geometry.overflow, `sideways scroll at ${width}`).toBe(0);
+    expect(geometry.box, `the open panel at ${width}`).not.toBeNull();
+    const box = geometry.box as NonNullable<typeof geometry.box>;
+    expect(box.left, `left at ${width}`).toBeGreaterThanOrEqual(0);
+    expect(box.top, `top at ${width}`).toBeGreaterThanOrEqual(0);
+    expect(box.right, `right at ${width}`).toBeLessThanOrEqual(geometry.vw);
+    expect(box.bottom, `bottom at ${width}`).toBeLessThanOrEqual(geometry.vh);
+
+    // Close the panel, then the clean form, for the next width.
+    await page.keyboard.press('Escape');
+    await expect(panel).toBeHidden();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog', { name: 'Add vaccination' })).toBeHidden();
+  }
+});
