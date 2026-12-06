@@ -18,6 +18,7 @@ vi.mock('../ToastHost', () => ({ ToastHost: () => <div id="toasts" /> }));
 vi.mock('../UpdateBanner', () => ({ UpdateBanner: () => null }));
 vi.mock('../DemoBanner', () => ({ DemoBanner: () => <div id="demo" /> }));
 vi.mock('../../shared/permissions', () => ({ useCan: () => true }));
+vi.mock('../../sync/use-rejected-toast', () => ({ useRejectedToast: () => undefined }));
 vi.mock('../../shared/pet-flags', () => ({ useEmergencySummaryPoll: () => undefined }));
 const demo = { on: false };
 vi.mock('../../shared/demo', () => ({ useDemo: () => demo.on }));

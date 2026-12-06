@@ -10,6 +10,7 @@ import { useEmergencySummaryPoll } from '../shared/pet-flags';
 import { useDemo } from '../shared/demo';
 import { useWideScreen } from '../shared/use-wide-screen';
 import { SyncIndicator } from '../sync/SyncIndicator';
+import { useRejectedToast } from '../sync/use-rejected-toast';
 import { DemoBanner } from './DemoBanner';
 import { EMERGENCY, EXPENSES, HOME, MORE, isCurrent, openPetId } from './destinations';
 import type { Destination } from './destinations';
@@ -32,6 +33,7 @@ export function AppShell({ children }: { children?: ReactNode }): ReactNode {
   const canLog = useCan('create', 'measurement');
   const sidebar = useSidebarState();
   useEmergencySummaryPoll();
+  useRejectedToast();
 
   const destinations = [HOME, EXPENSES, null, EMERGENCY, MORE];
 

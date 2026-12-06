@@ -21,6 +21,8 @@ export const en = {
   'sync.online': 'Online',
   'sync.offline': 'Offline',
   'sync.syncing': 'Syncing…',
+  'sync.rejected': "Couldn't save a change.",
+  'sync.rejectedAction': 'See Sync',
   'sync.pending.one': '1 change waiting to sync',
   'sync.pending.other': '{count} changes waiting to sync',
   'sync.upToDate': 'All changes saved',
