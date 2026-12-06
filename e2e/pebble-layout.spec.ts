@@ -1,3 +1,6 @@
+import { expect, test } from './support/test';
+import type { Page } from './support/test';
+import { addPet, signUp } from './support/app';
 import { expectedTracks } from './support/desktop-layouts';
 import { forEachCell, walkScreens } from './support/matrix';
 
@@ -31,6 +34,71 @@ const BLOCKS = [
   '.vh',
 ];
 
+// QA-40 rule 5, the controls that are measured by their hit area and not by their own box (SPEC-petcare-003
+// §6.1; v0.10.0 the picker, v0.13.0 DEF-012): the photo button, the sync link and the link in the sidebar's
+// pets heading.
+const HIT_CONTROLS = [
+  '.camslot .camb',
+  'a.sync',
+  '.sbsec a',
+  'button.pick',
+  '.pickpanel [role=option]',
+  'button.pickx',
+  // ESC-006 default: .seg buttons hold the same 44 px (32 px fine pointer) hit area (UQ-08, QA-64).
+  '.seg button',
+];
+
+interface HitProbe {
+  selectors: string[];
+  size: number;
+  /** The dedicated test opens nothing and does not scroll, so each control found must pass. */
+  strict: boolean;
+}
+
+/**
+ * S5-7: the `size` px box centred on each control's bounding box; `elementFromPoint` 1 px inside the
+ * midpoint of each of its four edges must return the control or an element inside it. In the matrix
+ * (not strict) a control is skipped when `elementFromPoint` at its own centre does not return it (it is
+ * under a modal or a sticky bar) or when its probe box is not wholly inside the viewport.
+ * Runs in the page.
+ */
+function probeHitAreas({ selectors, size, strict }: HitProbe) {
+  const problems: string[] = [];
+  const found: string[] = [];
+  const half = size / 2;
+  for (const el of document.querySelectorAll(selectors.join(','))) {
+    const r = el.getBoundingClientRect();
+    const s = getComputedStyle(el);
+    if (r.width <= 0 || r.height <= 0 || s.visibility === 'hidden') continue;
+    const cx = r.left + r.width / 2;
+    const cy = r.top + r.height / 2;
+    const inside = (hit: Element | null) => hit !== null && (hit === el || el.contains(hit));
+    const wholly =
+      cx - half >= 0 &&
+      cy - half >= 0 &&
+      cx + half <= window.innerWidth &&
+      cy + half <= window.innerHeight;
+    const name = `${el.tagName.toLowerCase()}.${el.className} "${(el.getAttribute('aria-label') ?? el.textContent ?? '').trim().slice(0, 24)}"`;
+    if (!strict && (!wholly || !inside(document.elementFromPoint(cx, cy)))) continue;
+    found.push(name);
+    const edges: [string, number, number][] = [
+      ['top', cx, cy - half + 1],
+      ['bottom', cx, cy + half - 1],
+      ['left', cx - half + 1, cy],
+      ['right', cx + half - 1, cy],
+    ];
+    for (const [edge, x, y] of edges) {
+      const hit = document.elementFromPoint(x, y);
+      if (!inside(hit)) {
+        problems.push(
+          `${name} does not own its ${size} px hit box at the ${edge} edge (${hit?.tagName.toLowerCase()}.${hit?.className} at ${Math.round(x)},${Math.round(y)}; control ${Math.round(r.left)},${Math.round(r.top)} ${Math.round(r.width)}x${Math.round(r.height)})`,
+        );
+      }
+    }
+  }
+  return { problems, found };
+}
+
 /** The expected track count by (rounded) content width, for every width the shell can give main. */
 function tracksTable(layout: string | undefined): Record<number, number> {
   const table: Record<number, number> = {};
@@ -42,7 +110,7 @@ function tracksTable(layout: string | undefined): Record<number, number> {
 forEachCell('layout', (cell, browser) =>
   walkScreens(cell, browser, async (page, screen) => {
     const overlay = screen.kind === 'overlay';
-    return page.evaluate(
+    const problems = await page.evaluate(
       ({ blocks, overlay, two, narrow, desk, fine, tracksFor }) => {
         const problems: string[] = [];
         const visible = (el: Element) => {
@@ -187,5 +255,72 @@ forEachCell('layout', (cell, browser) =>
         tracksFor: tracksTable(screen.desk?.layout),
       },
     );
+    const fine = cell.width.w >= 860 && !cell.width.touch;
+    const hit = await page.evaluate(probeHitAreas, {
+      selectors: HIT_CONTROLS,
+      size: fine ? 32 : 44,
+      strict: false,
+    });
+    return [...problems, ...hit.problems];
   }),
 );
+
+// S5-7 (DEF-012, AC-164): the dedicated test. It opens nothing and does not scroll, so every control
+// is measured here at least once. 390 x 844 with touch, then 1280 x 800 with a fine pointer.
+test('S5-7: the photo button, the sync link and the sidebar Add a pet link each have a full hit area', async ({
+  browser,
+}) => {
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+    'base64',
+  );
+  const probe = async (page: Page, selectors: string[], size: number) => {
+    const { problems, found } = await page.evaluate(probeHitAreas, {
+      selectors,
+      size,
+      strict: true,
+    });
+    expect(found, `${selectors.join(', ')} is shown`).toHaveLength(1);
+    expect(problems).toEqual([]);
+  };
+
+  const phone = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+  });
+  try {
+    const page = await phone.newPage();
+    await signUp(page, 'hit390');
+    await addPet(page, 'Momo');
+    // Nothing is opened and the page is not scrolled from here on.
+    await probe(page, ['button.camb'], 44);
+    await probe(page, ['a.sync'], 44);
+    await page.getByTestId('pet-photo-input').setInputFiles({
+      name: 'one.png',
+      mimeType: 'image/png',
+      buffer: png,
+    });
+    await expect(page.getByRole('img', { name: 'Photo of Momo' }).first()).toBeVisible();
+    await expect(page.locator('details.moremenu summary.camb')).toBeVisible();
+    await probe(page, ['summary.camb'], 44);
+  } finally {
+    await phone.close();
+  }
+
+  const desk = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  try {
+    const page = await desk.newPage();
+    await signUp(page, 'hit1280');
+    await addPet(page, 'Momo');
+    const app = page.locator('.app');
+    await expect(app).toHaveAttribute('data-sidebar', 'expanded');
+    await probe(page, ['.sbsec a'], 32);
+    await probe(page, ['.sbfoot a.sync'], 32);
+    await page.getByRole('button', { name: 'Collapse sidebar' }).click();
+    await expect(app).toHaveAttribute('data-sidebar', 'collapsed');
+    await probe(page, ['.sbsec a'], 32);
+    await probe(page, ['.sbfoot a.sync'], 32);
+  } finally {
+    await desk.close();
+  }
+});
