@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import type { Browser, Page } from '@playwright/test';
+import { expect, test } from './support/test';
+import type { Browser, Page } from './support/test';
 import { addPet, createInvite, signUp, uniqueEmail, waitSynced } from './support/app';
 
 // QA-52 (c), DIS-petcare-015 (F3): a lost pet is marked everywhere it is shown, and new tag

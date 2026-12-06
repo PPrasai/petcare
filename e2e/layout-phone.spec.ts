@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import { expect, test } from './support/test';
+import type { Page } from './support/test';
 import { addPet, addReminder, signUp } from './support/app';
 
 // QA-33: on a phone there is no horizontal overflow, no visible scrollbar, five bottom-bar items,

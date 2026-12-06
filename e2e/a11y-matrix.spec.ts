@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import type { Page } from '@playwright/test';
+import type { Page } from './support/test';
 import { forEachCell, walkScreens } from './support/matrix';
 
 // QA-39 (and the per-screen part of QA-09): axe on every screen state in support/screens.ts, at

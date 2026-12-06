@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test } from '@playwright/test';
-import type { BrowserContext, Page } from '@playwright/test';
+import { expect, test } from './support/test';
+import type { BrowserContext, Page } from './support/test';
 import { expectedTracks } from './support/desktop-layouts';
 import { addPet, signUp } from './support/app';
 

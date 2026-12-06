@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import { expect, test } from './support/test';
+import type { Page } from './support/test';
 import { DESKTOP_SCOPE, inDesktopScope, sId } from './support/desktop-scope';
 import { walkScreens } from './support/matrix';
 import type { Cell } from './support/matrix';

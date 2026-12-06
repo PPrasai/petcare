@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import { expect, test } from './support/test';
+import type { Page } from './support/test';
 import { addPet, createInvite, signUp, waitSynced } from './support/app';
 
 // QA-46 (DIS-petcare-010 E1): the emergency link is stored, so its QR is there again after a

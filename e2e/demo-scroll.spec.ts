@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import { expect, test } from './support/test';
+import type { Page } from './support/test';
 
 // Changing a profile tab is a change within the page, not a new page: it must not jump the
 // page to the top. A new page does start at the top, and Back returns to where the page was.

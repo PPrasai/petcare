@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './support/test';
 import { addPet, signUp } from './support/app';
 
 // QA-16: offline indicator and pending count on every top-level route; sign-out warning.

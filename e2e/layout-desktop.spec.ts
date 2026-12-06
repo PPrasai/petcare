@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './support/test';
 import { addPet, signUp } from './support/app';
 
 // QA-34: from 860 px the shell is a sidebar (a rail at 1024) with the Log button and six

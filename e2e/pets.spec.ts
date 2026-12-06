@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './support/test';
 import { addPet, openDetails, openDisclosure, signUp, waitSynced } from './support/app';
 
 // CAP-04: pet profiles, edit, archive and restore, including offline.

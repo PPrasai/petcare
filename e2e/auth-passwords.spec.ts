@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './support/test';
 import { uniqueEmail } from './support/app';
 
 const octet = () => Math.floor(Math.random() * 250) + 1;

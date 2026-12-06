@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './support/test';
 import { signUp, waitSynced } from './support/app';
 
 // Audit A: preferences are saved on the device first, then sent when the connection is back; a new

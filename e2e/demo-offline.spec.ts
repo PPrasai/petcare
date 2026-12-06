@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import { expect, test } from './support/test';
+import type { Page } from './support/test';
 
 // CAP-03: the demo is complete on the device alone. /api is unreachable for the whole test (the
 // preview has no server behind it either), and the page must log no console error.

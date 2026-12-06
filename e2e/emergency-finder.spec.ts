@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test } from '@playwright/test';
-import type { Browser, Page } from '@playwright/test';
+import { expect, test } from './support/test';
+import type { Browser, Page } from './support/test';
 import { addPet, api, signUp, waitSynced } from './support/app';
 
 // QA-47 and QA-48 (DIS-petcare-010 E2): a finder's scan and reply reach the owner, and the

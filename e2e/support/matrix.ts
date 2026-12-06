@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import type { Browser, BrowserContext, Page } from '@playwright/test';
+import { expect, test } from './test';
+import type { Browser, BrowserContext, Page } from './test';
 import { signUp } from './app';
 import { SCREENS } from './screens';
 import type { Screen, Session } from './screens';
