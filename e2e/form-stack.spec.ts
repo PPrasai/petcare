@@ -172,7 +172,12 @@ test('S2-11: a child Save or Cancel focuses the parent trigger, and closing a ro
   });
 
   await test.step('closing a root form returns focus to its opener, never to body', async () => {
-    await parent.getByRole('button', { name: 'Add vaccination' }).click();
+    // The child's Save made the root dirty, so closing it asks first; Discard closes it (IF-050).
+    await page.keyboard.press('Escape');
+    await page
+      .getByRole('dialog', { name: 'Discard this new vaccination?' })
+      .getByRole('button', { name: 'Discard' })
+      .click();
     await expect(parent).toBeHidden();
     const opener = page.getByRole('button', { name: 'Add a vaccination' });
     await expect(opener).toBeFocused();
@@ -195,7 +200,9 @@ test('S2-14: after a relaunch the unsaved-form notice offers Resume and Discard,
   context,
 }) => {
   await healthWithContacts(page, 'fs-resume', ['Dr. Rai']);
-  const path = await leaveStoredStack(page);
+  await leaveStoredStack(page);
+  // The stored path is the route path with its search (SPEC-004 5.7.5; IF-054).
+  const storedPath = (Object.values(await storedStacks(page))[0] as { path: string }).path;
   await page.close();
 
   await test.step('a new page at /: the notice, no sheet open; Resume reopens both in order with their drafts', async () => {
@@ -211,7 +218,7 @@ test('S2-14: after a relaunch the unsaved-form notice offers Resume and Discard,
     await expect(launched.locator('dialog[open]')).toHaveCount(0);
 
     await notice(launched).getByRole('button', { name: 'Resume', exact: true }).click();
-    await expect(launched).toHaveURL(new RegExp(`${path}$`));
+    await expect(launched).toHaveURL((url) => url.pathname + url.search === storedPath);
     await expect(vaccinationDialog(launched)).toBeVisible();
     await expect(vaccinationDialog(launched).getByLabel('Vaccine', { exact: true })).toHaveValue(
       'Rabies',

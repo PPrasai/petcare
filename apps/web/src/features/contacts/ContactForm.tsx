@@ -4,7 +4,7 @@ import type { StoredRecord } from '../../application/ports/record-store';
 import { InvalidInput } from '../../application/pet-service';
 import { t } from '../../i18n/t';
 import type { MessageKey } from '../../i18n/en';
-import { Button, SelectField, SheetHead, TextField } from '../../ui';
+import { Button, Picker, SheetHead, TextField } from '../../ui';
 import type { StackBodyProps } from '../shared/form-stack/kinds';
 import { useStackDraft } from '../shared/form-stack/useStackDraft';
 import { useHouseholdId } from '../shared/permissions';
@@ -115,14 +115,16 @@ export function ContactFormBody({ entry, cancel, complete }: StackBodyProps) {
           error={errors.name}
           onChange={set('name')}
         />
-        <SelectField
+        <Picker
           label={t('contacts.role')}
-          value={values.role}
           options={CONTACT_ROLES.map((r) => ({
             value: r,
             label: t(`contacts.role.${r}` as MessageKey),
           }))}
-          onChange={set('role')}
+          value={values.role || null}
+          onChange={(next) => patch({ role: typeof next === 'string' ? next : '' })}
+          emptyText=""
+          focusKey={`${entry.id}:role`}
         />
         <TextField
           label={t('contacts.phone')}

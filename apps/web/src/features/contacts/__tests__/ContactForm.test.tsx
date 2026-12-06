@@ -76,7 +76,7 @@ describe('the contact form as a stack kind', () => {
     });
     const dialog = await screen.findByRole('dialog', { name: 'Add contact' });
     expect(await within(dialog).findByLabelText('Name')).toHaveProperty('value', 'Dr Shah');
-    expect(within(dialog).getByLabelText('Role')).toHaveProperty('value', 'vet');
+    expect(within(dialog).getByRole('button', { name: /^Role.*Vet/ })).toBeTruthy();
     await waitFor(() =>
       expect(document.activeElement).toBe(within(dialog).getByLabelText('Phone')),
     );

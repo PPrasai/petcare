@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Picker } from '../Picker';
+import { Picker, panelSpot } from '../Picker';
 import type { PickerProps } from '../Picker';
 
 // SPEC-petcare-004 5.7.4 and SPEC-petcare-003 5.10.3 S2-1..S2-3, S2-12; 5.10.4 S3-1; 5.10.6 S5-3.
@@ -610,5 +610,31 @@ describe('Picker, S5-3', () => {
     expect(onChange).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('option', { name: /Ana Shaw/ }));
     expect(onChange).toHaveBeenCalledWith(['gone', 'a', 'c']);
+  });
+});
+
+describe('panelSpot (the panel lies inside the viewport from 860 px)', () => {
+  it('goes below when the whole panel fits there', () => {
+    expect(panelSpot(100, 140, 900)).toEqual({ side: 'below', maxHeight: 320 });
+  });
+  it('goes above, clamped to the room, when below is short and above is larger', () => {
+    const spot = panelSpot(600, 640, 844);
+    expect(spot.side).toBe('above');
+    expect(spot.maxHeight).toBe(320);
+  });
+  it('clamps the height to the room on the larger side', () => {
+    expect(panelSpot(300, 340, 600)).toEqual({ side: 'above', maxHeight: 288 });
+    expect(panelSpot(40, 80, 400)).toEqual({ side: 'below', maxHeight: 308 });
+  });
+  it('never returns a panel taller than the space it was given', () => {
+    for (const [top, bottom, vh] of [
+      [500, 540, 844],
+      [700, 740, 844],
+      [10, 50, 300],
+    ] as const) {
+      const spot = panelSpot(top, bottom, vh);
+      const room = spot.side === 'below' ? vh - bottom - 12 : top - 12;
+      expect(spot.maxHeight).toBeLessThanOrEqual(Math.max(120, room));
+    }
   });
 });
