@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './support/test';
 import { addPet, signUp, waitSynced } from './support/app';
 
 // CAP-19 / CAP-20 / CAP-08 / CAP-02: preferences, calendar link, sign-in methods, export, delete.

@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import { expect, test } from './support/test';
+import type { Page } from './support/test';
 import { addPet, signUp, waitSynced } from './support/app';
 
 // QA-50 (c), DIS-petcare-013: the message board of an emergency link, end to end. The owner leaves

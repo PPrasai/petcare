@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import { expect, test } from './support/test';
+import type { Page } from './support/test';
 import { addPet, signUp } from './support/app';
 
 // QA-09: no serious or critical WCAG 2.1 AA violations on the main screens.

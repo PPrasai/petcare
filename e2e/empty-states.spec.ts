@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import { expect, test } from './support/test';
+import type { Page } from './support/test';
 import { addPet, openDisclosure, signUp } from './support/app';
 
 // QA-32 (amended): the exact copy of every empty state in the SPEC-petcare-003 §5.1 inventory is

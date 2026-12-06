@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './support/test';
 import { addPet, addReminder, pushRoutine, signUp } from './support/app';
 
 // PO-002 Q-03 (CON-003 2.6, SPEC-petcare-002 P8): a missed daily occurrence drops off when the

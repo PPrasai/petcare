@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import { expect, test } from './support/test';
+import type { Page } from './support/test';
 import { addPet, openDisclosure, signUp, waitSynced } from './support/app';
 
 // A real 1x1 PNG, so the server's content sniffing accepts it.

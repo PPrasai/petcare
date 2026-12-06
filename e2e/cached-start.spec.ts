@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import { expect, test } from './support/test';
+import type { Page } from './support/test';
 import { signUp, waitSynced } from './support/app';
 
 // QA-21: with a seeded local database (20 pets, 10 of them with a photo) and the CPU throttled 4x, the first pet card

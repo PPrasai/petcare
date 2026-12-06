@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './support/test';
 import { addPet, signUp, waitSynced } from './support/app';
 import { revisit, serveChangedWorker, workerControls } from './support/sw-update';
 

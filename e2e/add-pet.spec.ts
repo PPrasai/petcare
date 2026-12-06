@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import { expect, test } from './support/test';
+import type { Page } from './support/test';
 import { signUp, waitSynced } from './support/app';
 
 // QA-31 / CAP-25: the add-pet wizard. A name alone saves a pet in three interactions; the full path

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { expect, test } from '@playwright/test';
+import { expect, test } from './support/test';
 import { format } from 'prettier';
 import { fingerprint } from './support/fingerprint-dom';
 import { walkScreens } from './support/matrix';

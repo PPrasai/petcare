@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import { expect, test } from './support/test';
+import type { Page } from './support/test';
 
 // Audit fixes (PR A) that need no server: they run on the demo build with /api unreachable.
 async function openDemo(page: Page) {

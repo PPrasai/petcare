@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import { expect, test } from './support/test';
+import type { Page } from './support/test';
 import { addPet, signUp, waitSynced } from './support/app';
 
 // QA-56 (c), DIS-petcare-016 (G2): symptoms, an issue started from one, "Part of", a medication

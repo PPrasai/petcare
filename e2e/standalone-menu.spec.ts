@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import { expect, test } from './support/test';
+import type { Page } from './support/test';
 import { signUp, waitSynced } from './support/app';
 
 // QA-62 (SPEC-petcare-003 5.9.5, P1-5.4): in the installed app the page has no text selection and no

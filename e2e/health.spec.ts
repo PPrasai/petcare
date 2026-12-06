@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './support/test';
 import { addPet, openDisclosure, signUp, waitSynced } from './support/app';
 
 type Change = { type: string; data: Record<string, unknown> };

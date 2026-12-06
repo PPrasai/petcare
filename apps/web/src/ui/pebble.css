@@ -3409,60 +3409,63 @@
     padding: 0;
     overflow: hidden;
   }
-  .logwide {
-    display: grid;
-    grid-template-columns: 200px minmax(0, 1fr);
-    flex: 1;
-    min-height: 0;
-  }
-  .kinds {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    padding: 14px 10px;
-    background: var(--bg);
-    border-right: 1px solid var(--line);
-    overflow: auto;
-  }
-  .kinds button {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    border: 0;
-    background: none;
-    border-radius: var(--r);
-    padding: 8px 10px;
-    min-height: 36px;
-    font-weight: 700;
-    text-align: left;
-    color: var(--ink);
-  }
-  .kinds button svg {
-    width: 20px;
-    height: 20px;
-    flex: none;
-    color: var(--accent);
-  }
-  .kinds button[aria-current='true'] {
-    background: var(--accent);
-    color: var(--on-accent);
-  }
-  .kinds button[aria-current='true'] svg {
-    color: inherit;
-  }
-  .logmain {
-    display: flex;
-    flex-direction: column;
-    gap: 16px;
-    padding: 20px;
-    overflow: auto;
-    min-width: 0;
-  }
   @keyframes drawer-in {
     from {
       transform: translateX(32px);
     }
   }
+}
+/* The Log sheet's rail and form (S-09). Outside the 860 px query on purpose (DEF-015): the markup is
+   chosen by the tier, which stays frozen while the sheet is open, so a sheet opened wide and then
+   narrowed keeps this markup and must keep its styles. A sheet opened narrow never renders it. */
+.logwide {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+}
+.kinds {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 10px;
+  background: var(--bg);
+  border-right: 1px solid var(--line);
+  overflow: auto;
+}
+.kinds button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 0;
+  background: none;
+  border-radius: var(--r);
+  padding: 8px 10px;
+  min-height: 36px;
+  font-weight: 700;
+  text-align: left;
+  color: var(--ink);
+}
+.kinds button svg {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  color: var(--accent);
+}
+.kinds button[aria-current='true'] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.kinds button[aria-current='true'] svg {
+  color: inherit;
+}
+.logmain {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px;
+  overflow: auto;
+  min-width: 0;
 }
 @media (prefers-reduced-motion: reduce) {
   .sheetdlg[data-variant] .sheet {

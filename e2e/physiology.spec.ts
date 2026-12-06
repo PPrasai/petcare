@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './support/test';
 import { addPet, openDisclosure, signUp, waitSynced } from './support/app';
 
 // CAP-05: measurements, weight chart with a table alternative, units by preference.

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './support/test';
 import { signUp } from './support/app';
 
 // QA-08 (browser tier): same-origin API calls carry a W3C traceparent, and batches go to the relay.

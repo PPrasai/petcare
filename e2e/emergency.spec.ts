@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './support/test';
 import { addPet, signUp, waitSynced } from './support/app';
 
 // CAP-14: the emergency card, its QR link and the public page a finder sees.

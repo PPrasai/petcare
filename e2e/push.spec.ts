@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './support/test';
 import { addPet, api, signUp, waitSynced } from './support/app';
 
 // CAP-07: device notifications are opt-in from Settings; iOS needs the app installed first.

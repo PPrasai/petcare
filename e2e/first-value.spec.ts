@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './support/test';
 import { uniqueEmail } from './support/app';
 
 // QA-17: a new user registers, adds a pet and a vaccination in at most 12 interactions.

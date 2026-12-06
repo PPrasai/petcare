@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './support/test';
 import { addPet, addReminder, signUp, waitSynced } from './support/app';
 
 // QA-57 (c), DIS-petcare-016 (G3): a lost pet with a link and a reminder is archived as passed
