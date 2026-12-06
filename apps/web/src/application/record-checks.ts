@@ -20,6 +20,8 @@ export function checkRecord(type: RecordType, data: Record<string, unknown>): vo
 const LINK_LISTS: readonly string[] = ['conditionIds', 'symptomIds'];
 
 function comparable(key: string, value: unknown): string {
+  // A medication's `conditionId` of null is the same as an absent one (no `{conditionId: null}` per save).
+  if (key === 'conditionId' && value === null) return JSON.stringify(undefined);
   if (!LINK_LISTS.includes(key)) return JSON.stringify(value);
   const list = Array.isArray(value) ? [...(value as unknown[])].map(String).sort() : [];
   return JSON.stringify(list);

@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { RecordStore, StoredRecord } from './ports/record-store';
 import { HealthService } from './health-service';
+import { InvalidInput } from './pet-service';
 
 const PET = '0197c8a0-0000-7000-8000-0000000000bb';
 const C1 = '0197c8a0-0000-7000-8000-0000000000c1';
 const C2 = '0197c8a0-0000-7000-8000-0000000000c2';
+const C3 = '0197c8a0-0000-7000-8000-0000000000c3';
 const S1 = '0197c8a0-0000-7000-8000-0000000000d1';
 const schedule = { tz: 'UTC', kind: 'daily', times: ['08:00'], startOn: '2026-06-01' };
 
@@ -66,6 +68,13 @@ describe('HealthService.update tolerates keys this bundle does not declare (S1-8
     expect(s.sent).toEqual([]);
   });
 
+  it('rejects an undeclared key in the callers own changes', async () => {
+    const s = store({ petId: PET, name: 'Drops', schedule });
+    const health = new HealthService(s.records, { next: () => 'id' });
+    await expect(health.update('medication', 'm1', { bogus: 1 })).rejects.toThrow(InvalidInput);
+    expect(s.sent).toEqual([]);
+  });
+
   it('does not let an unknown field hide an invalid declared one in the update itself', async () => {
     const s = store({ petId: PET, name: 'Drops', schedule });
     const health = new HealthService(s.records, { next: () => 'id' });
@@ -91,9 +100,17 @@ describe('the medication write path (S1-3, client half)', () => {
       name: 'Drops',
       schedule,
       conditionIds: [C2, C1, C1],
+      symptomIds: [],
     });
     expect(s.created).toEqual([
-      { petId: PET, name: 'Drops', schedule, conditionIds: [C1, C2], conditionId: C1 },
+      {
+        petId: PET,
+        name: 'Drops',
+        schedule,
+        conditionIds: [C1, C2],
+        symptomIds: [],
+        conditionId: C1,
+      },
     ]);
   });
 
@@ -117,7 +134,57 @@ describe('the medication write path (S1-3, client half)', () => {
       name: 'Drops',
       schedule,
       conditionIds: [C2, C1, C1],
+      symptomIds: [],
     });
     expect(s.sent).toEqual([]);
   });
+
+  it('edit: a differing unsorted, duplicated list is sent sorted and deduped', async () => {
+    const s = store({
+      petId: PET,
+      name: 'Drops',
+      schedule,
+      conditionIds: [C1, C2],
+      conditionId: C1,
+    });
+    const health = new HealthService(s.records, { next: () => 'id' });
+    await health.edit('medication', 'm1', {
+      name: 'Drops',
+      schedule,
+      conditionIds: [C3, C1, C3],
+      symptomIds: [],
+    });
+    expect(s.sent).toEqual([{ conditionIds: [C1, C3] }]);
+  });
+
+  it('edit with an empty selection on a medication with no condition sends nothing', async () => {
+    const s = store({ petId: PET, name: 'Drops', schedule });
+    const health = new HealthService(s.records, { next: () => 'id' });
+    await health.edit('medication', 'm1', {
+      name: 'Drops',
+      schedule,
+      conditionIds: [],
+      symptomIds: [],
+    });
+    expect(s.sent).toEqual([]);
+  });
+
+  it.each([
+    ['update', { conditionIds: [C1] }],
+    ['update', { symptomIds: [S1] }],
+    ['edit', { conditionIds: [C1] }],
+    ['edit', { symptomIds: [S1] }],
+  ] as const)(
+    '%s with one list and not the other is InvalidInput (CON-003 2.5.6)',
+    async (how, one) => {
+      const s = store({ petId: PET, name: 'Drops', schedule });
+      const health = new HealthService(s.records, { next: () => 'id' });
+      const run =
+        how === 'update'
+          ? health.update('medication', 'm1', one)
+          : health.edit('medication', 'm1', { name: 'Drops', schedule, ...one });
+      await expect(run).rejects.toThrow(InvalidInput);
+      expect(s.sent).toEqual([]);
+    },
+  );
 });

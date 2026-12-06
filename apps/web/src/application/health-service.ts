@@ -39,6 +39,10 @@ function withNormalizedLinks(
   data: Record<string, unknown>,
 ): Record<string, unknown> {
   if (type !== 'medication' || !LINK_LISTS.some((k) => Array.isArray(data[k]))) return data;
+  // CON-003 2.5.6 Write: both lists go together (with `conditionId`, mirrored below).
+  for (const key of LINK_LISTS) {
+    if (!Array.isArray(data[key])) throw new InvalidInput(key);
+  }
   const deduped = { ...data };
   for (const key of LINK_LISTS) {
     const list = deduped[key];
@@ -103,16 +107,15 @@ export class HealthService {
     const current = await this.records.get(type, id);
     if (!current) throw new InvalidInput('id');
     const fields = withNormalizedLinks(type, changes);
-    const merged = { ...current.data, ...fields };
     const declared = declaredKeys(type);
+    // Only stored keys this bundle does not declare are left out; the caller's own keys are checked.
+    const stored = Object.entries(current.data).filter(
+      ([k]) => declared === undefined || declared.includes(k),
+    );
+    const merged = { ...Object.fromEntries(stored), ...fields };
     this.check(
       type,
-      Object.fromEntries(
-        Object.entries(merged).filter(
-          ([k, v]) =>
-            v !== null && v !== undefined && (declared === undefined || declared.includes(k)),
-        ),
-      ),
+      Object.fromEntries(Object.entries(merged).filter(([, v]) => v !== null && v !== undefined)),
     );
     return this.records.update(type, id, fields);
   }

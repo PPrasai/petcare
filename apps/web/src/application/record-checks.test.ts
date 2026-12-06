@@ -112,6 +112,13 @@ describe('updateRecord without owned keys (G2-04)', () => {
   });
 });
 
+describe('a medication conditionId of null equals an absent one', () => {
+  it('changedFields sends nothing either way round', () => {
+    expect(changedFields({ name: 'x' }, { name: 'x', conditionId: null })).toEqual({});
+    expect(changedFields({ name: 'x', conditionId: null }, { name: 'x' })).toEqual({});
+  });
+});
+
 // CON-003 2.5.6: conditionIds and symptomIds compare as sorted lists, an absent list equals [].
 describe.each(['conditionIds', 'symptomIds'])('changedFields with %s (S1-7)', (key) => {
   it('treats equal lists in another order as no change', () => {
