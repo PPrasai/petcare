@@ -1,0 +1,577 @@
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { KeyboardEvent, ReactNode } from 'react';
+import { t, tn } from '../i18n/t';
+import { Button } from './Button';
+import { Icon } from './icons';
+
+// The searchable picker (SPEC-petcare-004 5.7.4, SPEC-petcare-003 5.10). `ui` imports nothing from
+// the layers above it: data comes in by props, copy from i18n/t.
+
+export interface PickerOption {
+  value: string;
+  label: string;
+  detail?: string;
+  group?: string;
+  keywords?: string;
+}
+export interface AddAction {
+  thing: string;
+  onAdd(query: string): void;
+  /** With groups: the group whose cap disables this row (a full list disables its own "+ Add new"). */
+  group?: string;
+}
+export interface ExtraAction {
+  label(query: string): string;
+  run(query: string): void;
+}
+export interface PickerProps {
+  /** The visible field label; first word of the trigger's name (UQ-09). */
+  label: string;
+  options: PickerOption[];
+  groups?: { id: string; label: string }[];
+  multiple?: boolean;
+  value: string | null | string[];
+  onChange(next: string | null | string[]): void;
+  /** Single only; absent = no none option. */
+  noneLabel?: string;
+  addNew?: AddAction[];
+  extraActions?: ExtraAction[];
+  /** A value that is not an option (a typed medication name). */
+  displayValue?: string;
+  emptyText: string;
+  /** The stored value stays shown and is never wiped. */
+  loading?: boolean;
+  /** Shown beside the trigger (UQ-17). */
+  error?: string;
+  /** `data-picker-trigger`, the named focus target (UQ-10). */
+  focusKey?: string;
+  /** Multi only: per group (or per list without groups); at max, the rest is disabled. */
+  max?: number;
+}
+
+type Row =
+  | { kind: 'none'; key: string }
+  | { kind: 'opt'; key: string; opt: PickerOption }
+  | { kind: 'act'; key: string; label: string; disabled: boolean; run(query: string): void };
+
+const WIDE = '(min-width: 860px)';
+const ANNOUNCE_MS = 400;
+
+/** Lower case, NFKD, diacritics removed (SPEC-004 5.7.4 Search). */
+const fold = (s: string) => s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
+
+export function Picker({
+  label,
+  options,
+  groups,
+  multiple = false,
+  value,
+  onChange,
+  noneLabel,
+  addNew = [],
+  extraActions = [],
+  displayValue,
+  emptyText,
+  loading = false,
+  error,
+  focusKey,
+  max,
+}: PickerProps) {
+  const uid = useId();
+  const labelId = `${uid}-label`;
+  const valueId = `${uid}-value`;
+  const errorId = `${uid}-error`;
+  const listId = `${uid}-list`;
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [activeKey, setActiveKey] = useState<string | null>(null);
+  const [announcement, setAnnouncement] = useState('');
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const chipButtons = useRef(new Map<string, HTMLButtonElement>());
+  const limitAnnounced = useRef(false);
+
+  const selected = useMemo(
+    () => new Set(Array.isArray(value) ? value : value ? [value] : []),
+    [value],
+  );
+  const optionByValue = useMemo(() => new Map(options.map((o) => [o.value, o])), [options]);
+
+  // The cap: how many of each list are selected (per group, or the one list).
+  const full = useMemo(() => {
+    const out = new Set<string>();
+    if (!multiple || max === undefined) return out;
+    const counts = new Map<string, number>();
+    for (const o of options) {
+      if (selected.has(o.value)) counts.set(o.group ?? '', (counts.get(o.group ?? '') ?? 0) + 1);
+    }
+    for (const [group, n] of counts) if (n >= max) out.add(group);
+    return out;
+  }, [multiple, max, options, selected]);
+  const optionDisabled = (o: PickerOption) => full.has(o.group ?? '') && !selected.has(o.value);
+  const actionDisabled = (group: string | undefined) =>
+    groups ? (group !== undefined ? full.has(group) : false) : full.has('');
+  const anyFull = full.size > 0;
+
+  // The rows in DOM order: none, ungrouped options, groups in order, then the actions.
+  const q = fold(query.trim());
+  const visible = useMemo(() => {
+    const matches = options.filter((o) =>
+      q === '' ? true : fold(`${o.label} ${o.detail ?? ''} ${o.keywords ?? ''}`).includes(q),
+    );
+    if (q === '') return matches;
+    const prefix = (o: PickerOption) => (fold(o.label).startsWith(q) ? 0 : 1);
+    // Array.prototype.sort is stable: the order within each rank is kept.
+    return [...matches].sort((a, b) => prefix(a) - prefix(b));
+  }, [options, q]);
+  const groupIds = useMemo(() => new Set((groups ?? []).map((g) => g.id)), [groups]);
+  const loose = groups ? visible.filter((o) => !o.group || !groupIds.has(o.group)) : visible;
+
+  const actions: Extract<Row, { kind: 'act' }>[] = [
+    ...addNew.map((a, i) => ({
+      kind: 'act' as const,
+      key: `add-${i}`,
+      label: query.trim()
+        ? t('picker.addNewQuery', { thing: a.thing, query: query.trim() })
+        : t('picker.addNew', { thing: a.thing }),
+      disabled: actionDisabled(a.group),
+      run: a.onAdd,
+    })),
+    ...extraActions.map((a, i) => ({
+      kind: 'act' as const,
+      key: `extra-${i}`,
+      label: a.label(query.trim()),
+      disabled: false,
+      run: a.run,
+    })),
+  ];
+  const rows: Row[] = [
+    ...(!multiple && noneLabel !== undefined ? [{ kind: 'none' as const, key: 'none' }] : []),
+    ...loose.map((opt) => ({ kind: 'opt' as const, key: `o-${opt.value}`, opt })),
+    ...(groups ?? []).flatMap((g) =>
+      visible
+        .filter((o) => o.group === g.id)
+        .map((opt) => ({ kind: 'opt' as const, key: `o-${opt.value}`, opt })),
+    ),
+    ...actions,
+  ];
+  const optionCount = visible.length;
+  const active = rows.find((r) => r.key === activeKey) ?? rows[0];
+  const idOf = (key: string) => `${uid}-r-${key}`;
+
+  const announce = useCallback((text: string) => setAnnouncement(text), []);
+
+  // ----- opening, closing, focus
+  const close = useCallback((focusTrigger = true) => {
+    try {
+      panelRef.current?.hidePopover();
+    } catch {
+      /* already hidden */
+    }
+    setOpen(false);
+    setQuery('');
+    setActiveKey(null);
+    if (focusTrigger) triggerRef.current?.focus();
+  }, []);
+
+  const openPanel = () => {
+    limitAnnounced.current = false;
+    const first = multiple ? undefined : [...selected][0];
+    setActiveKey(first !== undefined && optionByValue.has(first) ? `o-${first}` : null);
+    setOpen(true);
+  };
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    const panel = panelRef.current;
+    if (!panel) return;
+    try {
+      panel.showPopover();
+    } catch {
+      /* already showing, or no popover support: the panel is simply shown */
+    }
+    searchRef.current?.focus();
+  }, [open]);
+
+  // Placement from 860 px: under the trigger, or above it when there is less than 200 px below.
+  useEffect(() => {
+    if (!open) return;
+    const panel = panelRef.current;
+    const trigger = triggerRef.current;
+    if (!panel || !trigger) return;
+    const place = () => {
+      if (!window.matchMedia?.(WIDE).matches) {
+        for (const p of ['top', 'left', 'bottom', 'width']) panel.style.removeProperty(p);
+        return;
+      }
+      const r = trigger.getBoundingClientRect();
+      const below = window.innerHeight - r.bottom;
+      panel.style.left = `${Math.max(8, r.left)}px`;
+      panel.style.width = `${Math.max(280, r.width)}px`;
+      if (below < 200 && r.top > below) {
+        panel.style.removeProperty('top');
+        panel.style.bottom = `${window.innerHeight - r.top + 4}px`;
+      } else {
+        panel.style.removeProperty('bottom');
+        panel.style.top = `${r.bottom + 4}px`;
+      }
+    };
+    place();
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, true);
+    return () => {
+      window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', place, true);
+    };
+  }, [open]);
+
+  // --vvh follows the visual viewport (the on-screen keyboard) while open, and is removed on close.
+  useEffect(() => {
+    if (!open) return;
+    const root = document.documentElement;
+    const vv = window.visualViewport;
+    const set = () => {
+      if (vv) root.style.setProperty('--vvh', `${vv.height}px`);
+    };
+    set();
+    vv?.addEventListener('resize', set);
+    return () => {
+      vv?.removeEventListener('resize', set);
+      root.style.removeProperty('--vvh');
+    };
+  }, [open]);
+
+  // A manual popover does not light-dismiss: a pointerdown outside the panel and its trigger closes it.
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      const n = e.target as Node | null;
+      if (n && (panelRef.current?.contains(n) || triggerRef.current?.contains(n))) return;
+      close();
+    };
+    document.addEventListener('pointerdown', onDown, true);
+    return () => document.removeEventListener('pointerdown', onDown, true);
+  }, [open, close]);
+
+  // The result count goes to the polite region 400 ms after the query settles (UQ-11).
+  useEffect(() => {
+    if (!open || query === '') return;
+    const id = window.setTimeout(() => announce(tn('picker.results', optionCount)), ANNOUNCE_MS);
+    return () => window.clearTimeout(id);
+  }, [open, query, optionCount, announce]);
+
+  // The limit text is announced once per time the list becomes full.
+  const limitText = max !== undefined ? tn('picker.limit', max) : '';
+  const announceLimitOnce = useCallback(() => {
+    if (limitAnnounced.current) return;
+    limitAnnounced.current = true;
+    announce(limitText);
+  }, [announce, limitText]);
+  useEffect(() => {
+    if (!open) return;
+    if (anyFull) announceLimitOnce();
+    else limitAnnounced.current = false;
+  }, [open, anyFull, announceLimitOnce]);
+
+  // ----- choosing
+  const toggle = (opt: PickerOption) => {
+    if (optionDisabled(opt)) {
+      announceLimitOnce();
+      return;
+    }
+    if (multiple) {
+      const list = Array.isArray(value) ? value : [];
+      onChange(
+        list.includes(opt.value) ? list.filter((v) => v !== opt.value) : [...list, opt.value],
+      );
+    } else {
+      onChange(opt.value);
+      close();
+    }
+  };
+  const choose = (row: Row) => {
+    if (row.kind === 'none') {
+      onChange(null);
+      close();
+    } else if (row.kind === 'opt') {
+      toggle(row.opt);
+    } else if (row.disabled) {
+      announceLimitOnce();
+    } else {
+      const text = query.trim();
+      close();
+      row.run(text);
+    }
+  };
+
+  const move = (to: number) => {
+    const row = rows[Math.min(rows.length - 1, Math.max(0, to))];
+    if (row) setActiveKey(row.key);
+  };
+  const onSearchKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.nativeEvent.isComposing) return;
+    const at = active ? rows.indexOf(active) : -1;
+    switch (e.key) {
+      case 'ArrowDown':
+        e.preventDefault();
+        move(at + 1);
+        break;
+      case 'ArrowUp':
+        e.preventDefault();
+        move(at - 1);
+        break;
+      case 'Home':
+        e.preventDefault();
+        move(0);
+        break;
+      case 'End':
+        e.preventDefault();
+        move(rows.length - 1);
+        break;
+      case 'Enter':
+        e.preventDefault();
+        if (active) choose(active);
+        break;
+      case 'Escape':
+        // The form's <dialog> must not cancel (SPEC-004 5.7.4; S2.0 b).
+        e.preventDefault();
+        e.stopPropagation();
+        close();
+        break;
+      case 'Tab':
+        close();
+        break;
+      default:
+    }
+  };
+
+  // Keep the active option in view.
+  useEffect(() => {
+    if (!open || !active) return;
+    document.getElementById(idOf(active.key))?.scrollIntoView?.({ block: 'nearest' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, active?.key]);
+
+  // ----- the trigger's value
+  const known = !Array.isArray(value) && value ? optionByValue.get(value) : undefined;
+  let valueText: string;
+  if (multiple) {
+    valueText = selected.size === 0 ? t('picker.choose') : t('picker.change');
+  } else if (value === null || value === '') {
+    valueText = noneLabel ?? '';
+  } else if (known) {
+    valueText = known.label;
+  } else if (displayValue !== undefined) {
+    valueText = displayValue;
+  } else if (loading) {
+    valueText = t('ui.loading');
+  } else {
+    valueText = t('ui.otherValue'); // a value this bundle does not know: shown, never sent back (UQ-16)
+  }
+
+  // ----- chips
+  const chipOptions = multiple ? options.filter((o) => selected.has(o.value)) : [];
+  const removeChip = (opt: PickerOption) => {
+    const at = chipOptions.findIndex((o) => o.value === opt.value);
+    const neighbour = chipOptions[at + 1] ?? chipOptions[at - 1];
+    const list = Array.isArray(value) ? value : [];
+    if (neighbour) chipButtons.current.get(neighbour.value)?.focus();
+    else triggerRef.current?.focus();
+    onChange(list.filter((v) => v !== opt.value));
+  };
+
+  const renderRow = (row: Row, children?: ReactNode) => {
+    const isActive = row === active;
+    const common = {
+      id: idOf(row.key),
+      role: 'option' as const,
+      tabIndex: -1,
+      // Keys are handled by the search box (aria-activedescendant); an option is never focused.
+      onClick: () => choose(row),
+      onMouseMove: () => {
+        if (!isActive) setActiveKey(row.key);
+      },
+    };
+    if (row.kind === 'none') {
+      const on = value === null || value === '';
+      return (
+        <div
+          key={row.key}
+          {...common}
+          className={`pickopt${isActive ? ' active' : ''}`}
+          aria-selected={on}
+          data-active={isActive || undefined}
+        >
+          {noneLabel}
+          {on ? <Icon name="check" aria-hidden="true" /> : null}
+        </div>
+      );
+    }
+    if (row.kind === 'act') {
+      return (
+        <div
+          key={row.key}
+          {...common}
+          className={`pickadd${isActive ? ' active' : ''}`}
+          data-action="add"
+          data-active={isActive || undefined}
+          aria-disabled={row.disabled || undefined}
+        >
+          {row.label}
+        </div>
+      );
+    }
+    const on = selected.has(row.opt.value);
+    const content = (
+      <>
+        {row.opt.label}
+        {row.opt.detail ? <span className="muted">{row.opt.detail}</span> : null}
+        {on ? <Icon name="check" aria-hidden="true" /> : null}
+        {children}
+      </>
+    );
+    const props = {
+      ...common,
+      className: `pickopt${isActive ? ' active' : ''}`,
+      'aria-selected': on,
+      'aria-disabled': optionDisabled(row.opt) || undefined,
+      'data-active': isActive || undefined,
+    };
+    return groups && row.opt.group && groupIds.has(row.opt.group) ? (
+      <li key={row.key} {...props}>
+        {content}
+      </li>
+    ) : (
+      <div key={row.key} {...props}>
+        {content}
+      </div>
+    );
+  };
+
+  const rowOf = (key: string) => rows.find((r) => r.key === key) as Row;
+  const message = loading
+    ? t('ui.loading')
+    : options.length === 0
+      ? emptyText
+      : visible.length === 0
+        ? t('picker.noMatch', { query: query.trim() })
+        : anyFull
+          ? limitText
+          : null;
+
+  return (
+    <div className="pickfld" data-multiple={multiple || undefined}>
+      <span id={labelId} className="label">
+        {label}
+      </span>
+      {/* aria-invalid sits on the trigger so use-focus-invalid finds it (SPEC-004 5.7.4, UQ-17). */}
+      {/* eslint-disable-next-line jsx-a11y/role-supports-aria-props */}
+      <button
+        ref={triggerRef}
+        type="button"
+        className="pick"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-labelledby={`${labelId} ${valueId}`}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? errorId : undefined}
+        data-picker-trigger={focusKey}
+        onClick={() => (open ? close() : openPanel())}
+      >
+        <span id={valueId}>{valueText}</span>
+        <Icon className="pickchev" name="next" aria-hidden="true" />
+      </button>
+      {multiple && chipOptions.length > 0 ? (
+        <ul className="pickchips" aria-labelledby={labelId}>
+          {chipOptions.map((o) => (
+            <li key={o.value} className="pickchip">
+              {o.label}
+              <button
+                type="button"
+                className="pickx"
+                aria-label={t('picker.remove', { name: o.label })}
+                ref={(el) => {
+                  if (el) chipButtons.current.set(o.value, el);
+                  else chipButtons.current.delete(o.value);
+                }}
+                onClick={() => removeChip(o)}
+              >
+                <Icon name="x" aria-hidden="true" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {error ? (
+        <p id={errorId} role="alert" className="err">
+          {error}
+        </p>
+      ) : null}
+      <div
+        ref={panelRef}
+        className="pickpanel"
+        popover="manual"
+        role="dialog"
+        aria-labelledby={labelId}
+        data-multiple={multiple || undefined}
+      >
+        {open ? (
+          <>
+            <div className="pickhead">
+              <b>{label}</b>
+              <Button variant="secondary" onClick={() => close()}>
+                {t('ui.done')}
+              </Button>
+            </div>
+            <input
+              ref={searchRef}
+              type="search"
+              role="combobox"
+              aria-autocomplete="list"
+              aria-expanded
+              aria-controls={listId}
+              aria-activedescendant={active ? idOf(active.key) : undefined}
+              aria-label={t('picker.searchLabel', { label })}
+              placeholder={t('picker.search')}
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setActiveKey(null);
+              }}
+              onKeyDown={onSearchKeyDown}
+            />
+            <div
+              id={listId}
+              role="listbox"
+              aria-multiselectable={multiple || undefined}
+              aria-labelledby={labelId}
+              className="picklist"
+            >
+              {rows.filter((r) => r.kind === 'none').map((r) => renderRow(r))}
+              {loose.map((o) => renderRow(rowOf(`o-${o.value}`)))}
+              {(groups ?? []).map((g) => {
+                const inGroup = visible.filter((o) => o.group === g.id);
+                if (inGroup.length === 0) return null;
+                const headingId = `${uid}-g-${g.id}`;
+                return (
+                  <ul key={g.id} role="group" aria-labelledby={headingId}>
+                    <li role="presentation" id={headingId} className="pickgrp">
+                      {g.label}
+                    </li>
+                    {inGroup.map((o) => renderRow(rowOf(`o-${o.value}`)))}
+                  </ul>
+                );
+              })}
+              {actions.map((r) => renderRow(r))}
+            </div>
+            {message ? <p className="pickmsg">{message}</p> : null}
+          </>
+        ) : null}
+      </div>
+      <div role="status" aria-live="polite" className="pickpolite">
+        {announcement}
+      </div>
+    </div>
+  );
+}
