@@ -187,7 +187,7 @@ export function useTickHold<S>(
     const recover = (): boolean => {
       const m = memory.current;
       if (!m || m.el.isConnected || !isLost()) return false;
-      const next = [...m.after, ...m.before].map(find).find((r) => r !== null);
+      const next = [m.key, ...m.after, ...m.before].map(find).find((r) => r !== null);
       const card = m.card.isConnected ? m.card : el;
       const target = next ? controlOf(next) : card.querySelector<HTMLElement>('h2, h3');
       if (!target) return false;
@@ -203,10 +203,10 @@ export function useTickHold<S>(
     }
     if (!ended) return;
     // The rows leave when the page re-reads the store, which can be after this commit: watch for it.
-    if (recover() || typeof MutationObserver === 'undefined') return;
-    const observer = new MutationObserver(() => {
-      if (recover()) observer.disconnect();
-    });
+    // The page can re-draw the rows more than once, so the watch lasts until the next hold or unmount.
+    recover();
+    if (typeof MutationObserver === 'undefined') return;
+    const observer = new MutationObserver(() => void recover());
     observer.observe(el, { childList: true, subtree: true });
     watcher.current = observer;
   }, [holding, root, ticks]);

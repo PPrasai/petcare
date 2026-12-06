@@ -282,7 +282,9 @@ test.describe('at 390', () => {
     const momo = pets.Momo as string;
     const [r] = await push(page, [
       routine(momo, 'Walk one', ['06:00'], '2026-12-17', 'once'),
-      reminder(momo, 'Drops', '2026-12-17', '13:00'),
+      ...['Drops', 'Pills', 'Brush', 'Trim', 'Bath'].map((title, i) =>
+        reminder(momo, title, '2026-12-17', `1${3 + i}:00`),
+      ),
     ]);
     await push(page, [
       completion(momo, r as string, '2026-12-17T06:00:00Z', '2026-12-17T07:00:00Z'),
@@ -294,9 +296,7 @@ test.describe('at 390', () => {
     await page
       .getByRole('link', { name: /See all/ })
       .first()
-      .click()
-      .catch(() => undefined);
-    await page.goto(`/list?mode=upcoming&pet=${momo}`).catch(() => undefined);
+      .click();
     await expect(card(page, 'Today')).toBeVisible();
     await card(page, 'Today')
       .getByRole('button', { name: /^Mark done: Drops/ })
@@ -421,7 +421,7 @@ test.describe('from 860 px', () => {
         reminder(
           momo,
           `Task ${i + 1}`,
-          `2026-12-${String(18 + Math.floor(i / 4)).padStart(2, '0')}`,
+          new Date(Date.UTC(2026, 11, 18 + Math.floor(i / 4))).toISOString().slice(0, 10),
           `0${i % 4}:00`,
         ),
       ),
