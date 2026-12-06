@@ -1,11 +1,10 @@
 name: deploy
 
-# Every push to main whose ci run passes is built and deployed to https://petcare.pprasai.io.
-# Run it by hand from the Actions tab to redeploy the current main.
+# Every merge to main is built and deployed to https://petcare.pprasai.io. The gates ran once, on the pull
+# request (ci.yml); here the first step only checks that the merged pull request's ci run passed, and does not
+# run them again (owner, 2026-12-06). Run it by hand from the Actions tab to redeploy the current main.
 on:
-  workflow_run:
-    workflows: [ci]
-    types: [completed]
+  push:
     branches: [main]
   workflow_dispatch:
   # Pull requests that touch the images only build them (no push, no deploy).
@@ -16,6 +15,8 @@ on:
 permissions:
   contents: read
   packages: write
+  actions: read
+  pull-requests: read
 
 # One deploy at a time; a newer one waits for the running one instead of interrupting it.
 concurrency:
@@ -23,15 +24,32 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+  SHA: ${{ github.sha }}
 
 jobs:
   images:
-    if: >-
-      github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' ||
-      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
     steps:
+      # main needs a pull request but not a green check (ruleset "save main"), so a merge deploys only when the
+      # merged pull request's last ci run passed. Its result is read, not run again.
+      - name: The merged pull request passed ci
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          read -r number head < <(gh api "repos/$REPO/commits/$SHA/pulls"             --jq '[.[] | select(.merged_at != null)][0] // {} | "\(.number // "") \(.head.sha // "")"')
+          if [[ -z "$number" ]]; then
+            echo "::error::$SHA is not the merge of a pull request, so no ci run vouches for it. Open a pull request, or redeploy by hand."
+            exit 1
+          fi
+          runs="repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$head&event=pull_request&per_page=1"
+          result=$(gh api "$runs" --jq '.workflow_runs[0] | "\(.conclusion) \(.html_url)"')
+          echo "pull request #$number, head ${head:0:7}: ci ${result:-none}"
+          if [[ "$result" != success\ * ]]; then
+            echo "::error::pull request #$number was merged without a green ci run; not deploying."
+            exit 1
+          fi
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.SHA }}

@@ -1,9 +1,10 @@
 name: ci
+# The merge gate: every pull request runs the whole verify once. A merge does not run it again: deploy.yml
+# checks that the merged pull request's run passed instead (owner, 2026-12-06).
 on:
-  push:
-    branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 jobs:
   verify:
     runs-on: ubuntu-latest
