@@ -139,8 +139,44 @@ export async function pushRoutine(
   await page.reload();
 }
 
-/** Waits until nothing is waiting to sync. */
+/** The changes waiting in every local user database's outbox, read from IndexedDB itself. */
+const outboxCount = () =>
+  (async () => {
+    const names = (await indexedDB.databases())
+      .map((d) => d.name ?? '')
+      .filter((n) => n.startsWith('petcare-u-'));
+    let total = 0;
+    for (const name of names) {
+      total += await new Promise<number>((resolve, reject) => {
+        const open = indexedDB.open(name);
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          if (!db.objectStoreNames.contains('outbox')) {
+            db.close();
+            resolve(0);
+            return;
+          }
+          const count = db.transaction('outbox').objectStore('outbox').count();
+          count.onerror = () => reject(count.error);
+          count.onsuccess = () => {
+            db.close();
+            resolve(count.result);
+          };
+        };
+      });
+    }
+    return total;
+  })();
+
+/**
+ * Waits until nothing is waiting to sync. The pill alone is not proof (DEF-014): it is recounted
+ * after a write without being awaited, so right after a "Saved." toast it can still show an old 0.
+ * The outbox row is written in the same transaction as the record, so the database count is not
+ * stale, and it reaches 0 only when the server has taken the change.
+ */
 export async function waitSynced(page: Page) {
+  await expect.poll(() => page.evaluate(outboxCount), { timeout: 15_000 }).toBe(0);
   await expect(page.getByTestId('pending-count')).toHaveAttribute('data-count', '0', {
     timeout: 15_000,
   });
