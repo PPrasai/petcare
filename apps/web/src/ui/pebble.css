@@ -373,6 +373,7 @@
     border-radius: 50%;
     opacity: 0.9;
     pointer-events: none;
+    box-shadow: var(--halo-glow);
   }
   .halo.small {
     border-width: 1.5px;
@@ -458,12 +459,19 @@
     position: absolute;
     inset: -11px -4px;
   }
-  /* A badge or a care dot covers the lower right of the avatar: the LOST text moves left of it. */
-  .avwrap.hasbadge .avtag {
-    padding-right: calc(var(--s) * 0.4);
+  /* The LOST text starts clear of the rounded corner and ends clear of the badge (36 px at right -8 px,
+     28 px inside) or the care dot (17 px at right -4 px, 13 px inside) (SPEC-petcare-004 5.7.1).
+     The 0.09 x s inset clears the corner only up to about 120 px; above that, raise the factor.
+     The badge padding comes last so an avatar with both a badge and a dot gets the badge's 30 px. */
+  .avwrap.hasbadge .avtag,
+  .avwrap.hasdot .avtag {
+    padding-left: max(4px, calc(var(--s) * 0.09));
   }
   .avwrap.hasdot .avtag {
-    padding-right: calc(var(--s) * 0.3);
+    padding-right: 15px;
+  }
+  .avwrap.hasbadge .avtag {
+    padding-right: 30px;
   }
   .prow > .pill.lost {
     flex: none;
@@ -1431,6 +1439,13 @@
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
+  /* The finder's contact and map links are rows' controls: 44 px tall (QA-40 rule 5). */
+  .line .reply a {
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+    min-height: 44px;
+  }
   /* S-04 Messages (SPEC-petcare-003 5.6.6) */
   ul.msgs {
     list-style: none;
@@ -1928,6 +1943,28 @@
   }
 }
 
+/* Installed app: no long-press menu (SPEC-petcare-004 5.7.3). The browser tab is unchanged. Copyable
+   values carry data-copyable, so the fingerprint ignores them. */
+@media (display-mode: standalone) {
+  body {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+  img {
+    -webkit-user-drag: none;
+  }
+  input,
+  textarea,
+  [contenteditable],
+  code,
+  [data-copyable] {
+    -webkit-user-select: text;
+    user-select: text;
+    -webkit-touch-callout: default;
+  }
+}
+
 @media (max-width: 859px), (pointer: coarse) {
   html,
   body {
@@ -1965,11 +2002,6 @@
   }
   .ph {
     gap: 14px;
-  }
-  .ph .av {
-    --s: 72px;
-    width: 72px;
-    height: 72px;
   }
   .ph .tags {
     flex-wrap: nowrap;
@@ -2046,7 +2078,9 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  * {
+  *,
+  *::before,
+  *::after {
     transition: none !important;
     scroll-behavior: auto !important;
   }
@@ -3316,6 +3350,9 @@
     }
     a.news::after {
       inset: -8px 0;
+    }
+    .line .reply a {
+      min-height: 32px;
     }
   }
 }

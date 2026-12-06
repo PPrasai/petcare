@@ -83,7 +83,7 @@ describe('S-33 medical preview', () => {
             } as unknown as Services
           }
         >
-          <EmergencyPanel pet={pet} />
+          <EmergencyPanel pet={pet} snapshot={{ newSince: null, news: null }} />
         </ServicesProvider>
       </QueryClientProvider>,
     );

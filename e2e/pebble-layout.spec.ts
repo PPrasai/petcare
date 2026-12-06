@@ -143,6 +143,37 @@ forEachCell('layout', (cell, browser) =>
           if (face !== family(root.getPropertyValue('--fd')))
             problems.push(`${h.tagName} font is ${face}`);
         }
+
+        // 7. reduced motion (the matrix emulates it): no transition of more than 0 s on any
+        // property but opacity, and no animation (a later fade is allowed; a slide is not)
+        const seconds = (value: string) =>
+          value.endsWith('ms') ? parseFloat(value) / 1000 : parseFloat(value);
+        const list = (value: string) => value.split(',').map((v) => v.trim());
+        const motion = (el: Element, pseudo: string | null) => {
+          const s = getComputedStyle(el, pseudo);
+          const where = `<${el.tagName.toLowerCase()} class="${el.getAttribute('class') ?? ''}">${pseudo ?? ''}`;
+          const props = list(s.transitionProperty);
+          const durations = list(s.transitionDuration);
+          props.forEach((prop, i) => {
+            const duration = seconds(durations[i % durations.length] ?? '0s');
+            if (prop !== 'opacity' && duration > 0) {
+              problems.push(`${where} transitions ${prop} over ${duration}s under reduced motion`);
+            }
+          });
+          for (const name of list(s.animationName)) {
+            if (name !== 'none')
+              problems.push(`${where} runs animation ${name} under reduced motion`);
+          }
+        };
+        if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          for (const el of document.querySelectorAll('*')) {
+            motion(el, null);
+            motion(el, '::before');
+            motion(el, '::after');
+          }
+        } else {
+          problems.push('prefers-reduced-motion: reduce is not emulated in this cell');
+        }
         return problems;
       },
       {

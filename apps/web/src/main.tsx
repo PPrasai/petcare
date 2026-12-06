@@ -3,7 +3,10 @@ import { createRoot } from 'react-dom/client';
 import './styles.css';
 import { App } from './app/App';
 import { registerServiceWorker } from './app/pwa';
+import { installPushMessages } from './app/push-messages';
 import { createRuntime } from './app/runtime';
+import { router } from './app/router';
+import { installStandaloneMenu } from './app/standalone-menu';
 import { startBrowserTelemetry } from './app/telemetry';
 import { useSessionStore } from './state/session';
 
@@ -20,6 +23,9 @@ if (import.meta.env.VITE_OTEL_ENABLED !== 'false') {
 
 // Decide who is signed in before the first render so the router never flashes the wrong page.
 const runtime = createRuntime();
+// Listen from the start so a message sent while the app boots is not lost.
+installPushMessages(runtime.queryClient, router);
+installStandaloneMenu();
 await runtime.bootstrap();
 createRoot(container).render(
   <StrictMode>

@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useRef, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
+import { beginTierChange, freezable, onTierRelease } from './tier-freeze';
 import { WIDE_QUERY } from './use-wide-screen';
 
 /** The widths of the content column where the panel grid changes its number of columns. */
@@ -8,32 +9,53 @@ const WIDE_FROM = 960;
 
 type Tier = 'flat' | 'mid' | 'wide';
 
-/** The width of the content column (the `content` container of the desktop shell), 0 when unknown. */
+/** The width of the content column (`main#content`, present at every width), 0 when unknown. */
 function contentWidth(): number {
-  const main = document.querySelector('.app[data-sidebar] .main');
+  const main = document.getElementById('content');
   if (!(main instanceof HTMLElement)) return 0;
   const style = getComputedStyle(main);
   return main.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
 }
 
-function tierNow(): Tier {
+/** Frozen while a dialog is open (`tier-freeze.ts`). */
+const tierNow = freezable((): Tier => {
   if (typeof window.matchMedia !== 'function' || !window.matchMedia(WIDE_QUERY).matches) {
     return 'flat';
   }
   const w = contentWidth();
   return w >= WIDE_FROM ? 'wide' : w >= MID_FROM ? 'mid' : 'flat';
-}
+});
 
 function subscribe(notify: () => void) {
   if (typeof window.matchMedia !== 'function') return () => undefined;
+  // The focus rule starts only when the tier really changes, not on every resize or on the first
+  // observer callback after mount.
+  let last = tierNow();
+  const changed = () => {
+    const next = tierNow();
+    if (next !== last) {
+      last = next;
+      beginTierChange();
+    }
+    notify();
+  };
   const query = window.matchMedia(WIDE_QUERY);
-  query.addEventListener('change', notify);
-  const main = document.querySelector('.app[data-sidebar] .main');
-  const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(notify);
+  query.addEventListener('change', changed);
+  // The content column is present at every width, so it is observed whether or not `data-sidebar`
+  // is set; a sidebar collapse or expand changes its width, and the attribute itself is watched.
+  const main = document.getElementById('content');
+  const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(changed);
   if (main && observer) observer.observe(main);
+  const app = document.querySelector('.app');
+  const attribute =
+    app && typeof MutationObserver !== 'undefined' ? new MutationObserver(changed) : null;
+  if (app) attribute?.observe(app, { attributes: true, attributeFilter: ['data-sidebar'] });
+  const release = onTierRelease(notify);
   return () => {
-    query.removeEventListener('change', notify);
+    query.removeEventListener('change', changed);
     observer?.disconnect();
+    attribute?.disconnect();
+    release();
   };
 }
 

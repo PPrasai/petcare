@@ -26,6 +26,10 @@ import { useHealthList, useToday } from '../health/hooks';
 import { PetEditSheet } from '../pets/PetOverview';
 import { LinkQr } from '../shared/LinkQr';
 import { PetAvatar } from '../shared/PetAvatar';
+import { newsText } from '../shared/PetFlags';
+import { useSaveFailure } from '../shared/save-failure';
+import type { NewsSnapshot } from '../shared/pet-flags';
+import { usePetFlags } from '../shared/pet-flags';
 import { useDemo } from '../shared/demo';
 import { Flow } from '../shared/Flow';
 import type { FlowPlan } from '../shared/Flow';
@@ -33,7 +37,7 @@ import { useCan, useHouseholdId } from '../shared/permissions';
 import { useServices } from '../shared/services-context';
 import { useToastStore } from '../shared/toast';
 import { useWideScreen } from '../shared/use-wide-screen';
-import { EmergencyActivity } from './EmergencyActivity';
+import { EmergencyActivity, useComposerDrafts } from './EmergencyActivity';
 import { EmergencyCardSheet } from './EmergencyCardSheet';
 import { FinderPreview } from './FinderPreview';
 import { ReunionDialog } from './ReunionDialog';
@@ -53,6 +57,7 @@ function LostSheet({
   const householdId = useHouseholdId();
   const showToast = useToastStore((s) => s.show);
   const [message, setMessage] = useState('');
+  const failure = useSaveFailure();
   return (
     <>
       <SheetHead title={t('emergency.markLostNamed', { name: petName })} onClose={onClose} />
@@ -60,10 +65,15 @@ function LostSheet({
         aria-label={t('emergency.markLostNamed', { name: petName })}
         onSubmit={(e) => {
           e.preventDefault();
-          void emergency.markLost(householdId, petId, message).then(() => {
-            showToast(t('emergency.lostToast', { name: petName }));
-            onClose();
-          });
+          failure.clear();
+          // A failed write keeps the sheet open with the typed message (UQ-19).
+          emergency.markLost(householdId, petId, message).then(
+            () => {
+              showToast(t('emergency.lostToast', { name: petName }));
+              onClose();
+            },
+            (error: unknown) => failure.fail(error),
+          );
         }}
       >
         <p>{t('emergency.lostSheetBody')}</p>
@@ -73,6 +83,7 @@ function LostSheet({
           maxLength={1000}
           onChange={(e) => setMessage(e.target.value)}
         />
+        {failure.view}
         <Button variant="danger" type="submit">
           {t('emergency.markLost')}
         </Button>
@@ -124,7 +135,14 @@ const PLAN: FlowPlan = {
 };
 
 /** The pet's emergency card: what a finder sees, lost mode, and the public link with its QR. */
-export function EmergencyPanel({ pet }: { pet: StoredRecord }) {
+export function EmergencyPanel({
+  pet,
+  snapshot,
+}: {
+  pet: StoredRecord;
+  /** The news snapshot S-33 took for this pet (SPEC-petcare-003 5.9.2). */
+  snapshot: NewsSnapshot;
+}) {
   const petId = pet.id;
   const petName = String(pet.data.name);
   const { emergency, measurements } = useServices();
@@ -133,6 +151,8 @@ export function EmergencyPanel({ pet }: { pet: StoredRecord }) {
   const wide = useWideScreen();
   const canEdit = useCan('update', 'emergencyCard');
   const canEditPet = useCan('update', 'pet');
+  // A pet that passed away keeps only the clean-up path: no lost mode, no new link (5.9.5).
+  const passed = usePetFlags(petId, pet).passed;
   const prefs = useSessionStore((s) => s.preferences);
   const showToast = useToastStore((s) => s.show);
   const [editing, setEditing] = useState(false);
@@ -140,6 +160,7 @@ export function EmergencyPanel({ pet }: { pet: StoredRecord }) {
   const [confirming, setConfirming] = useState<'new' | 'revoke' | null>(null);
   const [error, setError] = useState('');
   const [reunion, setReunion] = useState(false);
+  const drafts = useComposerDrafts();
   // The microchip number sheet (SPEC-petcare-003 5.7.9). The button is gone once a number is
   // saved, so focus goes to the hero's heading once a save has closed the sheet and the number
   // has arrived; a cancel leaves focus to the sheet's own return. No timing is involved.
@@ -268,19 +289,25 @@ export function EmergencyPanel({ pet }: { pet: StoredRecord }) {
     target.focus();
     focusNext.current = null;
   });
+  const turnOff = () => {
+    emergency.markFound(householdId, petId).then(
+      () => {
+        if (passed) {
+          // No reunion dialog for a pet that passed away, and the opener is about to go: focus
+          // goes to the hero heading (UQ-10).
+          foundToast();
+          heading.current?.focus();
+        } else if (reunionReady.current) setReunion(true);
+        else foundToast();
+      },
+      () => showToast(t('form.saveFailed')),
+    );
+  };
   const lostButton = lost ? (
-    <Button
-      variant="secondary"
-      onClick={() =>
-        void emergency.markFound(householdId, petId).then(() => {
-          if (reunionReady.current) setReunion(true);
-          else foundToast();
-        })
-      }
-    >
+    <Button variant="secondary" onClick={turnOff}>
       {t('emergency.markFound')}
     </Button>
-  ) : (
+  ) : passed ? null : (
     <Button variant="danger" data-focus="lost" onClick={() => setLosing(true)}>
       {t('emergency.markLostNamed', { name: petName })}
     </Button>
@@ -302,8 +329,9 @@ export function EmergencyPanel({ pet }: { pet: StoredRecord }) {
           <h2 ref={heading} tabIndex={-1}>
             {petName}
           </h2>
+          {snapshot.news ? <p className="news">{newsText(snapshot.news)}</p> : null}
           {breed ? <span className="muted">{breed}</span> : null}
-          <span className="chip-id">
+          <span className="chip-id" data-copyable={microchip ? '' : undefined}>
             {microchip ? (
               t('emergency.microchipLine', { id: microchip })
             ) : canEditPet ? (
@@ -346,15 +374,19 @@ export function EmergencyPanel({ pet }: { pet: StoredRecord }) {
               {linkBusy
                 ? t('ui.loading')
                 : linkState
-                  ? t('emergency.linkHidden')
-                  : t('emergency.qrPlaceholder')}
+                  ? t(passed ? 'emergency.passedLinkHidden' : 'emergency.linkHidden')
+                  : passed
+                    ? t('emergency.passedNoLink', { name: petName })
+                    : t('emergency.qrPlaceholder')}
             </span>
           </div>
         )}
         <div className="l">
           {url ? (
             <>
-              <code data-testid="emergency-link">{url}</code>
+              <code data-testid="emergency-link" data-copyable>
+                {url}
+              </code>
               <div className="acts">
                 <CopyButton
                   value={url}
@@ -369,9 +401,9 @@ export function EmergencyPanel({ pet }: { pet: StoredRecord }) {
             </>
           ) : null}
           {activeSince}
-          {manages && !linkBusy && !linkQuery.isError ? (
+          {manages && !linkBusy && !linkQuery.isError && (!passed || (linkState && wide)) ? (
             <div className="acts">
-              {linkState ? (
+              {passed ? null : linkState ? (
                 <Button
                   variant={url ? 'secondary' : 'primary'}
                   onClick={() => setConfirming('new')}
@@ -449,7 +481,7 @@ export function EmergencyPanel({ pet }: { pet: StoredRecord }) {
                 <Line
                   title={contactName || t('emergency.ownerRole')}
                   sub={contactName ? t('emergency.ownerRole') : undefined}
-                  aside={phone ? <span>{phone}</span> : undefined}
+                  aside={phone ? <span data-copyable>{phone}</span> : undefined}
                 />
               ) : null}
               {notes ? <Line title={t('emergency.field.notes')} sub={notes} /> : null}
@@ -475,16 +507,21 @@ export function EmergencyPanel({ pet }: { pet: StoredRecord }) {
       )}
     </Card>
   );
-  const lostPanel = (
-    <Card data-area="lost">
-      <SectionHeader title={t('emergency.lostMode')} />
-      <p className="muted">{lostBody}</p>
-      {owner ? <div className="acts">{lostButton}</div> : null}
-    </Card>
-  );
+  // Not drawn for a pet that passed away unless it is still lost: "Turn off lost mode" is then its
+  // only control.
+  const lostPanel =
+    passed && !lost ? null : (
+      <Card data-area="lost">
+        <SectionHeader title={t('emergency.lostMode')} />
+        <p className="muted">{lostBody}</p>
+        {owner ? <div className="acts">{lostButton}</div> : null}
+      </Card>
+    );
   // Shown while a link exists, to every member who can read the card (SPEC-petcare-003 5.6.4).
   const activityPanel =
-    linkState && !demo ? <EmergencyActivity cardId={cardId} wide={wide} /> : null;
+    linkState && !demo ? (
+      <EmergencyActivity cardId={cardId} wide={wide} drafts={drafts} newSince={snapshot.newSince} />
+    ) : null;
   const previewPanel = (
     <Card data-area="preview">
       <SectionHeader
@@ -545,7 +582,7 @@ export function EmergencyPanel({ pet }: { pet: StoredRecord }) {
               {lostPanel}
               {previewPanel}
             </>
-          ) : owner ? (
+          ) : owner && (lostButton || revoke) ? (
             <div className="acts">
               {lostButton}
               {revoke}

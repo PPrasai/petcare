@@ -6,6 +6,7 @@ import type { PetFormValues } from '../../application/pet-form';
 import { t } from '../../i18n/t';
 import type { MessageKey } from '../../i18n/en';
 import { Button, SelectField, TextField } from '../../ui';
+import { useSaveFailure } from '../shared/save-failure';
 import { zodField } from '../shared/validators';
 
 const nameRule = z.string().trim().min(1, t('petForm.nameRequired')).max(200);
@@ -25,9 +26,18 @@ type TextName = {
 
 /** The pet profile form, used to add a pet and to edit one. */
 export function PetForm({ initial, submitLabel, onSubmit, onCancel, focusField }: PetFormProps) {
+  const failure = useSaveFailure();
   const form = useForm({
     defaultValues: initial,
-    onSubmit: async ({ value }) => onSubmit(value),
+    onSubmit: async ({ value }) => {
+      failure.clear();
+      try {
+        await onSubmit(value);
+      } catch (e) {
+        // The form stays open with what was typed, and says so (P16-02).
+        failure.fail(e);
+      }
+    },
   });
 
   const focusRef = useRef<HTMLInputElement>(null);
@@ -159,6 +169,7 @@ export function PetForm({ initial, submitLabel, onSubmit, onCancel, focusField }
         'petForm.size',
         SIZES.map((s) => ({ value: s, label: `petForm.size.${s}` as MessageKey })),
       )}
+      {failure.view}
       <div className="acts">
         <form.Subscribe selector={(s) => s.isSubmitting}>
           {(submitting) => (

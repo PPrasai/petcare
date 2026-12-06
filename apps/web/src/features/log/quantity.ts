@@ -2,13 +2,13 @@ import type { QuantityUnit } from '@petcare/domain';
 import { QUANTITY_UNITS } from '@petcare/domain';
 import { en } from '../../i18n/en';
 import type { MessageKey } from '../../i18n/en';
-import { t } from '../../i18n/t';
+import type { PluralBase } from '../../i18n/t';
+import { t, tn } from '../../i18n/t';
 
 /** "pouch" or "pouches", "g" for grams: the unit as it reads next to `quantity`. */
 export function unitName(unit: string, quantity: number): string {
-  const plural = `qty.unit.${unit}.${quantity === 1 ? 'one' : 'other'}`;
-  const key = (plural in en ? plural : `qty.unit.${unit}`) as MessageKey;
-  return t(key);
+  if (`qty.unit.${unit}.other` in en) return tn(`qty.unit.${unit}` as PluralBase, quantity);
+  return t(`qty.unit.${unit}` as MessageKey);
 }
 
 /** "300 g", "1 pouch". */

@@ -15,7 +15,7 @@ interface AvatarProps {
   dot?: 'overdue' | 'today' | 'soon' | 'ok';
   /** A control laid over the lower right corner, such as the camera badge. */
   badge?: ReactNode;
-  /** The pet is lost: a red ring, and from 44 px a LOST tag (SPEC-petcare-003 5.7.1). */
+  /** The pet is lost: a red ring, and from 44 px (56 px with the care dot) a LOST tag (SPEC-petcare-003 5.7.1). */
   lost?: boolean;
   /** New tag activity: a dot at the top right (SPEC-petcare-003 5.7.1). */
   fresh?: boolean;
@@ -25,8 +25,9 @@ interface AvatarProps {
   labelled?: boolean;
 }
 
-/** The smallest avatar that has room for the LOST tag. */
+/** The smallest avatar that has room for the LOST tag, and with the care dot (SPEC-petcare-003 5.9.4). */
 const TAG_FROM = 44;
+const TAG_FROM_WITH_DOT = 56;
 
 /** The pet's photo, or the species illustration when there is none. */
 export function Avatar({
@@ -61,7 +62,7 @@ export function Avatar({
         ) : (
           <Illustration art={artFor(species)} fill={swatch.fill} ink={swatch.ink} />
         )}
-        {lost && size >= TAG_FROM ? (
+        {lost && size >= (dot ? TAG_FROM_WITH_DOT : TAG_FROM) ? (
           <b className="avtag" aria-hidden="true">
             {t('pet.lostTag')}
           </b>

@@ -19,8 +19,30 @@ export interface PetFlags {
   passed: boolean;
 }
 
-/** The summary query. Every caller shares one cache entry; only `poll` adds the 60 s timer. */
-function useEmergencySummary(poll: boolean) {
+/**
+ * What S-33 remembers about the shown pet's news for the whole visit (SPEC-petcare-003 5.9.2).
+ * `newSince`: a time (scans and replies after it are "New"), `null` (nothing is new), or `undefined`
+ * (the snapshot is not taken yet, so marking seen waits).
+ */
+export interface NewsSnapshot {
+  newSince: string | null | undefined;
+  news: PetNews | null;
+}
+
+/** The news counts of one summary entry, or null when nothing is new. */
+export function newsOf(
+  entry: { newScans: number; newMessages: number; newLocations: number } | undefined,
+): PetNews | null {
+  return entry && entry.newScans + entry.newMessages + entry.newLocations > 0
+    ? { scans: entry.newScans, messages: entry.newMessages, locations: entry.newLocations }
+    : null;
+}
+
+/**
+ * The summary query. Every caller shares one cache entry; only `poll` adds the 60 s timer, and only
+ * `readOnMount` (S-33, SPEC-petcare-003 5.9.2) reads again on every mount, whatever the stale time.
+ */
+export function useEmergencySummary(poll: boolean, readOnMount = false) {
   const { emergency } = useServices();
   const householdId = useHouseholdId();
   const demo = useSessionStore((s) => s.demo);
@@ -38,14 +60,28 @@ function useEmergencySummary(poll: boolean) {
     enabled: householdId !== '' && !demo,
     refetchOnWindowFocus: true,
     refetchInterval: poll ? 60_000 : false,
+    // A push refreshes it at once (SPEC-petcare-003 5.9.3); the timer only runs while looked at.
+    refetchIntervalInBackground: false,
     staleTime: 30_000,
     retry: false,
+    ...(readOnMount ? { refetchOnMount: 'always' as const } : {}),
   });
 }
 
 /** Reads the summary every 60 s while the app is open (SPEC-petcare-003 5.7.1): mounted once. */
 export function useEmergencySummaryPoll(): void {
   useEmergencySummary(true);
+}
+
+/** The ids of the household's lost pets, from the emergency cards synced to this device. */
+export function useLostPetIds() {
+  const { emergency } = useServices();
+  const householdId = useHouseholdId();
+  return useQuery({
+    queryKey: ['emergencyCard', householdId, 'lost'],
+    queryFn: () => emergency.lostPetIds(householdId),
+    enabled: householdId !== '',
+  });
 }
 
 /**
@@ -56,7 +92,7 @@ export function useEmergencySummaryPoll(): void {
  * null, never an error.
  */
 export function usePetFlags(petId: string, record?: { data: Record<string, unknown> }): PetFlags {
-  const { emergency, pets } = useServices();
+  const { pets } = useServices();
   const householdId = useHouseholdId();
   // The pet itself: handed in by a caller that has it, else read from the household's pet list
   // (one shared cache entry).
@@ -67,19 +103,12 @@ export function usePetFlags(petId: string, record?: { data: Record<string, unkno
   });
   const data = record?.data ?? petList.data?.find((p) => p.id === petId)?.data;
   const passed = Boolean(data?.archivedAt) && data?.archivedReason === 'deceased';
-  const lostIds = useQuery({
-    queryKey: ['emergencyCard', householdId, 'lost'],
-    queryFn: () => emergency.lostPetIds(householdId),
-    enabled: householdId !== '',
-  });
+  const lostIds = useLostPetIds();
   // These observers read on focus and when stale; the 60 s poll belongs to one observer, the
   // app shell's (`useEmergencySummaryPoll`), so one summary GET a minute is sent, not one per pet.
   const summary = useEmergencySummary(false);
   const entry = summary.data?.cards.find((c) => c.petId === petId);
-  const news =
-    entry && entry.newScans + entry.newMessages + entry.newLocations > 0
-      ? { scans: entry.newScans, messages: entry.newMessages, locations: entry.newLocations }
-      : null;
+  const news = newsOf(entry);
   if (passed) return { lost: false, news: null, passed: true };
   return { lost: lostIds.data?.includes(petId) ?? false, news, passed: false };
 }

@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { Suspense, lazy } from 'react';
-import { t } from '../../i18n/t';
+import { t, tn } from '../../i18n/t';
 import { formatDate, toDisplay } from '../../lib/format';
 import { useSessionStore } from '../../state/session';
 import { Card } from '../../ui';
@@ -54,10 +54,9 @@ export function WeightCard({ petId }: { petId: string }) {
         <>
           <div
             role="img"
-            aria-label={t('measure.chartSummary', {
+            aria-label={tn('measure.chartSummary', weights.length, {
               from: weights[0]?.date ?? '',
               to: last?.date ?? '',
-              count: weights.length,
             })}
           >
             <Suspense fallback={null}>

@@ -17,12 +17,20 @@ import { useToastStore } from '../shared/toast';
 import { useToday } from '../health/hooks';
 import { PetForm } from './PetForm';
 
-function Fact({ label, children }: { label: string; children: string }) {
+function Fact({
+  label,
+  children,
+  copyable,
+}: {
+  label: string;
+  children: string;
+  copyable?: boolean;
+}) {
   if (!children) return null;
   return (
     <div>
       <span className="label">{label}</span>
-      <b>{children}</b>
+      <b data-copyable={copyable ? '' : undefined}>{children}</b>
     </div>
   );
 }
@@ -278,10 +286,12 @@ export function PetOverview({ pet, onEdit }: { pet: StoredRecord; onEdit?: () =>
                 <button
                   type="button"
                   className="btn"
-                  onClick={() => {
-                    void pets.archive(pet.id, null);
-                    show(t('pet.restored', { name }));
-                  }}
+                  onClick={() =>
+                    void pets
+                      .archive(pet.id, null)
+                      .then(() => show(t('pet.restored', { name })))
+                      .catch(() => show(t('form.saveFailed')))
+                  }
                 >
                   {t('pet.restore')}
                 </button>
@@ -301,7 +311,9 @@ export function PetOverview({ pet, onEdit }: { pet: StoredRecord; onEdit?: () =>
           <Fact label={t('pet.field.neutered')}>{neutered}</Fact>
           <Fact label={t('pet.field.colour')}>{text('colour')}</Fact>
           <Fact label={t('pet.field.markings')}>{text('markings')}</Fact>
-          <Fact label={t('pet.field.microchip')}>{text('microchipId')}</Fact>
+          <Fact label={t('pet.field.microchip')} copyable>
+            {text('microchipId')}
+          </Fact>
           <Fact label={t('pet.field.insurance')}>{insured}</Fact>
           <Fact label={t('pet.field.diet')}>{text('diet')}</Fact>
           <Fact label={t('pet.field.bloodType')}>{text('bloodType')}</Fact>

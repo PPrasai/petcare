@@ -22,7 +22,7 @@ import {
 import type { SuggestionChoice, SuggestionKind, WizardValues } from '../../application/pet-wizard';
 import { formatDate } from '../../lib/format';
 import type { MessageKey } from '../../i18n/en';
-import { t } from '../../i18n/t';
+import { t, tn } from '../../i18n/t';
 import { useSessionStore } from '../../state/session';
 import { Avatar, Button, Card, Chip, Icon, SegmentedControl, Switch, TextField } from '../../ui';
 import { useHouseholdId } from '../shared/permissions';
@@ -65,7 +65,7 @@ function scheduleText(
   if (kind === 'monthly')
     return t('reminder.when.monthly', { date: formatDate(start, prefs), time });
   if (kind === 'yearly') return t('reminder.when.yearly', { date: formatDate(start, prefs), time });
-  if (kind === 'everyNDays') return t('reminder.when.everyN', { count: everyNOf(choice), time });
+  if (kind === 'everyNDays') return tn('reminder.when.everyN', everyNOf(choice), { time });
   return t('wizard.sched.daily', { time });
 }
 
@@ -287,10 +287,12 @@ export function AddPetWizard() {
             : [],
       );
       const pet = created.current;
+      let photoFailed = false;
       if (photo) {
         try {
           await photos.set(householdId, pet.id, photo);
         } catch (e) {
+          photoFailed = true;
           showToast(
             t(
               e instanceof PhotoUnusable
@@ -302,7 +304,8 @@ export function AddPetWizard() {
           );
         }
       }
-      showToast(t('wizard.saved', { name }));
+      // The pet is saved but the photo is not: that is the message the person needs to see.
+      if (!photoFailed) showToast(t('wizard.saved', { name }));
       await navigate({
         to: '/pets/$petId',
         params: { petId: pet.id },

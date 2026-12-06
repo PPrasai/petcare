@@ -647,3 +647,135 @@ describe('no due items for an archived pet', () => {
     expect(screen.queryByText('Due soon')).toBeNull();
   });
 });
+
+// P1-5.1: S-33 for a pet that passed away (SPEC-petcare-003 5.9.5). The file mocks the panel above,
+// so these tests render the real one.
+describe('the emergency card of a pet that passed away (P1-5.1)', { timeout: 20_000 }, () => {
+  const PASSED = {
+    archivedAt: '2026-06-01T00:00:00.000Z',
+    archivedReason: 'deceased',
+    passedOn: '2026-05-30',
+  };
+  const LINKS = {
+    none: null,
+    url: { url: 'https://app.test/e/tag', createdAt: '2026-05-01T00:00:00.000Z' },
+    hidden: { url: null, createdAt: '2026-05-01T00:00:00.000Z' },
+  } as const;
+  const button = (name: string | RegExp) => screen.queryByRole('button', { name });
+
+  async function mountPanel(
+    id: string,
+    link: (typeof LINKS)[keyof typeof LINKS],
+    wide: boolean,
+  ): Promise<void> {
+    vi.stubGlobal('matchMedia', () => ({
+      matches: wide,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+    api.getLink.mockResolvedValue(link);
+    (services as unknown as Record<string, unknown>).measurements = { list: async () => [] };
+    const actual = await vi.importActual<typeof import('../../emergency/EmergencyPanel')>(
+      '../../emergency/EmergencyPanel',
+    );
+    const record = await services.pets.get(id);
+    if (!record) throw new Error('no pet');
+    render(
+      <QueryClientProvider client={client}>
+        <ServicesProvider value={services}>
+          <actual.EmergencyPanel pet={record} snapshot={{ newSince: null, news: null }} />
+        </ServicesProvider>
+      </QueryClientProvider>,
+    );
+    await screen.findByRole('heading', { name: 'Momo' }, { timeout: 5000 });
+    if (link) await screen.findByText(/Active since/, {}, { timeout: 5000 });
+    else await screen.findByText(/no tag link|Create a link/, {}, { timeout: 5000 });
+  }
+
+  for (const wide of [false, true]) {
+    describe(wide ? 'wide' : 'phone', () => {
+      it('none: no way to mark lost or make a link, and the placeholder says so', async () => {
+        const id = newPet(PASSED);
+        card(id);
+        await mountPanel(id, LINKS.none, wide);
+        expect(button('Mark Momo as lost')).toBeNull();
+        expect(button('Create link')).toBeNull();
+        expect(button('Make a new link')).toBeNull();
+        expect(button('Turn off lost mode')).toBeNull();
+        expect(button('Revoke link')).toBeNull();
+        expect(screen.queryByText('Lost mode')).toBeNull();
+        expect(screen.getByText('Momo has no tag link.')).toBeTruthy();
+      });
+
+      it('a URL: Copy, Print card and Revoke link stay; Make a new link is gone', async () => {
+        const id = newPet(PASSED);
+        card(id);
+        await mountPanel(id, LINKS.url, wide);
+        expect(await screen.findByTestId('emergency-link')).toBeTruthy();
+        expect(button('Copy public link')).toBeTruthy();
+        expect(button('Print card')).toBeTruthy();
+        expect(button('Revoke link')).toBeTruthy();
+        expect(button('Make a new link')).toBeNull();
+        expect(button('Create link')).toBeNull();
+        expect(button('Mark Momo as lost')).toBeNull();
+        expect(screen.queryByText('Lost mode')).toBeNull();
+      });
+
+      it('url null: the hidden-link text, Revoke link stays, no new link', async () => {
+        const id = newPet(PASSED);
+        card(id);
+        await mountPanel(id, LINKS.hidden, wide);
+        expect(
+          screen.getByText(
+            "This link still works, but its code can't be shown again. Revoke it if the tag is no longer needed.",
+          ),
+        ).toBeTruthy();
+        expect(button('Revoke link')).toBeTruthy();
+        expect(button('Make a new link')).toBeNull();
+        expect(button('Create link')).toBeNull();
+        expect(button('Mark Momo as lost')).toBeNull();
+      });
+
+      it('still lost: Turn off lost mode stays, and it shows the toast with no dialog and focuses the heading', async () => {
+        const id = newPet(PASSED);
+        card(id, { isLost: true, lostSince: '2026-05-01T00:00:00.000Z' });
+        await mountPanel(id, LINKS.url, wide);
+        await screen.findByTestId('emergency-link');
+        expect(button('Mark Momo as lost')).toBeNull();
+        expect(button('Make a new link')).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: 'Turn off lost mode' }));
+        await waitFor(() =>
+          expect(useToastStore.getState().message).toBe('Lost mode is off for Momo'),
+        );
+        expect(screen.queryByRole('dialog', { name: 'Momo is home!' })).toBeNull();
+        await waitFor(() =>
+          expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Momo' })),
+        );
+      });
+
+      it('a pet archived for another reason keeps every control', async () => {
+        const id = newPet({
+          archivedAt: '2026-06-01T00:00:00.000Z',
+          archivedReason: 'rehomed',
+        });
+        card(id);
+        await mountPanel(id, LINKS.url, wide);
+        expect(button('Mark Momo as lost')).toBeTruthy();
+        expect(button('Make a new link')).toBeTruthy();
+        expect(button('Revoke link')).toBeTruthy();
+      });
+    });
+  }
+
+  it('restoring the pet brings the controls back; with no link, Create link', async () => {
+    const id = newPet(PASSED);
+    card(id);
+    await mountPanel(id, LINKS.none, true);
+    expect(button('Create link')).toBeNull();
+    cleanup();
+    await mem.store.update('pet', id, { archivedAt: null, archivedReason: null, passedOn: null });
+    await mountPanel(id, LINKS.none, true);
+    expect(button('Create link')).toBeTruthy();
+    expect(button('Mark Momo as lost')).toBeTruthy();
+  });
+});

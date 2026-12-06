@@ -115,6 +115,7 @@ export function CalendarRow({ demoNoteId }: { demoNoteId: string }) {
         {created ? (
           <TextField
             readOnly
+            data-copyable
             label={t('settings.calendar.address')}
             value={created.url}
             onFocus={(e) => e.currentTarget.select()}

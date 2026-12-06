@@ -11,6 +11,7 @@ import { Flow } from '../shared/Flow';
 import type { FlowPlan } from '../shared/Flow';
 import { useCan, useHouseholdId } from '../shared/permissions';
 import { useServices } from '../shared/services-context';
+import { useToastStore } from '../shared/toast';
 import { useWideScreen } from '../shared/use-wide-screen';
 import { MealPresets } from './MealPresets';
 import { ReminderSheet } from './ReminderSheet';
@@ -26,6 +27,7 @@ const byTitle = (a: Row, b: Row) =>
 /** The rows of one list: the title, when it repeats, an Edit button and the on/off switch. */
 function Rows({ rows, label, onEdit }: { rows: Row[]; label: string; onEdit: (row: Row) => void }) {
   const { health } = useServices();
+  const show = useToastStore((s) => s.show);
   const prefs = useSessionStore((s) => s.preferences);
   const canUpdateReminder = useCan('update', 'reminder');
   const canUpdateRoutine = useCan('update', 'careRoutine');
@@ -65,7 +67,11 @@ function Rows({ rows, label, onEdit }: { rows: Row[]; label: string; onEdit: (ro
                   <Switch
                     checked={active}
                     label={t('reminder.switchLabel', { name: title })}
-                    onChange={(next) => void health.update(type, record.id, { active: next })}
+                    onChange={(next) =>
+                      void health
+                        .update(type, record.id, { active: next })
+                        .catch(() => show(t('form.saveFailed')))
+                    }
                   />
                 </>
               ) : null

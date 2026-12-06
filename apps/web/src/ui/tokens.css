@@ -15,6 +15,7 @@
   --sunk: #eae8e4;
   --scrim: rgba(29, 34, 48, 0.36);
   --sbw: 236px;
+  --halo-glow: 0 0 3px 1px color-mix(in srgb, var(--warn) 40%, transparent);
   --fd: 'Fraunces', 'Fraunces Fallback', Georgia, serif;
   --fb: 'Hanken Grotesk', 'Hanken Grotesk Fallback', system-ui, sans-serif;
 }
@@ -33,6 +34,7 @@
     --bad: #f2877f;
     --sunk: #171920;
     --scrim: rgba(0, 0, 0, 0.55);
+    --halo-glow: 0 0 3px 1px color-mix(in srgb, var(--warn) 75%, transparent);
     color-scheme: dark;
   }
 }
@@ -50,5 +52,6 @@
   --bad: #f2877f;
   --sunk: #171920;
   --scrim: rgba(0, 0, 0, 0.55);
+  --halo-glow: 0 0 3px 1px color-mix(in srgb, var(--warn) 75%, transparent);
   color-scheme: dark;
 }

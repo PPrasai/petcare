@@ -2,17 +2,13 @@ import { readFileSync } from 'node:fs';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import type { Browser, Page } from '@playwright/test';
-import { addPet, signUp, waitSynced } from './support/app';
+import { addPet, api, signUp, waitSynced } from './support/app';
 
 // QA-47 and QA-48 (DIS-petcare-010 E2): a finder's scan and reply reach the owner, and the
 // public page's notice and form are accessible. Geolocation is read only on the button press.
 
 const ANDROID =
   'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36';
-
-/** The e2e API, by the app's port: 4173 → 3100 (CI), 4273 → 3200 (local config). */
-const api = (page: Page) =>
-  new URL(page.url()).port === '4273' ? 'http://127.0.0.1:3200' : 'http://127.0.0.1:3100';
 
 /** Counts calls to getCurrentPosition; with `deny`, every call fails as a refused permission. */
 function countGeolocation(deny: boolean) {

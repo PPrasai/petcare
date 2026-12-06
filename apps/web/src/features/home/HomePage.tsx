@@ -4,7 +4,7 @@ import { rankPets, summarize } from '../../application/ranking';
 import type { HomeSummary, RankedItem } from '../../application/ranking';
 import type { StoredRecord } from '../../application/ports/record-store';
 import type { TodayView } from '../../application/today';
-import { t } from '../../i18n/t';
+import { t, tn } from '../../i18n/t';
 import { Disclosure, EmptyState, Icon } from '../../ui';
 import { PetProfile } from '../pets/PetProfile';
 import type { StripPet } from '../pets/PetProfile';
@@ -12,6 +12,7 @@ import type { ProfileTab } from '../pets/profile-tabs';
 import { useCan } from '../shared/permissions';
 import { useServices } from '../shared/services-context';
 import { useToastStore } from '../shared/toast';
+import { undoAction } from '../shared/undo-action';
 import { useNow } from '../shared/use-now';
 import { useWideScreen } from '../shared/use-wide-screen';
 import { HomeDashboard, Remembered } from './HomeDashboard';
@@ -24,10 +25,7 @@ const hourIn = (now: Date, tz: string) =>
 function Lede({ summary }: { summary: HomeSummary }) {
   if (summary.kind === 'overdue') {
     const { item, more } = summary;
-    const rest =
-      more > 0
-        ? ` ${t(more === 1 ? 'home.ledeMoreOne' : 'home.ledeMoreMany', { count: more })}`
-        : '';
+    const rest = more > 0 ? ` ${tn('home.ledeMore', more)}` : '';
     return (
       <>
         <b>{t('home.ledeSubject', { pet: item.petName ?? '', task: item.title.toLowerCase() })}</b>{' '}
@@ -40,7 +38,7 @@ function Lede({ summary }: { summary: HomeSummary }) {
     const { item, count } = summary;
     return (
       <>
-        {t(count === 1 ? 'home.ledeLeftOne' : 'home.ledeLeftMany', { count })}
+        {tn('home.ledeLeft', count)}
         <b>{item.title.toLowerCase()}</b>
         {t('home.ledeFor', { pet: item.petName ?? '' })}
       </>
@@ -88,7 +86,12 @@ export function HomePage({ petId, tab }: { petId?: string; tab?: ProfileTab }) {
       const earlier = active?.done.get(item.key);
       if (already && earlier) {
         // Ticking a ticked task takes it back.
-        await today.undo(earlier);
+        try {
+          await today.undo(earlier);
+        } catch {
+          showToast(t('form.undoActionFailed'));
+          return;
+        }
         const rest = new Map(active?.done);
         rest.delete(item.key);
         if (rest.size === 0) dismissToast();
@@ -99,7 +102,7 @@ export function HomePage({ petId, tab }: { petId?: string; tab?: ProfileTab }) {
         const completion = await today.complete(householdId, item, false, new Date());
         const done = new Map(active?.done).set(item.key, completion);
         showToast(t('home.checkDone', { task: item.title, pet: petName }), {
-          undo: () => void today.undo(completion),
+          undo: undoAction(() => today.undo(completion)),
         });
         setHold({
           view: active?.view ?? view.data ?? NOTHING,

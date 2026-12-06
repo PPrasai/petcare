@@ -18,6 +18,8 @@ const steps = [
   ['repo-hygiene', 'node scripts/check-repo-hygiene.mjs'],
   ['runtime-deps', 'node scripts/check-deps.mjs'],
   ['test', 'pnpm test'],
+  // The repo scripts' own tests (node:test): fingerprint-diff (SPEC-003 5.9.1) and check-i18n (P1-6.2).
+  ['scripts-tests', 'node --test scripts/fingerprint-diff.test.mjs scripts/check-i18n.test.mjs'],
   ['e2e', hasE2e ? 'pnpm e2e' : null],
   // After e2e: it reads the production build that the e2e run just made (SPEC-002 5.4).
   ['bundle-budget', 'node scripts/check-bundle-budget.mjs'],

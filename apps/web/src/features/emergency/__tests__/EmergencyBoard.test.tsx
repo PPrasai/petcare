@@ -9,7 +9,7 @@ import type { Services } from '../../../application/services';
 import { useSessionStore } from '../../../state/session';
 import { ServicesProvider } from '../../shared/services-context';
 import { useToastStore } from '../../shared/toast';
-import { EmergencyActivity } from '../EmergencyActivity';
+import { EmergencyActivity, useComposerDrafts } from '../EmergencyActivity';
 
 // QA-50 (b), DIS-petcare-013: the composer, household notes and Hide/Show on S-33.
 afterEach(cleanup);
@@ -41,16 +41,32 @@ const api = {
   markSeen: vi.fn().mockResolvedValue(undefined),
 };
 
+/** What EmergencyPanel does: the drafts live above the activity panel, which may remount. */
+function Host({ wide, shown = true }: { wide: boolean; shown?: boolean }) {
+  const drafts = useComposerDrafts();
+  return shown ? (
+    <EmergencyActivity cardId="c1" wide={wide} drafts={drafts} newSince={null} />
+  ) : null;
+}
+
+function tree(
+  wide: boolean,
+  shown = true,
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) {
+  return (
+    <QueryClientProvider client={client}>
+      <ServicesProvider value={{ emergency: api } as unknown as Services}>
+        <Host wide={wide} shown={shown} />
+      </ServicesProvider>
+    </QueryClientProvider>
+  );
+}
+
 function mount(wide = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const invalidate = vi.spyOn(client, 'invalidateQueries');
-  render(
-    <QueryClientProvider client={client}>
-      <ServicesProvider value={{ emergency: api } as unknown as Services}>
-        <EmergencyActivity cardId="c1" wide={wide} />
-      </ServicesProvider>
-    </QueryClientProvider>,
-  );
+  render(tree(wide, true, client));
   return { invalidate };
 }
 
@@ -129,6 +145,26 @@ describe('the composer', () => {
     expect(box().value).toBe('Hello');
   });
 
+  it('returns focus to the box when Post fails and its error shows (P1-1.5)', async () => {
+    api.createNote.mockRejectedValue(new EmergencyError('offline'));
+    mount();
+    await screen.findByText('No one has opened the tag yet.');
+    fireEvent.change(box(), { target: { value: 'Hello' } });
+    screen.getByRole('button', { name: 'Post' }).focus();
+    post();
+    await screen.findByRole('alert');
+    await waitFor(() => expect(document.activeElement).toBe(box()));
+  });
+
+  it('returns focus to the box when the message is empty', async () => {
+    mount();
+    await screen.findByText('No one has opened the tag yet.');
+    screen.getByRole('button', { name: 'Post' }).focus();
+    post();
+    expect(screen.getByRole('alert').textContent).toBe('Write a message first.');
+    expect(document.activeElement).toBe(box());
+  });
+
   it('on a 404 reloads the link and the activity, so the card goes with the link', async () => {
     api.createNote.mockRejectedValue(new EmergencyError('notFound'));
     const { invalidate } = mount();
@@ -145,6 +181,24 @@ describe('the composer', () => {
     expect(screen.queryByText(/\/500$/)).toBeNull();
     fireEvent.change(box(), { target: { value: 'x'.repeat(400) } });
     expect(screen.getByText('400/500')).toBeTruthy();
+  });
+
+  it('keeps the typed text and the error when the activity panel remounts (P1-1.5)', async () => {
+    api.createNote.mockRejectedValue(new EmergencyError('boardFull'));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const view = render(tree(false, true, client));
+    await screen.findByLabelText('Leave a message for finders');
+    fireEvent.change(box(), { target: { value: 'Typed before resize' } });
+    expect((box() as HTMLElement).dataset.focus).toBe('composer');
+    post();
+    await screen.findByRole('alert');
+    view.rerender(tree(false, false, client));
+    expect(screen.queryByLabelText('Leave a message for finders')).toBeNull();
+    view.rerender(tree(false, true, client));
+    expect(
+      ((await screen.findByLabelText('Leave a message for finders')) as HTMLTextAreaElement).value,
+    ).toBe('Typed before resize');
+    expect(screen.getByRole('alert')).toBeTruthy();
   });
 
   it('is there for a caretaker', async () => {

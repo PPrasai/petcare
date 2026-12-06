@@ -7,7 +7,7 @@ import type {
   EmergencyActivity as Activity,
   EmergencySummary,
 } from '../../application/ports/emergency-api';
-import { t } from '../../i18n/t';
+import { t, tn } from '../../i18n/t';
 import { activeHousehold, useSessionStore } from '../../state/session';
 import { Banner, Button, Card, Disclosure, EmptyState, Line, SectionHeader } from '../../ui';
 import { useServices } from '../shared/services-context';
@@ -31,9 +31,19 @@ const PHONE = /^\+?[\d\s().-]{5,}$/;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function Contact({ value }: { value: string }) {
-  if (EMAIL.test(value)) return <a href={`mailto:${value}`}>{value}</a>;
-  if (PHONE.test(value)) return <a href={`tel:${value.replace(/[^+\d]/g, '')}`}>{value}</a>;
-  return <span>{value}</span>;
+  if (EMAIL.test(value))
+    return (
+      <a href={`mailto:${value}`} data-copyable>
+        {value}
+      </a>
+    );
+  if (PHONE.test(value))
+    return (
+      <a href={`tel:${value.replace(/[^+\d]/g, '')}`} data-copyable>
+        {value}
+      </a>
+    );
+  return <span data-copyable>{value}</span>;
 }
 
 /** The finder's location on OpenStreetMap; nothing loads until it is tapped. */
@@ -51,14 +61,40 @@ interface Actions {
   reply: () => void;
 }
 
-function EntryLine({ entry, now, actions }: { entry: Entry; now: Date; actions: Actions }) {
+/** The "New" label after a title (SPEC-petcare-003 5.9.2). */
+function NewPill() {
+  return (
+    <>
+      {' '}
+      <span className="pill new">{t('emergency.newPill')}</span>
+    </>
+  );
+}
+
+function EntryLine({
+  entry,
+  now,
+  actions,
+  fresh,
+}: {
+  entry: Entry;
+  now: Date;
+  actions: Actions;
+  /** A scan or reply after the news snapshot's time; notes never are. */
+  fresh: (entry: Entry) => boolean;
+}) {
   const when = <span className="muted">{relativeTime(entry.at, now)}</span>;
   if (entry.kind === 'scan') {
     return (
       <Line
-        title={t('emergency.scanTitle', {
-          device: t(`emergency.device.${entry.scan.device}`),
-        })}
+        title={
+          <>
+            {t('emergency.scanTitle', {
+              device: t(`emergency.device.${entry.scan.device}`),
+            })}
+            {fresh(entry) ? <NewPill /> : null}
+          </>
+        }
         aside={when}
       />
     );
@@ -70,7 +106,9 @@ function EntryLine({ entry, now, actions }: { entry: Entry; now: Date; actions: 
         title={t('emergency.noteTitle')}
         sub={
           <span className="reply">
-            <span className="msg">{message}</span>
+            <span className="msg" data-copyable>
+              {message}
+            </span>
           </span>
         }
         aside={when}
@@ -98,6 +136,7 @@ function EntryLine({ entry, now, actions }: { entry: Entry; now: Date; actions: 
       title={
         <>
           {t('emergency.replyTitle')}
+          {fresh(entry) ? <NewPill /> : null}
           {onBoard && hidden ? (
             <>
               {' '}
@@ -108,7 +147,11 @@ function EntryLine({ entry, now, actions }: { entry: Entry; now: Date; actions: 
       }
       sub={
         <span className="reply">
-          {message ? <span className="msg">{message}</span> : null}
+          {message ? (
+            <span className="msg" data-copyable>
+              {message}
+            </span>
+          ) : null}
           {contact ? <Contact value={contact} /> : null}
           {location ? (
             <a href={mapUrl(location)} target="_blank" rel="noopener noreferrer">
@@ -146,21 +189,49 @@ function EntryLine({ entry, now, actions }: { entry: Entry; now: Date; actions: 
   );
 }
 
+export interface ComposerDraft {
+  text: string;
+  error: string | null;
+}
+
+export interface ComposerDrafts {
+  get: (cardId: string) => ComposerDraft;
+  set: (cardId: string, patch: Partial<ComposerDraft>) => void;
+}
+
+const EMPTY_DRAFT: ComposerDraft = { text: '', error: null };
+
+/**
+ * The composer's text and error, per card, held above `Flow` by `EmergencyPanel`: a tier change
+ * that remounts the panel keeps what was typed (SPEC-petcare-003 5.9.1).
+ */
+export function useComposerDrafts(): ComposerDrafts {
+  const [drafts, setDrafts] = useState<Record<string, ComposerDraft>>({});
+  return {
+    get: (cardId) => drafts[cardId] ?? EMPTY_DRAFT,
+    set: (cardId, patch) =>
+      setDrafts((all) => ({ ...all, [cardId]: { ...(all[cardId] ?? EMPTY_DRAFT), ...patch } })),
+  };
+}
+
 /** The composer: a household note for the public board (SPEC-petcare-003 5.6.7). */
 function NoteComposer({
   cardId,
   inputRef,
+  drafts,
 }: {
   cardId: string;
   inputRef: RefObject<HTMLTextAreaElement | null>;
+  drafts: ComposerDrafts;
 }) {
   const { emergency } = useServices();
   const queries = useQueryClient();
   const showToast = useToastStore((s) => s.show);
   const id = useId();
-  const [text, setText] = useState('');
+  const { text, error } = drafts.get(cardId);
+  const setText = (value: string) => drafts.set(cardId, { text: value });
+  const setError = (value: string | null) => drafts.set(cardId, { error: value });
   const [posting, setPosting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const errorId = `${id}-error`;
   const hintId = `${id}-hint`;
   const countId = `${id}-count`;
@@ -170,6 +241,7 @@ function NoteComposer({
     const message = text.trim();
     if (!message) {
       setError(t('emergency.noteEmpty'));
+      inputRef.current?.focus();
       return;
     }
     setError(null);
@@ -187,6 +259,8 @@ function NoteComposer({
         void queries.invalidateQueries({ queryKey: ['emergency-activity', cardId] });
       } else {
         setError(t(kind === 'boardFull' ? 'emergency.boardFull' : 'emergency.noteError'));
+        // The error is about the text: focus goes back to it (the Post button is disabled while posting).
+        inputRef.current?.focus();
       }
     } finally {
       setPosting(false);
@@ -202,6 +276,7 @@ function NoteComposer({
         <textarea
           id={`${id}-note`}
           ref={inputRef}
+          data-focus="composer"
           rows={3}
           maxLength={NOTE_MAX}
           value={text}
@@ -239,7 +314,21 @@ function NoteComposer({
  * "Scans and messages" of the active link (S-33, SPEC-petcare-003 5.6.4), for every member who
  * can read the card. Refetched on focus and every minute while the screen is open.
  */
-export function EmergencyActivity({ cardId, wide }: { cardId: string; wide: boolean }) {
+export function EmergencyActivity({
+  cardId,
+  wide,
+  drafts,
+  newSince,
+}: {
+  cardId: string;
+  wide: boolean;
+  drafts: ComposerDrafts;
+  /**
+   * The news snapshot of S-33 (SPEC-petcare-003 5.9.2): a time marks the scans and replies after it
+   * "New"; `null` means nothing is new; `undefined` means it is not taken yet, so marking seen waits.
+   */
+  newSince: string | null | undefined;
+}) {
   const { emergency } = useServices();
   const now = useNow();
   const queries = useQueryClient();
@@ -276,8 +365,9 @@ export function EmergencyActivity({ cardId, wide }: { cardId: string; wide: bool
   const upToAt = newest?.at ?? null;
   // Marks seen while the page is visible (SPEC-petcare-003 5.7.2): on new data, and when a tab
   // left in the background is looked at. Errors are silent; the next refetch tries again.
+  const snapshotTaken = newSince !== undefined;
   useEffect(() => {
-    if (demo) return;
+    if (demo || !snapshotTaken) return;
     const mark = () => {
       if (document.visibilityState !== 'visible' || upTo === null || upToAt === null) return;
       const key = `${cardId}|${upTo}`;
@@ -305,7 +395,7 @@ export function EmergencyActivity({ cardId, wide }: { cardId: string; wide: bool
     mark();
     document.addEventListener('visibilitychange', mark);
     return () => document.removeEventListener('visibilitychange', mark);
-  }, [cardId, upTo, upToAt, activity.dataUpdatedAt, demo, emergency, queries]);
+  }, [cardId, upTo, upToAt, activity.dataUpdatedAt, demo, snapshotTaken, emergency, queries]);
   const reply = () => {
     const box = composer.current;
     if (!box) return;
@@ -369,6 +459,9 @@ export function EmergencyActivity({ cardId, wide }: { cardId: string; wide: bool
         })),
       ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
     : [];
+  const since = newSince ? Date.parse(newSince) : Number.NaN;
+  const fresh = (entry: Entry) =>
+    entry.kind !== 'note' && !Number.isNaN(since) && Date.parse(entry.at) > since;
   const count = activity.data?.scanCount ?? 0;
   // From 860 px the panel scrolls, so everything is listed; on a phone, 10 and then "Show all".
   const shown = wide ? entries : entries.slice(0, FIRST);
@@ -376,7 +469,7 @@ export function EmergencyActivity({ cardId, wide }: { cardId: string; wide: bool
   return (
     <Card data-area="activity">
       <SectionHeader title={t('emergency.activityTitle')} />
-      {canAct ? <NoteComposer cardId={cardId} inputRef={composer} /> : null}
+      {canAct ? <NoteComposer cardId={cardId} inputRef={composer} drafts={drafts} /> : null}
       {activity.isPending ? (
         <EmptyState busy>{t('ui.loading')}</EmptyState>
       ) : activity.isError ? (
@@ -385,21 +478,23 @@ export function EmergencyActivity({ cardId, wide }: { cardId: string; wide: bool
         <EmptyState>{t('emergency.noActivity')}</EmptyState>
       ) : (
         <>
-          <p className="muted">
-            {count === 1
-              ? t('emergency.scanCountOne')
-              : t('emergency.scanCount', { count: String(count) })}
-          </p>
+          <p className="muted">{tn('emergency.scanCount', count)}</p>
           <ul data-testid="emergency-activity">
             {shown.map((entry) => (
-              <EntryLine key={entry.key} entry={entry} now={now} actions={actions} />
+              <EntryLine key={entry.key} entry={entry} now={now} actions={actions} fresh={fresh} />
             ))}
           </ul>
           {rest.length > 0 ? (
             <Disclosure title={t('emergency.showAll')}>
               <ul>
                 {rest.map((entry) => (
-                  <EntryLine key={entry.key} entry={entry} now={now} actions={actions} />
+                  <EntryLine
+                    key={entry.key}
+                    entry={entry}
+                    now={now}
+                    actions={actions}
+                    fresh={fresh}
+                  />
                 ))}
               </ul>
             </Disclosure>

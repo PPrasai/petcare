@@ -74,6 +74,7 @@ for (const [name, tokens] of [
       });
     }
 
+    // P1-4.5: .pill.new (accent on its 14% tint) is the 'accent' case of the loop below.
     for (const tone of ['ok', 'warn', 'bad', 'accent']) {
       it(`${tone} text on its 14% pill tint is at least 4.5:1`, () => {
         expect(ratio(c(tone), mix(c(tone), c('surface'), 0.14))).toBeGreaterThanOrEqual(4.5);
@@ -119,5 +120,30 @@ describe('theme blocks', () => {
   });
   it('declares the same tokens in both themes', () => {
     for (const key of Object.keys(dark)) expect(light).toHaveProperty(key);
+  });
+});
+
+// P1-4.5 (SPEC-petcare-004 5.7.2): the halo glow is a token in every theme block.
+describe('--halo-glow', () => {
+  /** The value of --halo-glow in the rule that starts at `selector`, or undefined. */
+  function glow(selector: string): string | undefined {
+    const start = css.indexOf(selector);
+    const open = css.indexOf('{', start);
+    const close = css.indexOf('}', open);
+    return css
+      .slice(open + 1, close)
+      .match(/--halo-glow:\s*([^;]+);/)?.[1]
+      ?.trim();
+  }
+  const lightGlow = glow(':root {');
+  const darkGlow = glow(":root[data-theme='dark']");
+  const autoGlow = glow(":root:not([data-theme='light'])");
+  it('is declared in :root, the prefers-dark block and the dark theme', () => {
+    expect(lightGlow).toMatch(/^0 0 3px 1px color-mix\(in srgb, var\(--warn\) 40%, transparent\)$/);
+    expect(darkGlow).toMatch(/^0 0 3px 1px color-mix\(in srgb, var\(--warn\) 75%, transparent\)$/);
+    expect(autoGlow).toBeDefined();
+  });
+  it('has the same value in the prefers-dark block as in the dark theme', () => {
+    expect(autoGlow).toBe(darkGlow);
   });
 });

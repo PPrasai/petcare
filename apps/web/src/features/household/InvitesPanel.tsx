@@ -114,7 +114,7 @@ export function NewInviteCard({ invite, onHide }: { invite: CreatedInvite; onHid
           <Line
             title={t('household.link')}
             sub={
-              <code className="lcode" data-testid="invite-link">
+              <code className="lcode" data-testid="invite-link" data-copyable>
                 {invite.link}
               </code>
             }
@@ -122,7 +122,7 @@ export function NewInviteCard({ invite, onHide }: { invite: CreatedInvite; onHid
           <Line
             title={t('household.code')}
             sub={
-              <code className="lcode" data-testid="invite-code">
+              <code className="lcode" data-testid="invite-code" data-copyable>
                 {invite.code}
               </code>
             }

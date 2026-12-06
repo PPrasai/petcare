@@ -76,7 +76,7 @@ function mount(role: 'owner' | 'caretaker' | 'viewer' = 'owner', demo = false) {
           } as unknown as Services
         }
       >
-        <EmergencyPanel pet={pet} />
+        <EmergencyPanel pet={pet} snapshot={{ newSince: null, news: null }} />
       </ServicesProvider>
     </QueryClientProvider>,
   );

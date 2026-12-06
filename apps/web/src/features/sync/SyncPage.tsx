@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ConflictItem } from '../../application/ports/remote-api';
-import { t } from '../../i18n/t';
+import { t, tn } from '../../i18n/t';
 import { formatDate } from '../../lib/format';
 import { useConnectivityStore } from '../../state/connectivity';
 import { useSessionStore } from '../../state/session';
@@ -10,6 +10,7 @@ import { Flow } from '../shared/Flow';
 import type { FlowPlan } from '../shared/Flow';
 import { useHouseholdId } from '../shared/permissions';
 import { useServices } from '../shared/services-context';
+import { useToastStore } from '../shared/toast';
 import { useWideScreen } from '../shared/use-wide-screen';
 import { LastSyncedLine } from './LastSyncedLine';
 
@@ -22,6 +23,7 @@ const show = (value: unknown): string =>
 
 function ConflictLine({ conflict, onDone }: { conflict: ConflictItem; onDone: () => void }) {
   const { conflicts } = useServices();
+  const toast = useToastStore((s) => s.show);
   const prefs = useSessionStore((s) => s.preferences);
   const open = conflict.resolvedAt === null;
   const field = conflict.field ?? conflict.recordType;
@@ -29,6 +31,22 @@ function ConflictLine({ conflict, onDone }: { conflict: ConflictItem; onDone: ()
     conflict.reason === 'updateAfterDelete'
       ? t('conflict.updateAfterDelete')
       : `${t('conflict.kept', { value: show(conflict.keptValue) })} · ${t('conflict.replaced', { value: show(conflict.replacedValue) })}`;
+  const failed = () => toast(t('form.saveFailed'));
+  // The value goes back first; a dismiss that then fails does not undo it, so it is caught alone.
+  const restore = async () => {
+    try {
+      await conflicts.restoreValue(conflict);
+    } catch {
+      failed();
+      return;
+    }
+    try {
+      await conflicts.dismiss(conflict);
+    } catch {
+      failed();
+    }
+    onDone();
+  };
   return (
     <Line
       title={t('conflict.what', { type: conflict.recordType, field })}
@@ -48,7 +66,7 @@ function ConflictLine({ conflict, onDone }: { conflict: ConflictItem; onDone: ()
                 type="button"
                 className="linkbtn"
                 aria-label={t('conflict.restoreLabel', { field })}
-                onClick={() => void conflicts.restore(conflict).then(onDone)}
+                onClick={() => void restore()}
               >
                 {t('conflict.restore')}
               </button>
@@ -57,7 +75,7 @@ function ConflictLine({ conflict, onDone }: { conflict: ConflictItem; onDone: ()
               type="button"
               className="linkbtn"
               aria-label={t('conflict.dismissLabel', { field })}
-              onClick={() => void conflicts.dismiss(conflict).then(onDone)}
+              onClick={() => void conflicts.dismiss(conflict).then(onDone).catch(failed)}
             >
               {t('conflict.dismiss')}
             </button>
@@ -107,9 +125,7 @@ export function SyncPage() {
       ? t('sync.offline')
       : pending === 0
         ? t('sync.upToDate')
-        : pending === 1
-          ? t('sync.pendingOne')
-          : t('sync.pending', { count: pending });
+        : tn('sync.pending', pending);
 
   const history = (
     <ul>

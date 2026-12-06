@@ -10,6 +10,7 @@ import { useEmergencySummaryPoll } from '../shared/pet-flags';
 import { useDemo } from '../shared/demo';
 import { useWideScreen } from '../shared/use-wide-screen';
 import { SyncIndicator } from '../sync/SyncIndicator';
+import { useRejectedToast } from '../sync/use-rejected-toast';
 import { DemoBanner } from './DemoBanner';
 import { EMERGENCY, EXPENSES, HOME, MORE, isCurrent, openPetId } from './destinations';
 import type { Destination } from './destinations';
@@ -32,27 +33,7 @@ export function AppShell({ children }: { children?: ReactNode }): ReactNode {
   const canLog = useCan('create', 'measurement');
   const sidebar = useSidebarState();
   useEmergencySummaryPoll();
-
-  if (wide) {
-    // One grid, locked to the window: the sidebar, then the banner above the content column.
-    return (
-      <div className="app" data-sidebar={sidebar.collapsed ? 'collapsed' : 'expanded'}>
-        <a href="#content" className="skip">
-          {t('app.skipToContent')}
-        </a>
-        <div className="shell">
-          <Sidebar collapsed={sidebar.collapsed} onToggle={sidebar.toggle} />
-          {demo ? <DemoBanner /> : null}
-          <main id="content" className="main">
-            <UpdateBanner />
-            {children ?? <Outlet />}
-          </main>
-        </div>
-        <LogSheet />
-        <ToastHost />
-      </div>
-    );
-  }
+  useRejectedToast();
 
   const destinations = [HOME, EXPENSES, null, EMERGENCY, MORE];
 
@@ -83,31 +64,42 @@ export function AppShell({ children }: { children?: ReactNode }): ReactNode {
     </button>
   );
 
+  const chrome = (
+    <div className="chrome">
+      <div className="topbar">
+        <span className="brand">
+          <span className="logo">
+            <Icon name="paw" />
+          </span>
+          {t('app.name')}
+        </span>
+        {demo ? null : <SyncIndicator />}
+      </div>
+      <nav className="nav" aria-label={t('nav.main')}>
+        <div className="links">
+          {destinations.map((dest) =>
+            dest ? link(dest) : canLog ? <Fragment key="log">{logButton}</Fragment> : null,
+          )}
+        </div>
+      </nav>
+    </div>
+  );
+
+  // One tree at every width (SPEC-petcare-003 5.9.1): only the contents of slots A, B and C change,
+  // so `main` and the page under it keep their state across 860 px. On a phone the order is skip,
+  // slot A, shell, then the sheet and the toasts, as it always was.
   return (
-    <div className="app">
+    <div
+      className="app"
+      data-sidebar={wide ? (sidebar.collapsed ? 'collapsed' : 'expanded') : undefined}
+    >
       <a href="#content" className="skip">
         {t('app.skipToContent')}
       </a>
-      {demo ? <DemoBanner /> : null}
-      <div className={`shell${pathname === '/pets/new' ? ' noNav' : ''}`}>
-        <div className="chrome">
-          <div className="topbar">
-            <span className="brand">
-              <span className="logo">
-                <Icon name="paw" />
-              </span>
-              {t('app.name')}
-            </span>
-            {demo ? null : <SyncIndicator />}
-          </div>
-          <nav className="nav" aria-label={t('nav.main')}>
-            <div className="links">
-              {destinations.map((dest) =>
-                dest ? link(dest) : canLog ? <Fragment key="log">{logButton}</Fragment> : null,
-              )}
-            </div>
-          </nav>
-        </div>
+      {!wide && demo ? <DemoBanner /> : null}
+      <div className={`shell${!wide && pathname === '/pets/new' ? ' noNav' : ''}`}>
+        {wide ? <Sidebar collapsed={sidebar.collapsed} onToggle={sidebar.toggle} /> : chrome}
+        {wide && demo ? <DemoBanner /> : null}
         <main id="content" className="main">
           <UpdateBanner />
           {children ?? <Outlet />}

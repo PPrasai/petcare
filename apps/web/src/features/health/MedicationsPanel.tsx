@@ -159,8 +159,11 @@ export function MedicationsPanel({
   const canEdit = useCan('update', 'medication');
   const tap = useEditTap();
 
+  const show = useToastStore((s) => s.show);
   const log = (med: StoredRecord, slot: DoseSlot, skipped: boolean) =>
-    void health.logDose(householdId, med, slot.occurrenceAt, skipped, new Date());
+    void health
+      .logDose(householdId, med, slot.occurrenceAt, skipped, new Date())
+      .catch(() => show(t('form.saveFailed')));
 
   const rows = meds.data ?? [];
   return (

@@ -6,7 +6,7 @@ import { MEASUREMENT_KINDS } from '../../application/measurement-service';
 import { InvalidInput } from '../../application/pet-service';
 import type { Kind } from '../../application/measurement-service';
 import type { StoredRecord } from '../../application/ports/record-store';
-import { t } from '../../i18n/t';
+import { t, tn } from '../../i18n/t';
 import type { MessageKey } from '../../i18n/en';
 import { formatDate, formatMeasurement, toDisplay, toStored, unitLabel } from '../../lib/format';
 import { activeHousehold, useSessionStore } from '../../state/session';
@@ -226,10 +226,9 @@ export function MeasurementsPanel({ petId }: { petId: string }) {
       {weights.length > 1 ? (
         <div
           role="img"
-          aria-label={t('measure.chartSummary', {
+          aria-label={tn('measure.chartSummary', weights.length, {
             from: weights[0]?.date ?? '',
             to: weights.at(-1)?.date ?? '',
-            count: weights.length,
           })}
         >
           <Suspense fallback={null}>

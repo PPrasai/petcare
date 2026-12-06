@@ -176,8 +176,13 @@ const profileDetails = async (page: Page) => {
   await profile(page);
   await openDisclosure(page, 'Details');
 };
-/** Archives the named pet as "Passed away" from its profile, unless it is archived already. */
+/**
+ * Archives the named pet as "Passed away" from its profile, unless it is archived already. It starts
+ * on Home: from 860 px a profile hides Home's list (`.split .listcol`), whose rows stay in the page.
+ */
 const passAway = async (page: Page, name: string) => {
+  await page.goto('/');
+  await expect(page.getByTestId('pet-row').first()).toBeVisible();
   const row = page.getByTestId('pet-row').filter({ hasText: name });
   if ((await row.count()) === 0) return;
   await row.click();
@@ -1386,6 +1391,69 @@ export const SCREENS: Screen[] = [
       await expect(row.locator('.news')).toContainText('Location shared');
     },
   },
+  // SPEC-petcare-003 5.9.2, P1-2: the last two account states. Momo still has an unseen finder
+  // message here, and "Bean" is added (first by name) so the default pet is a real choice. Both come
+  // last, so no earlier account state has a second pet in its strip, list or sidebar.
+  {
+    id: 'S-11 news elsewhere',
+    path: '/',
+    session: 'account',
+    two: true,
+    desk: { layout: 'overview' },
+    ready: async (page) => {
+      await expect(page.getByTestId('pet-row').filter({ hasText: 'Momo' })).toBeVisible();
+    },
+    open: async (page) => {
+      const bean = page.getByTestId('pet-row').filter({ hasText: 'Bean' });
+      if ((await bean.count()) === 0) {
+        await addPet(page, 'Bean');
+        await waitSynced(page);
+        await page.getByRole('link', { name: 'Home', exact: true }).first().click();
+      }
+      await expect(bean).toBeVisible();
+      await bean.click();
+      await expect(page.getByRole('tablist')).toBeVisible();
+      await expect(page.locator('.ph').getByRole('heading', { name: 'Bean' })).toBeVisible();
+      // On a phone the strip holds Bean and Momo, and Momo's news is under it. From 860 px the
+      // strip is hidden and the sidebar carries each pet's dot.
+      const phone = (page.viewportSize()?.width ?? 0) < 860;
+      const line = page.locator('.detail > .stack a.news');
+      if (phone) {
+        await expect(page.locator('nav.strip a')).toHaveCount(2);
+        await expect(line).toHaveCount(1);
+        await expect(line).toContainText('Momo: ');
+      } else {
+        await expect(line).toHaveCount(0);
+        await expect(
+          page.getByRole('complementary', { name: 'Sidebar' }).locator('.ndot'),
+        ).toBeVisible();
+      }
+    },
+  },
+  // The Emergency tab (no ?pet=) opens Momo, who has news, not Bean, who is first by name. The
+  // hero line and the "New" pills show, and the state is reached once the seen request is done.
+  {
+    id: 'S-33 news',
+    path: '/',
+    session: 'account',
+    two: true,
+    desk: { layout: 'emergency' },
+    ready: async (page) => {
+      const row = page.getByTestId('pet-row').filter({ hasText: 'Momo' });
+      await expect(row).toBeVisible();
+      await expect(row.locator('.ndot')).toBeVisible();
+    },
+    open: async (page) => {
+      const seen = seenResponse(page);
+      await page.getByRole('link', { name: 'Emergency', exact: true }).first().click();
+      await expect(page).toHaveURL(/\/emergency$/);
+      await expect(page.getByRole('heading', { level: 2, name: 'Momo' })).toBeVisible();
+      await expect(page.locator('.emhero p.news')).toBeVisible();
+      await expect(page.locator('[data-area="activity"] .pill.new').first()).toBeVisible();
+      expect((await seen).status()).toBe(204);
+      await expect(page.locator('.emhero p.news')).toBeVisible();
+    },
+  },
   // Last in the demo: ticking a task changes the order of the pets for the states after it.
   {
     id: 'S-08',
@@ -1502,6 +1570,32 @@ export const SCREENS: Screen[] = [
       await expect(dialog.getByLabel('Date')).toBeVisible();
     },
   },
+  {
+    // SPEC-petcare-003 5.9.5 (P1-5): S-33 for a pet that passed away, by `?pet=` as the archived
+    // banner's link opens it. It leaves Pip archived, so the state after it gives Pip back.
+    id: 'S-33 passed away',
+    path: '/',
+    session: 'demo',
+    two: true,
+    desk: { layout: 'emergency' },
+    ready: async (page) => {
+      await expect(page.getByTestId('pet-row').first()).toBeVisible();
+    },
+    open: async (page) => {
+      await restoreIfArchived(page, 'Pip');
+      await passAway(page, 'Pip');
+      // The Remembered row links to the pet's profile, which carries its id.
+      await page.goto('/');
+      await openRemembered(page);
+      const href = await page.getByRole('link').filter({ hasText: 'Pip' }).getAttribute('href');
+      const id = new URL(href ?? '', page.url()).pathname.split('/').pop();
+      await page.goto(`/emergency?pet=${id}`);
+      await emergencyReady(page);
+      await expect(page.locator('.emhero h2')).toHaveText('Pip');
+      await expect(page.locator('.emhero .halo')).toHaveCount(1);
+      await expect(page.getByText('Pip has no tag link.')).toBeVisible();
+    },
+  },
   // DIS-petcare-015 F1: the update banner. Keep it last in its session: the waiting worker stays
   // in the registration, so every state after it would load with the banner.
   {
@@ -1512,6 +1606,11 @@ export const SCREENS: Screen[] = [
     ready: async (page) => {
       await expect(page.getByTestId('pet-row').first()).toBeVisible();
     },
-    open: offerUpdate,
+    open: async (page) => {
+      // `S-33 passed away` leaves Pip archived: this state has no Remembered group.
+      await restoreIfArchived(page, 'Pip');
+      await page.goto('/');
+      await offerUpdate(page);
+    },
   },
 ];

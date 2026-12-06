@@ -12,6 +12,7 @@ import { Flow } from '../shared/Flow';
 import type { FlowPlan } from '../shared/Flow';
 import { useHouseholdId } from '../shared/permissions';
 import { useServices } from '../shared/services-context';
+import { useToastStore } from '../shared/toast';
 import { useNow } from '../shared/use-now';
 import { useWideScreen } from '../shared/use-wide-screen';
 import { PetOverview } from './PetOverview';
@@ -29,6 +30,7 @@ function usePetToday(petId: string) {
   const tz = useSessionStore((s) => s.preferences.timeZone);
   const userId = useSessionStore((s) => s.user?.id ?? '');
   const now = useNow();
+  const show = useToastStore((s) => s.show);
   const view = useQuery({
     queryKey: ['today', householdId, { petId }],
     queryFn: () => today.view(householdId, { now: new Date(), tz, userId, petId }),
@@ -36,10 +38,14 @@ function usePetToday(petId: string) {
   });
   const act = (item: TodayItem, action: TaskAction) => {
     if (action === 'done' || action === 'skip') {
-      void today.complete(householdId, item, action === 'skip', new Date());
+      today
+        .complete(householdId, item, action === 'skip', new Date())
+        .catch(() => show(t('form.saveFailed')));
     } else {
       const until: SnoozeFor = action === 'snoozeHour' ? 'hour' : 'tomorrow';
-      void today.snooze(householdId, userId, item, until, new Date(), tz);
+      today
+        .snooze(householdId, userId, item, until, new Date(), tz)
+        .catch(() => show(t('form.saveFailed')));
     }
   };
   return { view: view.data, now, tz, act };
