@@ -365,6 +365,8 @@ test('Undo after each Log kind removes the record from the lists, after a reload
 
   // text: what the saved record shows in a list, checked gone below.
   const written: { text?: string; list: string }[] = [];
+  const marked = (list: string) =>
+    written.flatMap((w) => (w.list === list && w.text ? [w.text] : []));
 
   await kind('Meal');
   await sheet(page).getByLabel('Food').fill('Undo kibble');
@@ -431,12 +433,12 @@ test('Undo after each Log kind removes the record from the lists, after a reload
     await expect(page.getByRole('heading', { level: 1, name: 'Momo' })).toBeVisible();
     await page.getByRole('tab', { name: 'Health' }).click();
     await expect(page.getByTestId('activity-row')).toHaveCount(0);
-    for (const w of written.filter((x) => x.list === 'health' && x.text)) {
-      await expect(page.getByText(w.text!, { exact: false })).toHaveCount(0);
+    for (const text of marked('health')) {
+      await expect(page.getByText(text)).toHaveCount(0);
     }
     await page.goto('/expenses');
-    for (const w of written.filter((x) => x.list === 'expenses' && x.text)) {
-      await expect(page.getByText(w.text!, { exact: false })).toHaveCount(0);
+    for (const text of marked('expenses')) {
+      await expect(page.getByText(text)).toHaveCount(0);
     }
   };
   const expectServerEmpty = async () => {
