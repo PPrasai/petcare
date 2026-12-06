@@ -1,4 +1,4 @@
--- PetCare Postgres schema (CON-petcare-003 v0.5.0, normative; supersedes CON-petcare-002, expand-only deltas; v0.2.0 adds the DIS-petcare-010 emergency link, scans and replies; v0.3.0 adds the DIS-petcare-013 message board; v0.4.0 adds DIS-petcare-015 seen times; v0.5.0 adds DIS-petcare-016 health links and the passed-away date). Target: PostgreSQL 17, database "petcare".
+-- PetCare Postgres schema (CON-petcare-003 v0.7.0, normative; supersedes CON-petcare-002, expand-only deltas; v0.2.0 adds the DIS-petcare-010 emergency link, scans and replies; v0.3.0 adds the DIS-petcare-013 message board; v0.4.0 adds DIS-petcare-015 seen times; v0.5.0 adds DIS-petcare-016 health links and the passed-away date; v0.7.0 adds the medication link lists). Target: PostgreSQL 17, database "petcare".
 -- Implementation expresses this in Drizzle (apps/api/src/db/schema/*.ts); the generated migration must produce
 -- an equivalent schema (checked by the schema-diff test, SPEC §5). Better Auth's own tables (user, session,
 -- account, verification) are created by its Drizzle adapter schema and are NOT redefined here; "user".id is text.
@@ -94,7 +94,9 @@ CREATE TABLE medications (
   updated_at timestamptz NOT NULL, updated_by text NOT NULL, deleted_at timestamptz,
   pet_id uuid NOT NULL, name text NOT NULL, dose numeric(12,4), dose_unit text, schedule jsonb NOT NULL,
   prescribed_by_contact_id uuid, note text,
-  condition_id uuid
+  condition_id uuid,
+  condition_ids uuid[] NOT NULL DEFAULT '{}',
+  symptom_ids uuid[] NOT NULL DEFAULT '{}'
 );
 CREATE INDEX medications_pet_idx ON medications (pet_id);
 

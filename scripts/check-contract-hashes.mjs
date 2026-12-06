@@ -10,11 +10,11 @@ const expected = {
   'packages/contracts/samples/CON-petcare-001.samples.json':
     'b3269f263d205df13512426aaaf11de2487ea2e0559f1ab31b7d787b60aebd28',
   'packages/contracts/records.schema.json':
-    'f20c3bdd7450524918c715439584b0d9e496ac98f11700efd3be2e6949e95469',
+    '7fe8f779f414ece98b93fd2e2622a642dc773edc6f124b38de6b41e1bd85a0ff',
   'packages/contracts/schema.sql':
-    'a1e2d2a27ca3716ad09547613692453693e93455e89fc99adda3463f7288a4e0',
+    '6220581c5870dfd2c279498b40673b94325421b6a2e0c7e034079eb0add6b958',
   'packages/contracts/samples/CON-petcare-002.samples.json':
-    '65a19deca857e525d46a33accfc387fe0f3cf1ecebe531a9c50a7eb9f415531d',
+    'd4a0d57e6d228a8a785e09bef0beff271f423157587c562f5d906a8451427900',
 };
 
 let bad = 0;

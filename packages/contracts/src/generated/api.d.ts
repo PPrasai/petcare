@@ -1331,6 +1331,7 @@ export interface components {
             /** @description No occurrence earlier than this instant is generated. Clients set it to the creation or schedule-edit time */
             notBefore?: components["schemas"]["Instant"];
         } & (unknown & unknown & unknown);
+        LinkIds: components["schemas"]["Uuid"][];
         MedicationData: {
             petId: components["schemas"]["Uuid"];
             name: components["schemas"]["ShortText"];
@@ -1339,6 +1340,8 @@ export interface components {
             doseUnit?: "mg" | "ml" | "tablet" | "capsule" | "drop" | "puff" | "application" | "other" | null;
             schedule: components["schemas"]["Schedule"];
             prescribedByContactId?: components["schemas"]["NullableUuid"];
+            conditionIds?: components["schemas"]["LinkIds"];
+            symptomIds?: components["schemas"]["LinkIds"];
             note?: components["schemas"]["Note"];
             conditionId?: components["schemas"]["NullableUuid"];
         };
