@@ -7,7 +7,11 @@ import { addPet, createInvite, signUp, waitSynced } from './support/app';
 
 /** The API the page talks to, by port: 4173 → 3100 (CI), 4273 → 3200 (local config). */
 const noKeyApi = (page: Page) =>
-  new URL(page.url()).port === '4273' ? 'http://127.0.0.1:3201' : 'http://127.0.0.1:3101';
+  process.env.E2E_API_PORT
+    ? `http://127.0.0.1:${Number(process.env.E2E_API_PORT) + 1}`
+    : new URL(page.url()).port === '4273'
+      ? 'http://127.0.0.1:3201'
+      : 'http://127.0.0.1:3101';
 
 const qr = (page: Page) => page.getByRole('img', { name: 'QR code of the emergency link' });
 
