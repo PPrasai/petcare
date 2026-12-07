@@ -99,6 +99,8 @@ interface Shared {
   version: unknown;
   memory: ListMemory;
   onLoaded: () => void;
+  /** A group's rows are mounted (true) or gone (false): Back restores once every mounted group has its rows. */
+  onMounted: (mounted: boolean) => void;
   who: (id: string) => string;
   held: ReadonlyMap<string, HeldTick>;
   onCheck: (row: UpcomingRow, pet: string) => void;
@@ -213,6 +215,11 @@ function GroupBody({ mode, id, s }: { mode: ListMode; id: string; s: Shared }) {
     version: s.version,
     onPages: (pages) => s.memory.setPages(key, pages),
   });
+  const { onMounted } = s;
+  useEffect(() => {
+    onMounted(true);
+    return () => onMounted(false);
+  }, [onMounted]);
   const loadedOnce = useRef(false);
   useEffect(() => {
     if (win.loaded && !loadedOnce.current) {
@@ -427,6 +434,8 @@ export function ListPage() {
     const remember = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
+        // Until Back has put the position back, the scroll events are the browser's, not the reader's.
+        if (!restored.current) return;
         for (const { key, el } of scrollers()) {
           memory.setScroll(key, el ? el.scrollTop : window.scrollY);
         }
@@ -442,11 +451,15 @@ export function ListPage() {
       el?.removeEventListener('scroll', remember, true);
     };
   }, [scrollers, memory]);
+  const mounted = useRef(0);
+  const onMounted = useCallback((on: boolean) => {
+    mounted.current += on ? 1 : -1;
+  }, []);
   const onLoaded = useCallback(() => {
     loaded.current += 1;
     if (restored.current) return;
-    const openGroups = Object.entries(memory.open).filter(([, o]) => o).length;
-    if (loaded.current < Math.max(openGroups, 1)) return;
+    // Every open group has mounted before the first one has its rows, so this waits for all of them.
+    if (loaded.current < Math.max(mounted.current, 1)) return;
     restored.current = true;
     requestAnimationFrame(() => {
       for (const { key, el } of scrollers()) {
@@ -486,6 +499,7 @@ export function ListPage() {
     version: hold.shown,
     memory,
     onLoaded,
+    onMounted,
     who,
     held: hold.ticks,
     onCheck,

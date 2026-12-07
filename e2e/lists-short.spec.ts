@@ -11,8 +11,13 @@ const PHONE = { width: 390, height: 844 };
 const WIDE = { width: 1280, height: 800 };
 const rowsIn = (page: Page, area: string) => page.locator(`[data-area="${area}"] .task`);
 // The toast stays 5 seconds (home.spec.ts waits 10).
-const toastGone = (page: Page) =>
-  expect(page.locator('.toast')).toHaveCount(0, { timeout: 10_000 });
+// The Undo toast stays five seconds; the page clock ends the hold at once.
+const toastGone = async (page: Page) => {
+  // The timer starts once the toast is drawn.
+  await expect(page.locator('.toast')).toBeVisible();
+  await page.clock.fastForward(6_000);
+  await expect(page.locator('.toast')).toHaveCount(0);
+};
 const moreActions = (page: Page, title: string) =>
   page.getByLabel(new RegExp(`^More actions: ${title}`)).first();
 const act = async (page: Page, title: string, action: string) => {
@@ -103,7 +108,7 @@ test.describe('on a phone', () => {
     await act(page, 'Task B', 'Done');
     await expect(rows.nth(0)).toContainText('Done by you');
     await page.locator('.toast').getByRole('button', { name: 'Undo' }).click();
-    await toastGone(page);
+    await expect(page.locator('.toast')).toHaveCount(0);
     await expect(rows.nth(0)).toContainText('Task B');
     await expect(rows.nth(0)).not.toContainText('Done by you');
     await waitSynced(page);

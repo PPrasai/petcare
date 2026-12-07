@@ -97,9 +97,10 @@ test('Up next shows the next task, and the Care tab works offline', async ({ pag
   await expect(task(page, 'Brush teeth')).toHaveCount(0);
   // Who did it is on the Done list.
   await page.getByRole('link', { name: '1 done today · See all' }).click();
-  await expect(page.getByTestId('list-row').filter({ hasText: 'Brush teeth' })).toContainText(
-    'You',
-  );
+  // INC-petcare-001 Q-V: the Done row shows the activity feed's text, "Done: {title}" over "{when} · You".
+  const doneRow = page.getByTestId('list-row').filter({ hasText: 'Brush teeth' });
+  await expect(doneRow).toContainText('Done: Brush teeth');
+  await expect(doneRow).toContainText(/ · You/);
 
   await page.getByRole('link', { name: 'Home', exact: true }).first().click();
   await petLink(page, 'Biralo').first().click();

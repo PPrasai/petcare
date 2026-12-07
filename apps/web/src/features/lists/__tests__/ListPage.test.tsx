@@ -7,7 +7,7 @@ import {
   createRootRoute,
   createRouter,
 } from '@tanstack/react-router';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CareListService } from '../../../application/care-list';
 import type { ListContext, ListMode } from '../../../application/care-list';
@@ -68,8 +68,15 @@ function mount(opts: {
   url: string;
   store?: ReturnType<typeof fakeStore>;
   page?: (real: PageFn) => PageFn;
+  /** What an earlier visit left in the history entry (Q-L). */
+  lp?: {
+    open: Record<string, boolean>;
+    pages: Record<string, number>;
+    scroll: Record<string, number>;
+  };
 }) {
   freshEntry();
+  if (opts.lp) window.history.replaceState({ lp: opts.lp }, '');
   const fake = opts.store ?? fakeStore(opts.rows);
   const real = new CareListService(fake.store);
   const careList = {
@@ -188,6 +195,34 @@ describe('ListPage', () => {
       expect((router.state.location.search as { pet?: string }).pet).toBeUndefined(),
     );
     expect(screen.queryByText('This could not be loaded.')).toBeNull();
+  });
+
+  it('Back puts the scroll position back once the rows are drawn, not before and not over by the browser', async () => {
+    const scrollTo = vi.fn();
+    vi.stubGlobal('scrollTo', scrollTo);
+    let release: (() => void) | undefined;
+    const late =
+      (real: PageFn): PageFn =>
+      (...args) =>
+        new Promise((resolve) => {
+          release = () => resolve(real(...args));
+        });
+    mount({
+      rows: [momo, ...walks],
+      url: '/list?mode=done',
+      page: late,
+      lp: { open: {}, pages: {}, scroll: { window: 500 } },
+    });
+    // A scroll event the browser fires while the group has no rows must not replace the saved place.
+    await act(async () => {
+      window.dispatchEvent(new Event('scroll'));
+      await new Promise((r) => requestAnimationFrame(() => r(null)));
+    });
+    expect(scrollTo).not.toHaveBeenCalledWith(0, 500);
+    await act(async () => release?.());
+    await screen.findByText('Showing 20 of 45');
+    await waitFor(() => expect(scrollTo).toHaveBeenCalledWith(0, 500));
+    vi.unstubAllGlobals();
   });
 
   it('Show more appears only while loading, after a failed load or without auto paging', async () => {

@@ -29,8 +29,13 @@ const card = (page: Page, name: string) =>
 const openStates = (page: Page) =>
   page.locator('details.dcard').evaluateAll((els) => els.map((e) => e.hasAttribute('open')));
 // The toast stays 5 seconds (home.spec.ts waits 10).
-const toastGone = (page: Page) =>
-  expect(page.locator('.toast')).toHaveCount(0, { timeout: 10_000 });
+// The Undo toast stays five seconds; the page clock ends the hold at once.
+const toastGone = async (page: Page) => {
+  // The timer starts once the toast is drawn.
+  await expect(page.locator('.toast')).toBeVisible();
+  await page.clock.fastForward(6_000);
+  await expect(page.locator('.toast')).toHaveCount(0);
+};
 
 /** AC-209 world: two daily walks, an overdue reminder, a meal routine and an archived pet. */
 async function upcomingWorld(page: Page) {
@@ -375,6 +380,8 @@ test.describe('at 390', () => {
       await pull(page, `/list?mode=done&pet=${momo}`);
       const group = card(page, 'Last week');
       await expect(group).toBeVisible();
+      // The records arrive in pages: measure once the whole group is in.
+      await expect(group.locator('.cnt')).toHaveText('· 23');
       expect(await style('Last week')).toEqual(upnext);
       expect((upnext as string[])[1]).toBe(px);
       const geometry = () =>
@@ -468,7 +475,7 @@ test.describe('who may undo', () => {
   test.use({ viewport: PHONE, hasTouch: true });
 
   test('who may undo follows the delete permission', async ({ page, browser }) => {
-    await page.clock.setFixedTime(FIXED);
+    await page.clock.install({ time: FIXED });
     await signUp(page, 'owner');
     await addPet(page, 'Momo');
     await waitSynced(page);
@@ -485,7 +492,7 @@ test.describe('who may undo', () => {
       });
       contexts.push(ctx);
       const other = await ctx.newPage();
-      await other.clock.setFixedTime(FIXED);
+      await other.clock.install({ time: FIXED });
       await signUp(other, role.toLowerCase());
       await other.goto('/join');
       await other.getByLabel('Invite code').fill(code.toLowerCase());
@@ -524,6 +531,6 @@ test.describe('who may undo', () => {
     await viewer.goto(`/list?mode=upcoming&pet=${momo}`);
     await expect(viewer.getByTestId('list-check')).toHaveCount(0);
     for (const c of contexts) await c.close();
-    await toastGone(page);
+    await expect(page.locator('.toast')).toHaveCount(0);
   });
 });

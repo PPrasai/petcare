@@ -111,7 +111,7 @@ export async function petIds(page: Page): Promise<Record<string, string>> {
  * records of the test are then pushed with `push` and the page reloaded (`pull`) to take them in.
  */
 export async function startList(page: Page, label: string, pets: string[] = ['Momo']) {
-  await page.clock.setFixedTime(FIXED);
+  await page.clock.install({ time: FIXED });
   await signUp(page, label);
   for (const name of pets) await addPet(page, name);
   await waitSynced(page);
