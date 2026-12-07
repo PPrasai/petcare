@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { CalendarLink } from '../../application/ports/account-api';
 import { t } from '../../i18n/t';
 import { formatDate } from '../../lib/format';
@@ -16,7 +16,7 @@ import {
   ToggleRow,
 } from '../../ui';
 import { useDemo } from '../shared/demo';
-import { claimOpener } from '../shared/form-stack/opener';
+import { claimOpener, returnFocus } from '../shared/form-stack/opener';
 import { useServices } from '../shared/services-context';
 import { useToastStore } from '../shared/toast';
 
@@ -45,12 +45,15 @@ export function CalendarRow({ demoNoteId }: { demoNoteId: string }) {
   // The control that asked for the sheet. It is disabled while the link is made, so the browser
   // blurs it and has nothing to give focus back to when the sheet closes (DEF-034).
   const opener = useRef<string | undefined>(undefined);
-  const closeSheet = () => {
-    setSheet(false);
+  const closeSheet = () => setSheet(false);
+  // Refocus once the dialog has closed: while it is open the page behind it is inert and focus() does
+  // nothing. Sheet's effect (a child) has already called close() when this one runs (DEF-035).
+  useEffect(() => {
     const key = opener.current;
+    if (sheet || !key) return;
     opener.current = undefined;
-    if (key) document.querySelector<HTMLElement>(`[data-focus="${key}"]`)?.focus();
-  };
+    returnFocus(key);
+  }, [sheet]);
 
   const run = async (action: () => Promise<void>) => {
     setFailed(false);
@@ -59,6 +62,7 @@ export function CalendarRow({ demoNoteId }: { demoNoteId: string }) {
       await action();
       await client.invalidateQueries({ queryKey: ['calendar-link'] });
     } catch {
+      opener.current = undefined;
       setFailed(true);
     } finally {
       setBusy(false);

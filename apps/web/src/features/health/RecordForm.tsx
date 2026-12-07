@@ -16,7 +16,7 @@ export interface FieldSpec {
   options?: { value: string; label: string }[];
   /** A `select` field shown as a picker: `data-picker-trigger` (UQ-10); defaults to the field name. */
   focusKey?: string;
-  /** A `picker` field: the single picker of SPEC-petcare-004 5.7.4 (the `select` stays until S5). */
+  /** A `picker` field: the single picker of SPEC-petcare-004 5.7.4. */
   picker?: {
     options: PickerOption[];
     noneLabel: string;

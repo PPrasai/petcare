@@ -106,6 +106,8 @@ interface Row {
   scope?: { role: 'dialog' | 'form'; name: string };
   /** Label -> value typed before the submit. */
   fields?: Record<string, string>;
+  /** The row makes more than one field invalid; the first in DOM order must still win. */
+  two?: boolean;
   /** Other steps before the submit, inside the container. */
   before?: (scope: HTMLElement) => Promise<void> | void;
   /** The submit button, inside the container. */
@@ -212,6 +214,25 @@ const ROWS: Row[] = [
     fields: { 'Reminder name': '' },
     submit: 'Save reminder',
     invalid: 'Reminder name',
+  },
+  {
+    // Two invalid fields: the name and the cleared date. The first in DOM order gets focus (AC-163).
+    form: 'ReminderSheet (two invalid fields)',
+    ui: (
+      <ReminderSheet
+        target={{ mode: 'new', petId: PET, petName: 'Momo' }}
+        onClose={() => undefined}
+      />
+    ),
+    scope: { role: 'dialog', name: 'New reminder' },
+    fields: { 'Reminder name': '' },
+    before: async (scope) => {
+      fireEvent.click(within(scope).getByRole('button', { name: 'Once' }));
+      fireEvent.change(await within(scope).findByLabelText('Date'), { target: { value: '' } });
+    },
+    submit: 'Save reminder',
+    invalid: 'Reminder name',
+    two: true,
   },
   {
     form: 'ContactsPage',
@@ -456,6 +477,8 @@ describe('S5-5 focus on the first invalid field', () => {
       expect(alert.classList.contains('err')).toBe(true);
       // It is the first invalid field in DOM order.
       expect(scope.querySelector('[aria-invalid="true"]')).toBe(field);
+      if (row.two)
+        expect(scope.querySelectorAll('[aria-invalid="true"]').length).toBeGreaterThan(1);
     },
   );
 });

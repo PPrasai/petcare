@@ -35,12 +35,12 @@ function pickerEmpty(el: HTMLElement, entryId: string): boolean {
 }
 
 /**
- * A segmented group is empty when no button is pressed, or the pressed one is "Not set" (the blank value).
+ * A segmented group is empty when no button is pressed, or the pressed one has the blank value (`data-value=""`).
  * The "Other" button of an unknown stored value counts as a value.
  */
 function segmentedEmpty(group: HTMLElement): boolean {
   const pressed = group.querySelector('button[aria-pressed="true"]');
-  return !pressed || pressed.textContent === t('petForm.unspecified');
+  return !pressed || pressed.getAttribute('data-value') === '';
 }
 
 /** A level's first empty field in DOM order, pickers included, else its first field (UQ-10, R-PR2-22). */

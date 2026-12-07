@@ -103,13 +103,14 @@ function MemberSheet({
         </span>
         <SegmentedControl
           labelledBy={roleId}
+          disabled={busy}
           value={person.role}
           options={(['caretaker', 'viewer'] as const).map((r) => ({
             value: r,
             label: roleLabel(r),
           }))}
           onChange={(v) => {
-            if (busy) return;
+            if (busy || v === person.role) return;
             const role = v === 'viewer' ? 'viewer' : 'caretaker';
             void run(async () => {
               await households.changeRole(householdId, person.userId, role);
