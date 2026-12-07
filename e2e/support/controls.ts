@@ -37,11 +37,42 @@ export async function pick(page: Page, label: string, optionName: string | RegEx
   await expect(trigger).toBeFocused();
 }
 
-/** Types `query` in the picker and presses its "+ Add new" row; the panel closes and the child form opens. */
-export async function pickNew(page: Page, label: string, query: string): Promise<void> {
+/**
+ * Toggles each named option of a multi picker (the panel stays open between toggles), then closes the panel with
+ * its Done button and waits for the trigger to hold focus again. A name that two options share needs a RegExp.
+ */
+export async function pickMany(
+  page: Page,
+  label: string,
+  names: (string | RegExp)[],
+): Promise<void> {
+  const trigger = pickerTrigger(page, label);
+  const panel = await openPicker(page, label);
+  for (const name of names) {
+    const option = panel.getByRole('option', { name });
+    await option.click();
+    await expect(option).toHaveAttribute('aria-selected', 'true');
+    await expect(panel).toBeVisible();
+  }
+  await panel.getByRole('button', { name: 'Done' }).click();
+  await expect(panel).toBeHidden();
+  await expect(trigger).toBeFocused();
+}
+
+/**
+ * Types `query` in the picker and presses its "+ Add new" row; the panel closes and the child form opens. A picker
+ * with two such rows (For: issue, symptom) takes the row's `thing` ("symptom"); otherwise the first row.
+ */
+export async function pickNew(
+  page: Page,
+  label: string,
+  query: string,
+  thing?: string,
+): Promise<void> {
   const panel = await openPicker(page, label);
   await panel.getByRole('combobox').fill(query);
-  await panel.locator('[role="option"][data-action="add"]').first().click();
+  const rows = panel.locator('[role="option"][data-action="add"]');
+  await (thing ? rows.filter({ hasText: `Add new ${thing}` }) : rows).first().click();
   await expect(panel).toBeHidden();
 }
 
@@ -181,4 +212,57 @@ export async function segment(page: Page, label: string, option: string | RegExp
   const button = segmentGroup(page, label).getByRole('button', { name: option });
   await button.click();
   await expect(button).toHaveAttribute('aria-pressed', 'true');
+}
+
+// Health records through the page's own forms (SPEC-petcare-003 5.10.4), on a pet's Health tab.
+const healthArea = (page: Page, area: 'sym' | 'cond' | 'meds'): Locator =>
+  page.locator(`[data-area="${area}"]`);
+
+/** Adds a symptom; `partOf` is picked on the "Part of" picker. */
+export async function addSymptom(
+  page: Page,
+  description: string,
+  partOf?: string | RegExp,
+): Promise<void> {
+  await healthArea(page, 'sym').getByRole('button', { name: 'Add a symptom' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add symptom' });
+  await dialog.getByLabel('What you noticed').fill(description);
+  if (partOf) await pick(page, 'Part of', partOf);
+  await dialog.getByRole('button', { name: 'Add symptom' }).click();
+  await expect(dialog).toBeHidden();
+}
+
+/** Adds a condition (an allergy, the form's default) by name. */
+export async function addCondition(page: Page, name: string): Promise<void> {
+  await healthArea(page, 'cond').getByRole('button', { name: 'Add a condition' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add condition' });
+  await dialog.getByLabel('Condition name').fill(name);
+  await dialog.getByRole('button', { name: 'Add condition' }).click();
+  await expect(dialog).toBeHidden();
+}
+
+/** "Start an issue" from a symptom, naming the issue; the symptom becomes part of it. */
+export async function startIssue(page: Page, symptom: string, issue: string): Promise<void> {
+  await healthArea(page, 'sym')
+    .getByRole('button', { name: `Start an issue from ${symptom}` })
+    .click();
+  const dialog = page.getByRole('dialog', { name: 'Add condition' });
+  await dialog.getByLabel('Condition name').fill(issue);
+  await dialog.getByRole('button', { name: 'Add condition' }).click();
+  await expect(dialog).toBeHidden();
+}
+
+/** Adds a medication with a daily time, "For" the given options (names or RegExps of the options). */
+export async function addMedication(
+  page: Page,
+  name: string,
+  forOptions: (string | RegExp)[] = [],
+): Promise<void> {
+  await healthArea(page, 'meds').getByRole('button', { name: 'Add a medication' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add medication' });
+  await dialog.getByLabel('Medication', { exact: true }).fill(name);
+  await dialog.getByLabel('Time', { exact: true }).fill('09:00');
+  if (forOptions.length > 0) await pickMany(page, 'For', forOptions);
+  await dialog.getByRole('button', { name: 'Add medication' }).click();
+  await expect(dialog).toBeHidden();
 }

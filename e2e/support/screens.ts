@@ -1509,9 +1509,9 @@ export const SCREENS: Screen[] = [
         const dialog = dialogNamed('Add symptom')(page);
         await dialog.getByLabel('What you noticed').fill(description);
         if (partOf) {
-          await dialog
-            .getByLabel('Part of')
-            .selectOption({ label: `${partOf} (Short-term issue)` });
+          const panel = await openPickerPanel(page, 'Part of');
+          await panel.getByRole('option', { name: new RegExp(`^${partOf}`) }).click();
+          await expect(panel).toBeHidden();
         }
         await dialog.getByRole('button', { name: 'Add symptom' }).click();
         await expect(dialog).toBeHidden();
@@ -1651,6 +1651,41 @@ export const SCREENS: Screen[] = [
       const panel = await openPickerPanel(page, 'Vet or clinic');
       await panel.getByRole('combobox').fill('zzzz no such vet');
       await expect(panel.getByRole('option', { name: /Dr\.? Rai/ })).toHaveCount(0);
+    },
+  },
+  // PR 2b S3 (SPEC-petcare-003 5.10.8): the multi picker For, and the form two levels deep. Neither saves anything.
+  // The earlier `S-44 issues` state left issues and symptoms in the demo, so the panel lists options.
+  {
+    id: 'S-41 add, For open',
+    path: '/',
+    session: 'demo',
+    kind: 'overlay',
+    ready: profile,
+    open: async (page) => {
+      await profileOpener('Health', 'Add a medication', 'Add medication')(page);
+      const panel = await openPickerPanel(page, 'For');
+      await expect(panel.getByRole('option').first()).toBeVisible();
+    },
+  },
+  {
+    id: 'S-41 add, nested two deep',
+    path: '/',
+    session: 'demo',
+    kind: 'overlay',
+    ready: profile,
+    open: async (page) => {
+      await profileOpener('Health', 'Add a medication', 'Add medication')(page);
+      let panel = await openPickerPanel(page, 'For');
+      await panel.getByRole('combobox').fill('scabs');
+      await panel
+        .locator('[role="option"][data-action="add"]')
+        .filter({ hasText: 'Add new symptom' })
+        .click();
+      await expect(dialogNamed('Add symptom')(page)).toBeVisible();
+      panel = await openPickerPanel(page, 'Part of');
+      await panel.getByRole('combobox').fill('Skin disease');
+      await panel.locator('[role="option"][data-action="add"]').first().click();
+      await expect(dialogNamed('Add condition')(page)).toBeVisible();
     },
   },
   // DIS-petcare-015 F1: the update banner. Keep it last in its session: the waiting worker stays
