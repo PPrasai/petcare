@@ -81,7 +81,7 @@ console.log(`removed: ${removed.join(', ') || '(none)'}`);
 if (expectArg !== undefined) {
   const wanted = new Set(
     expectArg
-      .split(',')
+      .split(/,(?! )/)
       .map((s) => s.trim())
       .filter(Boolean),
   );
