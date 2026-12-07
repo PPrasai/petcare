@@ -20,6 +20,7 @@ import { useSaveFailure } from '../shared/save-failure';
 import { useServices } from '../shared/services-context';
 import { useToastStore } from '../shared/toast';
 import { conditionKindLabel } from './condition-kind';
+import { symptomDraft } from './drafts';
 import {
   conditionOptions,
   groupJournal,
@@ -65,12 +66,6 @@ const SYMPTOM_FIELDS: FieldSpec[] = [
   { name: 'description', label: t('symptom.description') },
   { name: 'severity', label: t('symptom.severity'), type: 'select', options: severity() },
 ];
-
-const nowLocal = () => {
-  const d = new Date();
-  d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
-  return d.toISOString().slice(0, 16);
-};
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
 
@@ -166,33 +161,11 @@ export function ConditionFormBody({ entry, cancel, complete }: StackBodyProps) {
   );
 }
 
-/** An instant as the value of a datetime-local field (the device's own time). */
-const localInstant = (iso: unknown): string => {
-  const d = new Date(String(iso));
-  if (Number.isNaN(d.getTime())) return '';
-  d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
-  return d.toISOString().slice(0, 16);
-};
-
 /** `args` of a `symptom` entry. */
 interface SymptomArgs {
   petId: string;
   recordId?: string;
 }
-
-/** What the symptom form opens with: a record's values, or a new entry (with a prefill). */
-export const symptomDraft = (
-  record?: StoredRecord,
-  prefill: Record<string, string> = {},
-): Record<string, string> =>
-  record
-    ? {
-        observedAt: localInstant(record.data.observedAt),
-        description: text(record.data.description),
-        severity: text(record.data.severity),
-        conditionId: text(record.data.conditionId),
-      }
-    : { observedAt: nowLocal(), ...prefill };
 
 /** The symptom form as a form-stack body (kind `symptom`): adds one, or changes `recordId`. */
 export function SymptomFormBody({ entry, cancel, complete }: StackBodyProps) {
@@ -225,7 +198,7 @@ export function SymptomFormBody({ entry, cancel, complete }: StackBodyProps) {
         noneLabel: t('symptom.conditionNone'),
         emptyText: t('condition.pickEmpty'),
         focusKey: `${entry.id}:conditionId`,
-        loading: !conditions.isSuccess,
+        loading: !settled,
         addNew: [
           {
             thing: t('picker.thing.issue'),

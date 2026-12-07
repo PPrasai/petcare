@@ -1,7 +1,7 @@
 import { useRef } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { t } from '../../i18n/t';
-import { Button, Picker, SelectField, Sheet, SheetHead, TextField } from '../../ui';
+import { Button, Picker, SelectField, TextField } from '../../ui';
 import type { AddAction, PickerOption } from '../../ui';
 import { useFocusInvalid } from '../shared/use-focus-invalid';
 
@@ -38,26 +38,6 @@ interface Props {
   children?: ReactNode;
   /** A child form of the stack shows Cancel after the submit button (IF-039). */
   onCancel?: () => void;
-}
-
-/** A form sheet: the heading, a close button and the form inside one modal. */
-export function RecordSheet({
-  open,
-  title,
-  onClose,
-  children,
-}: {
-  open: boolean;
-  title: string;
-  onClose: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <Sheet open={open} label={title} onClose={onClose}>
-      <SheetHead title={title} onClose={onClose} />
-      {children}
-    </Sheet>
-  );
 }
 
 /** A labelled form over plain string values. The caller converts and validates on submit. */

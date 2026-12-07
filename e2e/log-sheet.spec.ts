@@ -549,10 +549,11 @@ test('S4-2: the Log medication picker saves a pick, a typed name or a new medica
   const carprofen = logs.find((l) => l.medicationName === 'Carprofen');
   const fish = logs.find((l) => l.medicationName === 'Fish oil');
   const probiotic = logs.find((l) => l.medicationName === 'Probiotic');
-  expect(carprofen?.medicationId).toBeTruthy();
+  const medicationIdOf = (name: string) => medications.find((m) => m.data.name === name)?.id;
+  expect(carprofen?.medicationId).toBe(medicationIdOf('Carprofen'));
   expect(fish).toBeDefined();
   expect(fish?.medicationId).toBeUndefined();
-  expect(probiotic?.medicationId).toBeTruthy();
+  expect(probiotic?.medicationId).toBe(medicationIdOf('Probiotic'));
   expect(probiotic?.doseText).toBe('1 tablet');
   expect(logs).toHaveLength(3);
 });

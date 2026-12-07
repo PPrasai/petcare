@@ -4,11 +4,7 @@ import { courseEnded, doseSlots } from '../../application/health-logic';
 import type { DoseSlot } from '../../application/health-logic';
 import { InvalidInput } from '../../application/pet-service';
 import type { StoredRecord } from '../../application/ports/record-store';
-import {
-  emptyScheduleForm,
-  scheduleFromForm,
-  scheduleToForm,
-} from '../../application/schedule-form';
+import { emptyScheduleForm, scheduleFromForm } from '../../application/schedule-form';
 import type { ScheduleFormValues } from '../../application/schedule-form';
 import { t } from '../../i18n/t';
 import { formatDate } from '../../lib/format';
@@ -39,7 +35,7 @@ import { useSaveFailure } from '../shared/save-failure';
 import { useServices } from '../shared/services-context';
 import { useToastStore } from '../shared/toast';
 import { errorsFor, useHealthList, useToday } from './hooks';
-import { symptomDraft } from './ConditionsPanel';
+import { initialValues, symptomDraft } from './drafts';
 import { RecordForm } from './RecordForm';
 import type { FieldSpec } from './RecordForm';
 import { ScheduleFields } from './ScheduleFields';
@@ -60,9 +56,6 @@ const FIELDS: FieldSpec[] = [
   { name: 'note', label: t('med.note') },
 ];
 
-const text = (v: unknown): string =>
-  typeof v === 'number' || typeof v === 'string' ? String(v) : '';
-
 const strings = (draft: Record<string, unknown>): Record<string, string> =>
   Object.fromEntries(
     Object.entries(draft).filter((e): e is [string, string] => typeof e[1] === 'string'),
@@ -81,32 +74,6 @@ interface MedicationArgs {
 
 /** CON-003 `LinkIds`: at most 50 of each list. */
 const LINK_CAP = 50;
-
-/** The ids a medication is for, as the one list the "For" picker holds. */
-const forIdsOf = (record: StoredRecord): string[] => {
-  const links = forLinks(record);
-  return [...links.conditionIds, ...links.symptomIds];
-};
-
-/** What the form opens with: a record's values, or a new medication. */
-const initialValues = (today: string, record?: StoredRecord): Record<string, Json> => {
-  if (!record) return { forIds: [], schedule: emptyScheduleForm(today) as unknown as Json };
-  const stored = scheduleSchema.safeParse(record.data.schedule);
-  return {
-    ...Object.fromEntries(FIELDS.map((f) => [f.name, text(record.data[f.name])])),
-    prescribedByContactId: text(record.data.prescribedByContactId),
-    forIds: forIdsOf(record),
-    schedule: (stored.success
-      ? scheduleToForm(stored.data)
-      : emptyScheduleForm(today)) as unknown as Json,
-  };
-};
-
-/** A new medication's draft, with the name typed in a picker's query (the Log sheet's "+ Add new medication"). */
-export const newMedicationDraft = (today: string, name = ''): Record<string, Json> => ({
-  ...initialValues(today),
-  ...(name.trim() ? { name: name.trim() } : {}),
-});
 
 /** The medication form as a form-stack body (kind `medication`): adds one, or changes `recordId`. */
 export function MedicationFormBody({ entry, cancel, complete }: StackBodyProps) {
@@ -133,7 +100,8 @@ export function MedicationFormBody({ entry, cancel, complete }: StackBodyProps) 
   const failure = useSaveFailure();
   const saveOnce = useSaveOnce(entry.id);
 
-  const loaded = { conditions: conditions.isSuccess, symptoms: symptoms.isSuccess };
+  // A list that is reloading reads as loading: the picked value stays shown, not "Other".
+  const reading = (q: { isSuccess: boolean; isFetching: boolean }) => !q.isSuccess || q.isFetching;
   const options = forOptions(conditions.data ?? [], symptoms.data ?? [], forIds, (s) =>
     formatDate(String(s.data.observedAt), prefs),
   );
@@ -156,9 +124,18 @@ export function MedicationFormBody({ entry, cancel, complete }: StackBodyProps) 
     const dose = values.dose ? Number(values.dose) : undefined;
     failure.clear();
     try {
-      // Ids that name no live record are dropped; while a list loads, the stored ids stay.
+      // Ids that name no live record are dropped. Both lists are read fresh: the query data can
+      // lag a child's save (the new id is not in it yet), and the local store is the truth.
       const stored = { conditionIds: args.conditionIds ?? [], symptomIds: args.symptomIds ?? [] };
-      const links = splitForIds(forIds, conditions.data ?? [], symptoms.data ?? [], stored, loaded);
+      // A list that has not loaded yet keeps the stored ids (no read to wait on).
+      const [liveConditions, liveSymptoms] = await Promise.all([
+        conditions.isSuccess ? health.list('condition', householdId, petId) : [],
+        symptoms.isSuccess ? health.list('symptomEntry', householdId, petId) : [],
+      ]);
+      const links = splitForIds(forIds, liveConditions, liveSymptoms, stored, {
+        conditions: conditions.isSuccess,
+        symptoms: symptoms.isSuccess,
+      });
       const input = {
         name: values.name?.trim(),
         dose,
@@ -215,7 +192,7 @@ export function MedicationFormBody({ entry, cancel, complete }: StackBodyProps) 
             patch({ prescribedByContactId: typeof next === 'string' ? next : '' })
           }
           emptyText={t('contacts.pickEmpty')}
-          loading={contacts.isPending}
+          loading={contacts.isPending || contacts.isFetching}
           focusKey={`${entry.id}:prescribedByContactId`}
           addNew={[
             {
@@ -247,7 +224,7 @@ export function MedicationFormBody({ entry, cancel, complete }: StackBodyProps) 
           value={forIds}
           onChange={(next) => patch({ forIds: Array.isArray(next) ? next : [] })}
           emptyText={t('med.forEmpty')}
-          loading={!loaded.conditions || !loaded.symptoms}
+          loading={reading(conditions) || reading(symptoms)}
           max={LINK_CAP}
           focusKey={`${entry.id}:forIds`}
           addNew={[
