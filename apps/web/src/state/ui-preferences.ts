@@ -1,15 +1,16 @@
+import { THEME_MODES, type Preferences } from '@petcare/domain';
 import { create } from 'zustand';
 
-export type Theme = 'system' | 'light' | 'dark';
+export type Theme = Preferences['theme'];
 
 const KEY = 'petcare-theme';
 
 function stored(): Theme {
   try {
     const value = localStorage.getItem(KEY);
-    return value === 'light' || value === 'dark' ? value : 'system';
+    return THEME_MODES.find((mode) => mode === value) ?? 'time';
   } catch {
-    return 'system';
+    return 'time';
   }
 }
 
