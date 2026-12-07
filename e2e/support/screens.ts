@@ -1090,6 +1090,8 @@ export const SCREENS: Screen[] = [
     session: 'account',
     kind: 'overlay',
     opener: (page) => page.getByRole('button', { name: 'Turn off lost mode' }),
+    // Turning lost mode off swaps the opener for "Mark as lost" (EmergencyPanel focusNext 'lost', SPEC 5.9.1).
+    focusAfter: markLost,
     ready: heading('Emergency card'),
     open: async (page) => {
       await withLink(page);
