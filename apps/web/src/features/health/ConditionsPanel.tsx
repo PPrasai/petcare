@@ -6,9 +6,14 @@ import type { StoredRecord } from '../../application/ports/record-store';
 import { t, tn } from '../../i18n/t';
 import type { MessageKey } from '../../i18n/en';
 import { formatDate } from '../../lib/format';
+import { useFormStackStore } from '../../state/form-stack';
 import { useSessionStore } from '../../state/session';
-import { Button, Card, Disclosure, EmptyState, Line, SectionHeader } from '../../ui';
+import { Button, Card, Disclosure, EmptyState, Line, SectionHeader, SheetHead } from '../../ui';
 import { EditButton, useEditTap } from '../shared/EditButton';
+import { claimOpener } from '../shared/form-stack/opener';
+import type { StackBodyProps } from '../shared/form-stack/kinds';
+import { useSaveOnce } from '../shared/form-stack/useSaveOnce';
+import { useStackDraft } from '../shared/form-stack/useStackDraft';
 import { useCan, useCanDelete, useHouseholdId } from '../shared/permissions';
 import { useRemoval } from '../shared/removal';
 import { useSaveFailure } from '../shared/save-failure';
@@ -16,18 +21,19 @@ import { useServices } from '../shared/services-context';
 import { useToastStore } from '../shared/toast';
 import { conditionKindLabel } from './condition-kind';
 import {
+  conditionOptions,
   groupJournal,
   isResolved,
   linkOf,
-  linkOptions,
   medCountLabel,
+  medsForCondition,
   shownLink,
   symptomCountLabel,
 } from './health-links';
 import type { JournalGroup } from './health-links';
 import { useResolveCondition } from './ResolveFlow';
 import { errorsFor, useHealthList } from './hooks';
-import { RecordForm, RecordSheet } from './RecordForm';
+import { RecordForm } from './RecordForm';
 import type { FieldSpec } from './RecordForm';
 
 const severity = (): { value: string; label: string }[] => [
@@ -68,54 +74,70 @@ const nowLocal = () => {
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
 
-/** The condition form: adds one, or with `record` changes that one. */
-function ConditionForm({
-  petId,
-  record,
-  fromSymptom,
-  onClose,
-}: {
+const strings = (draft: Record<string, unknown>): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(draft).filter((e): e is [string, string] => typeof e[1] === 'string'),
+  );
+
+/** `args` of a `condition` entry. */
+interface ConditionArgs {
   petId: string;
-  record?: StoredRecord;
+  recordId?: string;
   /** Start an issue: the symptom to turn into an issue and link (SPEC-petcare-003 5.8.1). */
-  fromSymptom?: StoredRecord;
-  onClose: () => void;
-}) {
+  fromSymptomId?: string;
+  /** An edit leaves the day it was resolved as it is. */
+  resolvedOn?: string;
+}
+
+/** What the condition form opens with: a record's values, a symptom's, or a new allergy. */
+const conditionDraft = (
+  tz: string,
+  record?: StoredRecord,
+  fromSymptom?: StoredRecord,
+): Record<string, string> =>
+  record
+    ? Object.fromEntries(CONDITION_FIELDS.map((f) => [f.name, text(record.data[f.name])]))
+    : fromSymptom
+      ? {
+          kind: 'issue',
+          name: text(fromSymptom.data.description).split(/\r?\n/)[0]?.slice(0, 200) ?? '',
+          diagnosedOn: instantToLocalDate(Date.parse(text(fromSymptom.data.observedAt)), tz),
+        }
+      : { kind: 'allergy' };
+
+/** The condition form as a form-stack body (kind `condition`): adds, starts an issue, or changes one. */
+export function ConditionFormBody({ entry, cancel, complete }: StackBodyProps) {
+  const { petId, recordId, fromSymptomId, resolvedOn } = entry.args as unknown as ConditionArgs;
   const { health } = useServices();
   const householdId = useHouseholdId();
-  const tz = useSessionStore((s) => s.preferences.timeZone);
   const show = useToastStore((s) => s.show);
-  const [values, setValues] = useState<Record<string, string>>(
-    record
-      ? Object.fromEntries(CONDITION_FIELDS.map((f) => [f.name, text(record.data[f.name])]))
-      : fromSymptom
-        ? {
-            kind: 'issue',
-            name: text(fromSymptom.data.description).split(/\r?\n/)[0]?.slice(0, 200) ?? '',
-            diagnosedOn: instantToLocalDate(Date.parse(text(fromSymptom.data.observedAt)), tz),
-          }
-        : { kind: 'allergy' },
-  );
+  const [draft, patch] = useStackDraft(entry.id);
+  const values = strings(draft);
+  const edit = entry.mode === 'edit' && recordId !== undefined;
   const [errors, setErrors] = useState<Record<string, string>>({});
   const failure = useSaveFailure();
+  const saveOnce = useSaveOnce(entry.id);
   const submit = async () => {
     failure.clear();
+    const name = values.name ?? '';
     try {
-      if (record) {
-        await health.edit('condition', record.id, {
+      let id: string;
+      if (edit) {
+        await health.edit('condition', recordId, {
           ...values,
           // Resolving is a separate action; an edit leaves it as it is.
-          resolvedOn: record.data.resolvedOn,
+          resolvedOn,
         });
-        show(t('form.saved', { name: values.name ?? '' }));
-      } else if (fromSymptom) {
-        await health.startIssue(householdId, petId, fromSymptom.id, values);
-        show(t('form.added', { name: values.name ?? '' }));
+        show(t('form.saved', { name }));
+        id = recordId;
+      } else if (fromSymptomId) {
+        id = await health.startIssue(householdId, petId, fromSymptomId, values);
+        show(t('form.added', { name }));
       } else {
-        await health.add('condition', householdId, { petId, ...values });
-        show(t('form.added', { name: values.name ?? '' }));
+        id = (await health.add('condition', householdId, { petId, ...values })).id;
+        show(t('form.added', { name }));
       }
-      onClose();
+      complete({ id, label: name });
     } catch (e) {
       if (!(e instanceof InvalidInput)) {
         failure.fail(e);
@@ -124,18 +146,23 @@ function ConditionForm({
       setErrors(errorsFor(e.path, t('form.invalid')));
     }
   };
+  const title = edit ? t('condition.edit') : t('condition.add');
   return (
-    <RecordForm
-      title={record ? t('condition.edit') : t('condition.add')}
-      fields={CONDITION_FIELDS}
-      values={values}
-      errors={errors}
-      onChange={setValues}
-      onSubmit={() => void submit()}
-      submitLabel={record ? t('form.saveChanges') : t('condition.add')}
-    >
-      {failure.view}
-    </RecordForm>
+    <>
+      <SheetHead title={title} onClose={cancel} />
+      <RecordForm
+        title={title}
+        fields={CONDITION_FIELDS}
+        values={values}
+        errors={errors}
+        onChange={patch}
+        onSubmit={() => void saveOnce.once(submit)}
+        submitLabel={edit ? t('form.saveChanges') : t('condition.add')}
+        {...(entry.returnTo ? { onCancel: cancel } : {})}
+      >
+        {failure.view}
+      </RecordForm>
+    </>
   );
 }
 
@@ -147,46 +174,75 @@ const localInstant = (iso: unknown): string => {
   return d.toISOString().slice(0, 16);
 };
 
-/** The symptom form: adds one, or with `record` changes that one. */
-function SymptomForm({
-  petId,
-  record,
-  onClose,
-}: {
+/** `args` of a `symptom` entry. */
+interface SymptomArgs {
   petId: string;
-  record?: StoredRecord;
-  onClose: () => void;
-}) {
+  recordId?: string;
+}
+
+/** What the symptom form opens with: a record's values, or a new entry (with a prefill). */
+export const symptomDraft = (
+  record?: StoredRecord,
+  prefill: Record<string, string> = {},
+): Record<string, string> =>
+  record
+    ? {
+        observedAt: localInstant(record.data.observedAt),
+        description: text(record.data.description),
+        severity: text(record.data.severity),
+        conditionId: text(record.data.conditionId),
+      }
+    : { observedAt: nowLocal(), ...prefill };
+
+/** The symptom form as a form-stack body (kind `symptom`): adds one, or changes `recordId`. */
+export function SymptomFormBody({ entry, cancel, complete }: StackBodyProps) {
+  const { petId, recordId } = entry.args as unknown as SymptomArgs;
   const { health } = useServices();
   const householdId = useHouseholdId();
   const show = useToastStore((s) => s.show);
   const conditions = useHealthList('condition', petId);
-  const [values, setValues] = useState<Record<string, string>>(
-    record
-      ? {
-          observedAt: localInstant(record.data.observedAt),
-          description: text(record.data.description),
-          severity: text(record.data.severity),
-          conditionId: text(record.data.conditionId),
-        }
-      : { observedAt: nowLocal() },
-  );
+  const [draft, patch] = useStackDraft(entry.id);
+  const values = strings(draft);
+  const edit = entry.mode === 'edit' && recordId !== undefined;
   const [errors, setErrors] = useState<Record<string, string>>({});
   const failure = useSaveFailure();
+  const saveOnce = useSaveOnce(entry.id);
   // "Part of" is optional: Not linked is the default, and a link to a condition that is gone
   // shows (and saves) as Not linked.
-  const options = linkOptions(
-    conditions.data ?? [],
-    text(record?.data.conditionId),
-    t('symptom.conditionNone'),
-  );
-  // Until the conditions are loaded the stored link stands: "no match" must not wipe it.
-  const link = conditions.isSuccess
-    ? shownLink(options, values.conditionId ?? '')
-    : (values.conditionId ?? '');
+  const options = conditionOptions(conditions.data ?? [], values.conditionId ?? '');
+  // Until the conditions are loaded (and while a new one is being fetched) the stored link stands:
+  // "no match" must not wipe it.
+  const settled = conditions.isSuccess && !conditions.isFetching;
+  const link = settled ? shownLink(options, values.conditionId ?? '') : (values.conditionId ?? '');
   const fields: FieldSpec[] = [
     ...SYMPTOM_FIELDS,
-    { name: 'conditionId', label: t('symptom.condition'), type: 'select', options },
+    {
+      name: 'conditionId',
+      label: t('symptom.condition'),
+      type: 'picker',
+      picker: {
+        options,
+        noneLabel: t('symptom.conditionNone'),
+        emptyText: t('condition.pickEmpty'),
+        focusKey: `${entry.id}:conditionId`,
+        loading: !conditions.isSuccess,
+        addNew: [
+          {
+            thing: t('picker.thing.issue'),
+            onAdd: (query) => {
+              useFormStackStore.getState().open(
+                'condition',
+                { petId },
+                {
+                  draft: { kind: 'issue', ...(query.trim() ? { name: query.trim() } : {}) },
+                  returnTo: { entryId: entry.id, field: 'conditionId', multiple: false },
+                },
+              );
+            },
+          },
+        ],
+      },
+    },
   ];
   const submit = async () => {
     failure.clear();
@@ -196,14 +252,16 @@ function SymptomForm({
         conditionId: link,
         observedAt: values.observedAt ? new Date(values.observedAt).toISOString() : '',
       };
-      if (record) {
-        await health.edit('symptomEntry', record.id, input);
-        show(t('form.saved', { name: values.description ?? '' }));
+      const name = values.description ?? '';
+      if (edit) {
+        await health.edit('symptomEntry', recordId, input);
+        show(t('form.saved', { name }));
+        complete({ id: recordId, label: name });
       } else {
-        await health.add('symptomEntry', householdId, { petId, ...input });
-        show(t('form.added', { name: values.description ?? '' }));
+        const saved = await health.add('symptomEntry', householdId, { petId, ...input });
+        show(t('form.added', { name }));
+        complete({ id: saved.id, label: name });
       }
-      onClose();
     } catch (e) {
       if (!(e instanceof InvalidInput)) {
         failure.fail(e);
@@ -212,18 +270,61 @@ function SymptomForm({
       setErrors(errorsFor(e.path, t('form.invalid')));
     }
   };
+  const title = edit ? t('symptom.edit') : t('symptom.add');
   return (
-    <RecordForm
-      title={record ? t('symptom.edit') : t('symptom.add')}
-      fields={fields}
-      values={{ ...values, conditionId: link }}
-      errors={errors}
-      onChange={setValues}
-      onSubmit={() => void submit()}
-      submitLabel={record ? t('form.saveChanges') : t('symptom.add')}
-    >
-      {failure.view}
-    </RecordForm>
+    <>
+      <SheetHead title={title} onClose={cancel} />
+      <RecordForm
+        title={title}
+        fields={fields}
+        values={{ ...values, conditionId: link }}
+        errors={errors}
+        onChange={patch}
+        onSubmit={() => void saveOnce.once(submit)}
+        submitLabel={edit ? t('form.saveChanges') : t('symptom.add')}
+        {...(entry.returnTo ? { onCancel: cancel } : {})}
+      >
+        {failure.view}
+      </RecordForm>
+    </>
+  );
+}
+
+function openConditionForm(
+  petId: string,
+  tz: string,
+  record?: StoredRecord,
+  fromSymptom?: StoredRecord,
+) {
+  const opener = claimOpener();
+  useFormStackStore.getState().open(
+    'condition',
+    {
+      petId,
+      ...(record ? { recordId: record.id } : {}),
+      ...(record && typeof record.data.resolvedOn === 'string'
+        ? { resolvedOn: record.data.resolvedOn }
+        : {}),
+      ...(fromSymptom ? { fromSymptomId: fromSymptom.id } : {}),
+    },
+    {
+      mode: record ? 'edit' : 'add',
+      draft: conditionDraft(tz, record, fromSymptom),
+      ...(opener ? { opener } : {}),
+    },
+  );
+}
+
+function openSymptomForm(petId: string, record?: StoredRecord) {
+  const opener = claimOpener();
+  useFormStackStore.getState().open(
+    'symptom',
+    { petId, ...(record ? { recordId: record.id } : {}) },
+    {
+      mode: record ? 'edit' : 'add',
+      draft: symptomDraft(record),
+      ...(opener ? { opener } : {}),
+    },
   );
 }
 
@@ -240,11 +341,14 @@ export function ConditionsPanel({ petId }: { petId: string }) {
   const symptoms = useHealthList('symptomEntry', petId);
   const medications = useHealthList('medication', petId);
   const { resolve, dialog } = useResolveCondition(petId);
-  const [sheet, setSheet] = useState<{ record?: StoredRecord } | null>(null);
+  const tz = useSessionStore((s) => s.preferences.timeZone);
   const all = conditions.data ?? [];
   const rows = [...all.filter((c) => !isResolved(c)), ...all.filter(isResolved)];
-  const countFor = (list: StoredRecord[] | undefined, id: string) =>
-    (list ?? []).filter((r) => linkOf(r) === id).length;
+  // A medication counts once for each of its effective conditions (SPEC-petcare-003 5.10.4, S3-9).
+  const medCountOf = (id: string) =>
+    medsForCondition(id, medications.data ?? [], symptoms.data ?? [], all).length;
+  const symptomCountOf = (id: string) =>
+    (symptoms.data ?? []).filter((r) => linkOf(r) === id).length;
 
   return (
     <Card data-area="cond">
@@ -255,7 +359,7 @@ export function ConditionsPanel({ petId }: { petId: string }) {
               action: {
                 label: t('ui.add'),
                 ariaLabel: t('condition.addLabel'),
-                onClick: () => setSheet({}),
+                onClick: () => openConditionForm(petId, tz),
               },
             }
           : {})}
@@ -266,8 +370,8 @@ export function ConditionsPanel({ petId }: { petId: string }) {
           {rows.map((c) => {
             const name = String(c.data.name);
             const resolved = typeof c.data.resolvedOn === 'string' ? c.data.resolvedOn : null;
-            const symptomCount = countFor(symptoms.data, c.id);
-            const medCount = countFor(medications.data, c.id);
+            const symptomCount = symptomCountOf(c.id);
+            const medCount = medCountOf(c.id);
             const sub = [
               conditionKindLabel(c.data.kind) +
                 (c.data.severity
@@ -282,7 +386,9 @@ export function ConditionsPanel({ petId }: { petId: string }) {
             return (
               <Line
                 titleProps={(() => {
-                  const edit = canEdit ? tap(name, () => setSheet({ record: c })) : undefined;
+                  const edit = canEdit
+                    ? tap(name, () => openConditionForm(petId, tz, c))
+                    : undefined;
                   return { tabIndex: -1, ...edit, 'data-condition-focus': c.id };
                 })()}
                 key={c.id}
@@ -301,7 +407,7 @@ export function ConditionsPanel({ petId }: { petId: string }) {
                       </button>
                     ) : null}
                     {canEdit ? (
-                      <EditButton name={name} onClick={() => setSheet({ record: c })} />
+                      <EditButton name={name} onClick={() => openConditionForm(petId, tz, c)} />
                     ) : null}
                     {canDelete(c.createdBy) ? (
                       <Button
@@ -320,17 +426,6 @@ export function ConditionsPanel({ petId }: { petId: string }) {
         </ul>
       ) : null}
       {dialog}
-      <RecordSheet
-        open={sheet !== null}
-        title={sheet?.record ? t('condition.edit') : t('condition.add')}
-        onClose={() => setSheet(null)}
-      >
-        <ConditionForm
-          petId={petId}
-          {...(sheet?.record ? { record: sheet.record } : {})}
-          onClose={() => setSheet(null)}
-        />
-      </RecordSheet>
     </Card>
   );
 }
@@ -368,8 +463,8 @@ export function SymptomsPanel({ petId }: { petId: string }) {
   const symptoms = useHealthList('symptomEntry', petId);
   const conditions = useHealthList('condition', petId);
   const { resolve, dialog } = useResolveCondition(petId);
-  const [sheet, setSheet] = useState<{ record?: StoredRecord } | null>(null);
-  const [issueFrom, setIssueFrom] = useState<StoredRecord | null>(null);
+  const medications = useHealthList('medication', petId);
+  const tz = useSessionStore((s) => s.preferences.timeZone);
   const rows = [...(symptoms.data ?? [])].sort((a, b) =>
     String(b.data.observedAt).localeCompare(String(a.data.observedAt)),
   );
@@ -382,7 +477,7 @@ export function SymptomsPanel({ petId }: { petId: string }) {
     const description = String(s.data.description);
     return (
       <Line
-        titleProps={canEdit ? tap(date, () => setSheet({ record: s })) : undefined}
+        titleProps={canEdit ? tap(date, () => openSymptomForm(petId, s)) : undefined}
         key={s.id}
         title={description}
         sub={
@@ -396,12 +491,12 @@ export function SymptomsPanel({ petId }: { petId: string }) {
                 type="button"
                 className="linkbtn"
                 aria-label={t('symptom.startIssueLabel', { description })}
-                onClick={() => setIssueFrom(s)}
+                onClick={() => openConditionForm(petId, tz, undefined, s)}
               >
                 {t('symptom.startIssue')}
               </button>
             ) : null}
-            {canEdit ? <EditButton name={date} onClick={() => setSheet({ record: s })} /> : null}
+            {canEdit ? <EditButton name={date} onClick={() => openSymptomForm(petId, s)} /> : null}
             {canDelete(s.createdBy) ? (
               <Button
                 variant="secondary"
@@ -415,6 +510,21 @@ export function SymptomsPanel({ petId }: { petId: string }) {
         }
       />
     );
+  };
+
+  // Under each group's heading: the medications that have it as an effective condition (Q3).
+  const groupMeds = (conditionId: string) => {
+    const meds = medsForCondition(
+      conditionId,
+      medications.data ?? [],
+      symptoms.data ?? [],
+      conditions.data ?? [],
+    );
+    return meds.length > 0 ? (
+      <p className="muted">
+        {t('med.groupLine', { names: meds.map((m) => String(m.data.name)).join(', ') })}
+      </p>
+    ) : null;
   };
 
   const group = (g: JournalGroup, open: boolean) => {
@@ -438,6 +548,7 @@ export function SymptomsPanel({ petId }: { petId: string }) {
         >
           {name}
         </GroupHeading>
+        {groupMeds(g.condition.id)}
         <ul aria-label={name}>{g.symptoms.map(line)}</ul>
       </div>
     );
@@ -454,7 +565,7 @@ export function SymptomsPanel({ petId }: { petId: string }) {
               action: {
                 label: t('ui.add'),
                 ariaLabel: t('symptom.addLabel'),
-                onClick: () => setSheet({}),
+                onClick: () => openSymptomForm(petId),
               },
             }
           : {})}
@@ -484,26 +595,6 @@ export function SymptomsPanel({ petId }: { petId: string }) {
         </>
       ) : null}
       {dialog}
-      <RecordSheet
-        open={sheet !== null}
-        title={sheet?.record ? t('symptom.edit') : t('symptom.add')}
-        onClose={() => setSheet(null)}
-      >
-        <SymptomForm
-          petId={petId}
-          {...(sheet?.record ? { record: sheet.record } : {})}
-          onClose={() => setSheet(null)}
-        />
-      </RecordSheet>
-      <RecordSheet
-        open={issueFrom !== null}
-        title={t('condition.add')}
-        onClose={() => setIssueFrom(null)}
-      >
-        {issueFrom ? (
-          <ConditionForm petId={petId} fromSymptom={issueFrom} onClose={() => setIssueFrom(null)} />
-        ) : null}
-      </RecordSheet>
     </Card>
   );
 }

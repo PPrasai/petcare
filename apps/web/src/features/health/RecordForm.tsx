@@ -1,5 +1,6 @@
 import { useRef } from 'react';
 import type { FormEvent, ReactNode } from 'react';
+import { t } from '../../i18n/t';
 import { Button, Picker, SelectField, Sheet, SheetHead, TextField } from '../../ui';
 import type { AddAction, PickerOption } from '../../ui';
 import { useFocusInvalid } from '../shared/use-focus-invalid';
@@ -17,6 +18,8 @@ export interface FieldSpec {
     addNew?: AddAction[];
     /** `data-picker-trigger`: the named focus target of the form stack (UQ-10). */
     focusKey?: string;
+    /** The options are still loading: the stored value stays shown and is never wiped. */
+    loading?: boolean;
   };
   /** Sits beside the next half-width field in a two-column row. */
   half?: boolean;
@@ -33,6 +36,8 @@ interface Props {
   errors?: Record<string, string>;
   /** Extra controls placed before the submit button (for example schedule fields). */
   children?: ReactNode;
+  /** A child form of the stack shows Cancel after the submit button (IF-039). */
+  onCancel?: () => void;
 }
 
 /** A form sheet: the heading, a close button and the form inside one modal. */
@@ -65,6 +70,7 @@ export function RecordForm({
   submitLabel,
   errors = {},
   children,
+  onCancel,
 }: Props) {
   const form = useRef<HTMLFormElement>(null);
   useFocusInvalid(form, errors);
@@ -85,6 +91,7 @@ export function RecordForm({
         {...(errors[f.name] ? { error: errors[f.name] as string } : {})}
         {...(f.picker.addNew ? { addNew: f.picker.addNew } : {})}
         {...(f.picker.focusKey ? { focusKey: f.picker.focusKey } : {})}
+        {...(f.picker.loading ? { loading: true } : {})}
       />
     ) : f.type === 'select' ? (
       <SelectField
@@ -127,6 +134,11 @@ export function RecordForm({
       {rows}
       {children}
       <Button type="submit">{submitLabel}</Button>
+      {onCancel ? (
+        <Button variant="secondary" onClick={onCancel}>
+          {t('ui.cancel')}
+        </Button>
+      ) : null}
     </form>
   );
 }
