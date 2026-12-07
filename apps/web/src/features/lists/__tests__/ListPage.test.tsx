@@ -225,6 +225,50 @@ describe('ListPage', () => {
     vi.unstubAllGlobals();
   });
 
+  it('DEF-026: Back waits for a saved group whose rows come late, even beside groups that open by default', async () => {
+    const scrollTo = vi.fn();
+    vi.stubGlobal('scrollTo', scrollTo);
+    // Today opens by default (not in the saved memory); the old year was left open before.
+    const recent = rec('careLog', {
+      petId: 'p1',
+      kind: 'walk',
+      occurredAt: minutesAgo(5),
+      durationMin: 10,
+    });
+    const old = walks.map((w) => ({
+      ...w,
+      data: { ...w.data, occurredAt: (w.data.occurredAt as string).replace('2025', '2020') },
+    }));
+    let releaseOld: (() => void) | undefined;
+    const lateOld =
+      (real: PageFn): PageFn =>
+      (...args) =>
+        args[2] === 'year:2020'
+          ? new Promise((resolve) => {
+              releaseOld = () => resolve(real(...args));
+            })
+          : real(...args);
+    mount({
+      rows: [momo, recent, ...old],
+      url: '/list?mode=done',
+      page: lateOld,
+      lp: {
+        open: { 'done:year:2020': true },
+        pages: { 'done:year:2020': 3 },
+        scroll: { window: 500 },
+      },
+    });
+    // Today's row is drawn; the old year's rows are not yet.
+    await waitFor(() => expect(screen.getAllByTestId('list-row')).toHaveLength(1));
+    await act(async () => {
+      await new Promise((r) => requestAnimationFrame(() => r(null)));
+    });
+    expect(scrollTo).not.toHaveBeenCalledWith(0, 500);
+    await act(async () => releaseOld?.());
+    await waitFor(() => expect(screen.getAllByTestId('list-row')).toHaveLength(46));
+    await waitFor(() => expect(scrollTo).toHaveBeenCalledWith(0, 500));
+  });
+
   it('Show more appears only while loading, after a failed load or without auto paging', async () => {
     const url = '/list?mode=done';
     const showMore = () =>
