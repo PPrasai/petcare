@@ -69,3 +69,36 @@ test('a user changes preferences, links a calendar, exports data and deletes the
   });
   expect(again.status()).toBe(401);
 });
+
+// AC-039 (RACC-10): the theme follows the device until a manual choice is made, and the choice holds.
+test('the theme follows the device until a choice is made in Settings, and the choice holds after a reload', async ({
+  page,
+}) => {
+  const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  await page.emulateMedia({ colorScheme: 'light' });
+  await signUp(page, 'theme');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  const lightBackground = await background();
+
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect.poll(background).not.toBe(lightBackground);
+  const darkBackground = await background();
+
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await expect.poll(background).toBe(lightBackground);
+
+  // A manual choice: Dark, with the device on light.
+  await page.getByRole('link', { name: 'Settings' }).first().click();
+  await page.getByLabel('Theme').selectOption('dark');
+  await page.getByRole('button', { name: 'Save preferences' }).click();
+  await expect(page.getByText('Preferences saved.')).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect.poll(background).toBe(darkBackground);
+
+  await page.reload();
+  await expect(page.getByLabel('Theme')).toHaveValue('dark');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect.poll(background).toBe(darkBackground);
+});
