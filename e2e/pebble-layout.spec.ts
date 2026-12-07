@@ -174,8 +174,8 @@ forEachCell('layout', (cell, browser) =>
           if (!visible(el)) continue;
           const box = el.getBoundingClientRect();
           const holder = clipper(el);
-          let left = 0;
-          let right = 0;
+          let left: number;
+          let right: number;
           if (holder) {
             const room = holder.getBoundingClientRect();
             const style = getComputedStyle(holder);
