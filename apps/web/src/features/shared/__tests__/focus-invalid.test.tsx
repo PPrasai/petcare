@@ -14,6 +14,7 @@ import { MeasurementService } from '../../../application/measurement-service';
 import { PetService } from '../../../application/pet-service';
 import type { Services } from '../../../application/services';
 import { TodayService } from '../../../application/today-service';
+import { useFormStackStore } from '../../../state/form-stack';
 import { useSessionStore } from '../../../state/session';
 import { MealPresets } from '../../care/MealPresets';
 import { ReminderSheet } from '../../care/ReminderSheet';
@@ -28,6 +29,7 @@ import { MeasurementsPanel } from '../../pets/MeasurementsPanel';
 import { PetForm } from '../../pets/PetForm';
 import { PetOverview } from '../../pets/PetOverview';
 import { emptyPetForm } from '../../../application/pet-form';
+import { FormStackHost } from '../form-stack/FormStackHost';
 import { ServicesProvider } from '../services-context';
 import { useToastStore } from '../toast';
 
@@ -35,7 +37,16 @@ vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, to }: { children?: ReactNode; to: string }) => <a href={to}>{children}</a>,
   useNavigate: () => vi.fn(),
   useSearch: () => ({}),
-  useLocation: () => ({ pathname: '/' }),
+  useLocation: (options?: { select?: (l: unknown) => unknown }) => {
+    const location = { pathname: '/', searchStr: '', href: '/' };
+    return options?.select ? options.select(location) : location;
+  },
+  // The form stack's host (the forms open through it) reads the router's history and location.
+  useRouter: () => ({
+    navigate: vi.fn(),
+    history: { push: vi.fn(), back: vi.fn() },
+    state: { location: { pathname: '/', searchStr: '', href: '/' } },
+  }),
 }));
 
 // QA-68 (SPEC-petcare-003 5.10.6 S5-5, UQ-17): one row per form that can show a field error. A submit
@@ -49,11 +60,21 @@ beforeAll(() => {
   HTMLDialogElement.prototype.close = function close() {
     this.removeAttribute('open');
   };
+  // jsdom has no popover API either; the picker's panel stands in as a block shown on demand.
+  HTMLElement.prototype.showPopover = function showPopover() {
+    this.style.display = 'block';
+  };
+  HTMLElement.prototype.hidePopover = function hidePopover() {
+    this.style.display = '';
+  };
 });
 beforeEach(() => {
   useToastStore.getState().dismiss();
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  useFormStackStore.getState().clear();
+});
 
 const HOUSEHOLD = 'h1';
 const PET = '11111111-1111-4111-8111-111111111111';
@@ -148,7 +169,10 @@ async function mount(row: Row) {
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
-      <ServicesProvider value={servicesOn(mem.store)}>{row.ui}</ServicesProvider>
+      <ServicesProvider value={servicesOn(mem.store)}>
+        {row.ui}
+        <FormStackHost />
+      </ServicesProvider>
     </QueryClientProvider>,
   );
 }
