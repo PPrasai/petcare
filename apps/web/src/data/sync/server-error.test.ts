@@ -44,8 +44,8 @@ describe('sync server errors', () => {
       'fetch',
       vi.fn(async () => new Response(null, { status: 500 })),
     );
-    await expect(
-      createSyncRemote().push({ mutations: [] } as never),
-    ).rejects.toBeInstanceOf(ServerError);
+    await expect(createSyncRemote().push({ mutations: [] } as never)).rejects.toBeInstanceOf(
+      ServerError,
+    );
   });
 });
