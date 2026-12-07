@@ -8,6 +8,7 @@ import {
   signUp,
   waitSynced,
 } from './support/app';
+import { pick } from './support/controls';
 
 // A real 1x1 PNG, so the server's content sniffing accepts it.
 const PNG = Buffer.from(
@@ -104,7 +105,7 @@ test('every record type works offline, survives a reload, and syncs when back on
   await page.getByRole('button', { name: 'Add a medication' }).click();
   await page.getByLabel('Medication', { exact: true }).fill('Amoxicillin');
   await page.getByLabel('Dose', { exact: true }).fill('5');
-  await page.getByLabel('Dose unit').selectOption('mg');
+  await pick(page, 'Dose unit', 'mg');
   await page.getByLabel('Time', { exact: true }).fill('09:00');
   await page.getByRole('button', { name: 'Add medication' }).click();
   await expect(page.getByText('Amoxicillin').first()).toBeVisible();
@@ -141,7 +142,7 @@ test('every record type works offline, survives a reload, and syncs when back on
     .getByLabel('Choose a file')
     .setInputFiles({ name: 'card.png', mimeType: 'image/png', buffer: PNG });
   await page.getByLabel('Title').fill('Insurance card');
-  await page.getByLabel('Category').selectOption('insurance');
+  await pick(page, 'Category', 'Insurance');
   await page.getByRole('button', { name: 'Add document' }).click();
   await expect(page.getByRole('listitem').filter({ hasText: 'Insurance card' })).toContainText(
     'waiting to upload',

@@ -6,7 +6,8 @@ import type { FormKind, StackEntry } from '../../../state/form-stack';
 import { Sheet } from '../../../ui';
 import { kindBodies } from './kinds';
 
-const FIELDS = 'input:not([type="hidden"]), select, textarea, [data-picker-trigger]';
+const SEGMENTED = '.seg[role="group"]';
+const FIELDS = `input:not([type="hidden"]), select, textarea, [data-picker-trigger], ${SEGMENTED}`;
 
 /** The dialog's name for each form: the same words the sheet had before the stack. */
 const TITLES: Record<FormKind, { add: MessageKey; edit: MessageKey }> = {
@@ -33,6 +34,15 @@ function pickerEmpty(el: HTMLElement, entryId: string): boolean {
   );
 }
 
+/**
+ * A segmented group is empty when no button is pressed, or the pressed one is "Not set" (the blank value).
+ * The "Other" button of an unknown stored value counts as a value.
+ */
+function segmentedEmpty(group: HTMLElement): boolean {
+  const pressed = group.querySelector('button[aria-pressed="true"]');
+  return !pressed || pressed.textContent === t('petForm.unspecified');
+}
+
 /** A level's first empty field in DOM order, pickers included, else its first field (UQ-10, R-PR2-22). */
 function focusFirstField(root: HTMLElement, entryId: string) {
   const fields = [...root.querySelectorAll<HTMLElement>(FIELDS)].filter((el) => !el.hidden);
@@ -40,9 +50,12 @@ function focusFirstField(root: HTMLElement, entryId: string) {
     if (el.hasAttribute('data-picker-trigger')) return pickerEmpty(el, entryId);
     if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) return el.value === '';
     if (el instanceof HTMLSelectElement) return el.value === '';
+    if (el.matches(SEGMENTED)) return segmentedEmpty(el);
     return false;
   });
-  (empty ?? fields[0])?.focus();
+  // A group cannot take focus: its first button does (UQ-17 puts the error mark there too).
+  const target = empty ?? fields[0];
+  (target?.matches(SEGMENTED) ? target.querySelector('button') : target)?.focus();
 }
 
 /**

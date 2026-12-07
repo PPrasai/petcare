@@ -10,6 +10,7 @@ import {
   pickMany,
   pickNew,
   pickerTrigger,
+  segmentGroup,
   startIssue,
 } from './support/controls';
 
@@ -46,7 +47,9 @@ test('an issue groups symptoms, a medication is for it, resolving ends it', asyn
   // Start an issue from the first one.
   await sym.getByRole('button', { name: 'Start an issue from Scratching the left ear' }).click();
   const issue = page.getByRole('dialog', { name: 'Add condition' });
-  await expect(issue.getByLabel('Type')).toHaveValue('issue');
+  await expect(
+    segmentGroup(issue, 'Type').getByRole('button', { name: 'Short-term issue' }),
+  ).toHaveAttribute('aria-pressed', 'true');
   await expect(issue.getByLabel('Condition name')).toHaveValue('Scratching the left ear');
   await issue.getByRole('button', { name: 'Add condition' }).click();
   await expect(issue).toBeHidden();
@@ -152,15 +155,21 @@ async function twoDeep(page: Page, focus: boolean): Promise<void> {
   await pickNew(page, 'For', 'scabs', 'symptom');
   const symptom = page.getByRole('dialog', { name: 'Add symptom' });
   await expect(symptom).toBeVisible();
-  // The date and the description (the typed words) are filled: the first empty field is Severity.
-  if (focus) await expect(focusedIn(symptom)).toHaveAccessibleName(/^Symptom severity$/);
+  // The date and the description (the typed words) are filled: the first empty field is Severity, a segmented
+  // group, whose first button holds focus.
+  if (focus)
+    await expect(
+      segmentGroup(symptom, 'Symptom severity').getByRole('button').first(),
+    ).toBeFocused();
   await expect(symptom.getByLabel('What you noticed')).toHaveValue('scabs');
 
   await pickNew(page, 'Part of', 'Skin disease');
   const issue = page.getByRole('dialog', { name: 'Add condition' });
   await expect(issue).toBeVisible();
-  // Type (issue) and the name are filled: the first empty field is Severity.
-  if (focus) await expect(focusedIn(issue)).toHaveAccessibleName(/^Severity$/);
+  // Type (issue) and the name are filled: the first empty field is Severity, a segmented
+  // group, whose first button holds focus.
+  if (focus)
+    await expect(segmentGroup(issue, 'Severity').getByRole('button').first()).toBeFocused();
   await expect(issue.getByLabel('Condition name')).toHaveValue('Skin disease');
   await issue.getByRole('button', { name: 'Add condition' }).click();
   await expect(issue).toBeHidden();

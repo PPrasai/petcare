@@ -51,7 +51,11 @@ const FIELDS: FieldSpec[] = [
     label: t('med.doseUnit'),
     type: 'select',
     half: true,
-    options: [{ value: '', label: '' }, ...UNITS.map((u) => ({ value: u, label: u }))],
+    focusKey: 'med-dose-unit',
+    options: [
+      { value: '', label: t('petForm.unspecified') },
+      ...UNITS.map((u) => ({ value: u, label: u })),
+    ],
   },
   { name: 'note', label: t('med.note') },
 ];

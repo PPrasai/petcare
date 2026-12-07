@@ -1,5 +1,6 @@
 import { expect, test } from './support/test';
 import { addPet, signUp, waitSynced } from './support/app';
+import { segment, segmentGroup } from './support/controls';
 
 // CAP-19 / CAP-20 / CAP-08 / CAP-02: preferences, calendar link, sign-in methods, export, delete.
 test('a user changes preferences, links a calendar, exports data and deletes the account', async ({
@@ -11,13 +12,15 @@ test('a user changes preferences, links a calendar, exports data and deletes the
   await page.getByRole('link', { name: 'Settings' }).first().click();
 
   // Preferences are saved to the server and applied at once (theme) and after a reload.
-  await page.getByLabel('Weight unit').selectOption('lb');
+  await segment(page, 'Weight unit', 'Pounds (lb)');
   await page.getByLabel('Theme').selectOption('dark');
   await page.getByRole('button', { name: 'Save preferences' }).click();
   await expect(page.getByText('Preferences saved.')).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await page.reload();
-  await expect(page.getByLabel('Weight unit')).toHaveValue('lb');
+  await expect(
+    segmentGroup(page, 'Weight unit').getByRole('button', { name: 'Pounds (lb)' }),
+  ).toHaveAttribute('aria-pressed', 'true');
   const me = await (await page.request.get('/api/me')).json();
   expect(me.preferences.weightUnit).toBe('lb');
 

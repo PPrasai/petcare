@@ -2,6 +2,7 @@ import { expect, test } from './support/test';
 import type { Page } from './support/test';
 import { addPet, createInvite, signUp, uniqueEmail, waitSynced } from './support/app';
 import { appBaseURL } from './support/base-url';
+import { pickerTrigger, segment } from './support/controls';
 
 const octet = () => Math.floor(Math.random() * 250) + 1;
 
@@ -62,14 +63,13 @@ test('an owner invites a member by link; roles, transfer and leaving work', asyn
 
   // The guest now belongs to two households and can switch between them.
   await guest.getByRole('link', { name: 'Household', exact: true }).click();
-  await expect(guest.getByLabel('Household', { exact: true })).toBeVisible();
+  await expect(pickerTrigger(guest, 'Household')).toBeVisible();
 
   // The owner sees the new member and makes them a viewer, then transfers ownership.
   await page.reload();
   await expect(page.getByRole('listitem').filter({ hasText: 'guest Person' })).toBeVisible();
   await page.getByRole('button', { name: 'Manage guest Person' }).click();
-  await page.getByLabel('Role of guest Person').selectOption('viewer');
-  await expect(page.getByLabel('Role of guest Person')).toHaveValue('viewer');
+  await segment(page, 'Role of guest Person', 'Viewer');
   await expect(page.locator('.toast')).toContainText('guest Person is now a viewer');
   await page.getByRole('button', { name: 'Make guest Person the owner' }).click();
   await page.getByRole('button', { name: 'Transfer ownership' }).click();

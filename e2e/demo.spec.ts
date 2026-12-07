@@ -1,6 +1,7 @@
 import { expect, test } from './support/test';
 import type { Page } from './support/test';
 import { createInvite, openDisclosure } from './support/app';
+import { segment } from './support/controls';
 
 const SKIP_STORES = new Set(['outbox', 'meta', 'problems', 'conflicts', 'pendingFiles']);
 
@@ -186,7 +187,7 @@ test('demo household: roles, invites, removal and rename work on the device and 
   await page.getByRole('button', { name: 'Manage Sam' }).click();
   const manage = page.getByRole('dialog', { name: 'Sam' });
   await expect(manage.getByRole('button', { name: /^Make Sam the owner/ })).toHaveCount(0);
-  await manage.getByLabel('Role of Sam').selectOption('viewer');
+  await segment(page, 'Role of Sam', 'Viewer');
   await page.keyboard.press('Escape');
   await expect(member('Sam')).toContainText('Viewer');
 

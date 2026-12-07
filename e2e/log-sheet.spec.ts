@@ -320,7 +320,7 @@ test('"remind me again" adds a once reminder of the right category', async ({ pa
   await openSheet(page);
   await sheet(page).getByRole('button', { name: 'Grooming', exact: true }).first().click();
   await sheet(page).getByRole('button', { name: 'Bath', exact: true }).click();
-  await sheet(page).getByLabel('Remind me again (optional)').selectOption('In 1 week');
+  await pick(page, 'Remind me again (optional)', 'In 1 week');
   await sheet(page).getByRole('button', { name: 'Save grooming' }).click();
   await expect(toast(page, 'Reminder set for')).toBeVisible();
 

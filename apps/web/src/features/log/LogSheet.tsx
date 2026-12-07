@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { LOG_EXPENSE_CATEGORIES, LOG_EXPENSE_MORE } from '../../application/log-service';
 import type { LogKind } from '../../application/log-service';
@@ -16,6 +16,7 @@ import { isAllowedFile } from '../files/FilePicker';
 import { PetAvatar } from '../shared/PetAvatar';
 import { useHouseholdId } from '../shared/permissions';
 import { useSaveFailure } from '../shared/save-failure';
+import { useFocusInvalid } from '../shared/use-focus-invalid';
 import { useServices } from '../shared/services-context';
 import { useToastStore } from '../shared/toast';
 import { undoAction } from '../shared/undo-action';
@@ -38,6 +39,8 @@ const KINDS: { kind: LogKind; icon: IconName }[] = [
 
 const QUICK_NOTES = ['limping', 'notEating', 'vomiting', 'itching', 'lowEnergy'] as const;
 const STEP = 0.1;
+/** No field is invalid (a stable value, so the focus hook runs only after a failed submit). */
+const NO_ERRORS = {};
 const DEFAULT_KG = 10;
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
@@ -100,8 +103,11 @@ function NoteForm({ petId, petName, done }: FormProps) {
   const { log } = useServices();
   const householdId = useHouseholdId();
   const [text, setText] = useState('');
-  const [error, setError] = useState('');
+  const [error, setError] = useState<{ message: string } | null>(null);
+  const form = useRef<HTMLFormElement>(null);
+  useFocusInvalid(form, error ?? NO_ERRORS);
   const id = useId();
+  const errorId = `${id}-error`;
 
   const failure = useSaveFailure();
   const save = async (event: FormEvent) => {
@@ -118,12 +124,12 @@ function NoteForm({ petId, petName, done }: FormProps) {
         failure.fail(e);
         return;
       }
-      setError(t('log.note.error'));
+      setError({ message: t('log.note.error') });
     }
   };
 
   return (
-    <form onSubmit={(e) => void save(e)} className="stack" style={{ gap: 14 }}>
+    <form ref={form} onSubmit={(e) => void save(e)} className="stack" style={{ gap: 14 }}>
       <div className="tags" role="group" aria-label={t('log.note.quickLabel')}>
         {QUICK_NOTES.map((q) => (
           <Chip
@@ -147,14 +153,16 @@ function NoteForm({ petId, petName, done }: FormProps) {
           rows={3}
           placeholder={t('log.note.placeholder')}
           value={text}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? errorId : undefined}
           onChange={(e) => setText(e.target.value)}
         />
+        {error ? (
+          <p id={errorId} className="err" role="alert">
+            {error.message}
+          </p>
+        ) : null}
       </div>
-      {error ? (
-        <p className="err" role="alert">
-          {error}
-        </p>
-      ) : null}
       {failure.view}
       <Button type="submit">{t('log.note.save')}</Button>
     </form>
@@ -168,7 +176,9 @@ function ExpenseForm({ petId, petName, done }: FormProps) {
   const [amount, setAmount] = useState('');
   const [category, setCategory] = useState<string>(LOG_EXPENSE_CATEGORIES[0]);
   const [more, setMore] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<{ message: string } | null>(null);
+  const form = useRef<HTMLFormElement>(null);
+  useFocusInvalid(form, error ?? NO_ERRORS);
   const moreId = useId();
   const showMore = more || (LOG_EXPENSE_MORE as readonly string[]).includes(category);
 
@@ -191,12 +201,12 @@ function ExpenseForm({ petId, petName, done }: FormProps) {
         failure.fail(e);
         return;
       }
-      setError(t('log.expense.error'));
+      setError({ message: t('log.expense.error') });
     }
   };
 
   return (
-    <form onSubmit={(e) => void save(e)} className="stack" style={{ gap: 14 }}>
+    <form ref={form} onSubmit={(e) => void save(e)} className="stack" style={{ gap: 14 }}>
       <TextField
         label={t('log.expense.amount')}
         type="number"
@@ -206,7 +216,7 @@ function ExpenseForm({ petId, petName, done }: FormProps) {
         placeholder={t('log.expense.placeholder')}
         value={amount}
         onChange={(e) => setAmount(e.target.value)}
-        error={error || undefined}
+        error={error?.message}
       />
       <div className="tags" role="group" aria-label={t('expenses.category')}>
         {LOG_EXPENSE_CATEGORIES.map((c) => (
@@ -246,6 +256,8 @@ function VetForm({ petId, petName, done }: FormProps) {
   const [reason, setReason] = useState('');
   const [cost, setCost] = useState('');
   const [error, setError] = useState<{ field: 'reason' | 'cost'; message: string } | null>(null);
+  const form = useRef<HTMLFormElement>(null);
+  useFocusInvalid(form, error ?? NO_ERRORS);
 
   const failure = useSaveFailure();
   const save = async (event: FormEvent) => {
@@ -271,7 +283,7 @@ function VetForm({ petId, petName, done }: FormProps) {
   };
 
   return (
-    <form onSubmit={(e) => void save(e)} className="stack" style={{ gap: 14 }}>
+    <form ref={form} onSubmit={(e) => void save(e)} className="stack" style={{ gap: 14 }}>
       <TextField
         label={t('log.vet.reason')}
         autoComplete="off"

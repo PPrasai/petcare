@@ -119,11 +119,19 @@ const CASES: Case[] = [
       await openDetails(page);
       await page.getByRole('button', { name: 'Archive pet' }).click();
       const dialog = page.getByRole('dialog', { name: 'Archive Momo?' });
-      await dialog.getByLabel('Reason').selectOption({ label: 'Passed away' });
+      const passedAway = dialog
+        .getByRole('group', { name: 'Reason', exact: true })
+        .getByRole('button', { name: 'Passed away' });
+      await passedAway.click();
+      await expect(passedAway).toHaveAttribute('aria-pressed', 'true');
       return dialog;
     },
     kept: async (d) => {
-      await expect(d.getByLabel('Reason')).toHaveValue('deceased');
+      await expect(
+        d
+          .getByRole('group', { name: 'Reason', exact: true })
+          .getByRole('button', { name: 'Passed away' }),
+      ).toHaveAttribute('aria-pressed', 'true');
     },
   },
   {

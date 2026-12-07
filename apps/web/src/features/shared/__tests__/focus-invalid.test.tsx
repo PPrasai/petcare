@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { useEffect } from 'react';
 import type { ReactElement, ReactNode } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_PREFERENCES } from '@petcare/domain';
@@ -22,7 +23,14 @@ import { ContactsPage } from '../../contacts/ContactsPage';
 import { DocumentsPanel } from '../../documents/DocumentsPanel';
 import { EmergencyCardSheet } from '../../emergency/EmergencyCardSheet';
 import { AddExpenseSheet } from '../../expenses/AddExpenseSheet';
-import { ConditionsPanel } from '../../health/ConditionsPanel';
+import { ConditionsPanel, SymptomsPanel } from '../../health/ConditionsPanel';
+import { MedicationsPanel } from '../../health/MedicationsPanel';
+import { VaccinationsPanel } from '../../health/VaccinationsPanel';
+import { VisitsPanel } from '../../health/VisitsPanel';
+import { GroomingForm, MealForm, MedicationForm } from '../../log/CareForms';
+import { LogSheet } from '../../log/LogSheet';
+import { useLogSheetStore } from '../../log/log-sheet';
+import type { LogKind } from '../../../application/log-service';
 import { memoryStore } from '../../health/__tests__/memory-store';
 import { AddPetWizard } from '../../pets/AddPetWizard';
 import { MeasurementsPanel } from '../../pets/MeasurementsPanel';
@@ -104,6 +112,17 @@ interface Row {
   submit: string;
   /** The label of the field that must hold the error and the focus. */
   invalid: string;
+  /** Finds the invalid field when it has no label of its own (a chip of a group). */
+  find?: (scope: HTMLElement) => Promise<HTMLElement>;
+}
+
+/** Opens the Log sheet on a form, as the shell does. */
+function LogSheetOn({ kind }: { kind: LogKind }) {
+  useEffect(() => {
+    useLogSheetStore.getState().open({ petId: PET, kind });
+    return () => useLogSheetStore.getState().close();
+  }, [kind]);
+  return <LogSheet />;
 }
 
 function servicesOn(store: ReturnType<typeof memoryStore>['store']): Services {
@@ -296,9 +315,13 @@ const ROWS: Row[] = [
     ),
     open: 'Archive pet',
     scope: { role: 'dialog', name: 'Archive Momo?' },
-    before: (scope) => {
-      fireEvent.change(within(scope).getByLabelText('Reason'), { target: { value: 'deceased' } });
-      fireEvent.change(within(scope).getByLabelText('Date'), { target: { value: '' } });
+    before: async (scope) => {
+      fireEvent.click(
+        within(within(scope).getByRole('group', { name: 'Reason' })).getByRole('button', {
+          name: 'Passed away',
+        }),
+      );
+      fireEvent.change(await within(scope).findByLabelText('Date'), { target: { value: '' } });
     },
     submit: 'Archive',
     invalid: 'Date',
@@ -318,6 +341,84 @@ const ROWS: Row[] = [
     fields: { Food: '' },
     submit: 'Save preset',
     invalid: 'Food',
+  },
+  // ---- The Log sheet's forms (CareForms, LogSheet) and the form-stack bodies -------------------
+  {
+    form: 'MealForm',
+    ui: <MealForm petId={PET} petName="Momo" done={() => undefined} />,
+    submit: 'Save meal',
+    invalid: 'Food',
+  },
+  {
+    form: 'GroomingForm',
+    ui: <GroomingForm petId={PET} petName="Momo" done={() => undefined} />,
+    submit: 'Save grooming',
+    invalid: 'Bath',
+    find: (scope) => within(scope).findByRole('button', { name: 'Bath' }),
+  },
+  {
+    form: 'MedicationForm',
+    ui: <MedicationForm petId={PET} petName="Momo" done={() => undefined} />,
+    submit: 'Save medication',
+    invalid: 'Medication',
+    find: (scope) => within(scope).findByRole('button', { name: /^Medication/ }),
+  },
+  {
+    form: 'LogSheet note form',
+    seed: [pet],
+    ui: <LogSheetOn kind="note" />,
+    scope: { role: 'dialog', name: 'Log something' },
+    submit: 'Save note',
+    invalid: 'Note',
+  },
+  {
+    form: 'LogSheet expense form',
+    seed: [pet],
+    ui: <LogSheetOn kind="expense" />,
+    scope: { role: 'dialog', name: 'Log something' },
+    submit: 'Save expense',
+    invalid: 'Amount',
+  },
+  {
+    form: 'LogSheet visit form',
+    seed: [pet],
+    ui: <LogSheetOn kind="vet" />,
+    scope: { role: 'dialog', name: 'Log something' },
+    submit: 'Save visit',
+    invalid: 'Reason',
+  },
+  {
+    form: 'VaccinationFormBody',
+    ui: <VaccinationsPanel petId={PET} species="dog" />,
+    open: 'Add a vaccination',
+    scope: { role: 'dialog', name: 'Add vaccination' },
+    submit: 'Add vaccination',
+    invalid: 'Vaccine',
+  },
+  {
+    form: 'VisitFormBody',
+    ui: <VisitsPanel petId={PET} />,
+    open: 'Add a visit',
+    scope: { role: 'dialog', name: 'Add visit' },
+    fields: { Cost: '-1' },
+    submit: 'Add visit',
+    invalid: 'Cost',
+  },
+  {
+    form: 'MedicationFormBody',
+    ui: <MedicationsPanel petId={PET} />,
+    open: 'Add a medication',
+    scope: { role: 'dialog', name: 'Add medication' },
+    submit: 'Add medication',
+    invalid: 'Medication',
+  },
+  {
+    form: 'SymptomFormBody',
+    ui: <SymptomsPanel petId={PET} />,
+    open: 'Add a symptom',
+    scope: { role: 'dialog', name: 'Add symptom' },
+    submit: 'Add symptom',
+    invalid: 'What you noticed',
   },
   {
     form: 'EmergencyCardSheet',
@@ -342,9 +443,11 @@ describe('S5-5 focus on the first invalid field', () => {
       for (const [label, value] of Object.entries(row.fields ?? {})) {
         fireEvent.change(await within(scope).findByLabelText(label), { target: { value } });
       }
-      await act(async () => row.before?.(scope));
+      await row.before?.(scope);
       fireEvent.click(submit);
-      const field = await within(scope).findByLabelText(row.invalid);
+      const field = row.find
+        ? await row.find(scope)
+        : await within(scope).findByLabelText(row.invalid);
       await waitFor(() => expect(document.activeElement).toBe(field));
       expect(field.getAttribute('aria-invalid')).toBe('true');
       // The error stands beside the field: in the field's own wrapper.

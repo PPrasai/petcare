@@ -6,7 +6,7 @@ import type { StoredRecord } from '../../application/ports/record-store';
 import { t } from '../../i18n/t';
 import type { MessageKey } from '../../i18n/en';
 import { useSessionStore } from '../../state/session';
-import { Button, Picker, SelectField, Sheet, SheetHead, TextField } from '../../ui';
+import { Button, Picker, Sheet, SheetHead, TextField } from '../../ui';
 import { FilePicker } from '../files/FilePicker';
 import { useHouseholdId } from '../shared/permissions';
 import { useSaveFailure } from '../shared/save-failure';
@@ -132,14 +132,18 @@ function ExpenseForm({ onClose, pets, today, record }: Omit<Props, 'open'>) {
             onChange={set('amount')}
           />
         </div>
-        <SelectField
+        <Picker
           label={t('expenses.category')}
+          focusKey="expense-category"
           value={values.category}
+          emptyText=""
           options={EXPENSE_CATEGORIES.map((c) => ({
             value: c,
             label: t(`expenses.category.${c}` as MessageKey),
           }))}
-          onChange={set('category')}
+          onChange={(next) => {
+            if (typeof next === 'string') setValues({ ...values, category: next });
+          }}
         />
         <TextField
           label={t('expenses.currency')}

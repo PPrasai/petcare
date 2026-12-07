@@ -106,6 +106,9 @@ const optionTexts = (root: HTMLElement) =>
     .getAllByRole('option')
     .map((o) => o.textContent);
 
+/** The Type field of the condition form: a segmented group named by its visible label. */
+const typeGroup = (scope: HTMLElement) => within(scope).getByRole('group', { name: 'Type' });
+
 function mount(...panels: ('cond' | 'sym' | 'meds')[]) {
   render(
     <QueryClientProvider client={client}>
@@ -300,9 +303,14 @@ describe('Start an issue', () => {
       }),
     );
     const dialog = await screen.findByRole('dialog', { name: 'Add condition' });
-    expect(((await within(dialog).findByLabelText('Type')) as HTMLSelectElement).value).toBe(
-      'issue',
-    );
+    expect(
+      (
+        await within(await within(dialog).findByRole('group', { name: 'Type' })).findByRole(
+          'button',
+          { name: 'Short-term issue' },
+        )
+      ).getAttribute('aria-pressed'),
+    ).toBe('true');
     expect(within(dialog).getByLabelText('Condition name')).toHaveProperty(
       'value',
       'Scratching the left ear',
@@ -552,9 +560,14 @@ describe('the Conditions card', () => {
     mount('cond');
     fireEvent.click(await screen.findByRole('button', { name: 'Add a condition' }));
     const dialog = await screen.findByRole('dialog', { name: 'Add condition' });
-    const kind = within(dialog).getByLabelText('Type') as HTMLSelectElement;
-    expect([...kind.options].map((o) => o.value)).toEqual(['issue', 'allergy', 'chronic', 'other']);
-    expect(kind.value).toBe('allergy');
+    const kind = within(typeGroup(dialog));
+    expect(kind.getAllByRole('button').map((b) => b.textContent)).toEqual([
+      'Short-term issue',
+      'Allergy',
+      'Chronic condition',
+      'Other',
+    ]);
+    expect(kind.getByRole('button', { name: 'Allergy' }).getAttribute('aria-pressed')).toBe('true');
   });
 
   it('renders a condition kind this bundle does not know as Other, without crashing', async () => {
@@ -847,7 +860,11 @@ describe('S3 Health links', () => {
       'value',
       'Skin disease',
     );
-    expect((within(child).getByLabelText('Type') as HTMLSelectElement).value).toBe('issue');
+    expect(
+      within(typeGroup(child))
+        .getByRole('button', { name: 'Short-term issue' })
+        .getAttribute('aria-pressed'),
+    ).toBe('true');
     expect(within(child).getByRole('button', { name: 'Cancel' })).toBeTruthy();
     fireEvent.click(within(child).getByRole('button', { name: 'Add condition' }));
     await waitFor(() => expect(mem.rowsOf('condition')).toHaveLength(1));

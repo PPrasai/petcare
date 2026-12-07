@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { ARCHIVE_REASONS } from '../../application/pet-form';
 import type { ArchiveReason } from '../../application/pet-form';
 import type { StoredRecord } from '../../application/ports/record-store';
@@ -9,7 +9,7 @@ import type { MessageKey } from '../../i18n/en';
 import { formatDate } from '../../lib/format';
 import { useConnectivityStore } from '../../state/connectivity';
 import { useSessionStore } from '../../state/session';
-import { Banner, Button, Dialog, SelectField, Sheet, SheetHead, TextField } from '../../ui';
+import { Banner, Button, Dialog, SegmentedControl, Sheet, SheetHead, TextField } from '../../ui';
 import { useDemo } from '../shared/demo';
 import { useCan, useHouseholdId } from '../shared/permissions';
 import { useServices } from '../shared/services-context';
@@ -101,6 +101,7 @@ function ArchiveDialog({
   const online = useConnectivityStore((s) => s.online);
   const today = useToday();
   const name = String(pet.data.name);
+  const reasonId = useId();
   const [reason, setReason] = useState<ArchiveReason>('other');
   const [passedOn, setPassedOn] = useState(today);
   const [revoke, setRevoke] = useState(true);
@@ -151,18 +152,23 @@ function ArchiveDialog({
       >
         {passing ? t('pet.passedBody', { name }) : t('pet.archiveBody')}
       </p>
-      <SelectField
-        label={t('pet.archiveReason')}
-        value={reason}
-        onChange={(e) => {
-          setReason(e.target.value as ArchiveReason);
-          setInvalid(null);
-        }}
-        options={ARCHIVE_REASONS.map((r) => ({
-          value: r,
-          label: t(`pet.archiveReason.${r}` as MessageKey),
-        }))}
-      />
+      <div className="fld">
+        <span id={reasonId} className="label">
+          {t('pet.archiveReason')}
+        </span>
+        <SegmentedControl
+          labelledBy={reasonId}
+          value={reason}
+          onChange={(v) => {
+            setReason(v as ArchiveReason);
+            setInvalid(null);
+          }}
+          options={ARCHIVE_REASONS.map((r) => ({
+            value: r,
+            label: t(`pet.archiveReason.${r}` as MessageKey),
+          }))}
+        />
+      </div>
       {passing ? (
         <>
           <TextField
