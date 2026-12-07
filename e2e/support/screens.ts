@@ -12,6 +12,7 @@ import {
 } from './app';
 import { offerUpdate } from './sw-update';
 import { appBaseURL } from './base-url';
+import { segmentGroup } from './controls';
 
 /**
  * The table of screen states that QA-39 (axe), QA-40 (layout) and QA-32 walk. One entry per
@@ -190,7 +191,7 @@ const passAway = async (page: Page, name: string) => {
   await openDisclosure(page, 'Details');
   await page.getByRole('button', { name: 'Archive pet' }).click();
   const dialog = dialogNamed(/^Archive .+[?]$/)(page);
-  await dialog.getByLabel('Reason').selectOption({ label: 'Passed away' });
+  await segmentGroup(dialog, 'Reason').getByRole('button', { name: 'Passed away' }).click();
   await dialog.getByRole('button', { name: 'Archive', exact: true }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByText(new RegExp(`^${name} passed away on `))).toBeVisible();
@@ -1581,7 +1582,7 @@ export const SCREENS: Screen[] = [
       await profileDetails(page);
       await page.getByRole('button', { name: 'Archive pet' }).click();
       const dialog = dialogNamed(/^Archive .+[?]$/)(page);
-      await dialog.getByLabel('Reason').selectOption({ label: 'Passed away' });
+      await segmentGroup(dialog, 'Reason').getByRole('button', { name: 'Passed away' }).click();
       await expect(dialog.getByLabel('Date')).toBeVisible();
     },
   },

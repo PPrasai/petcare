@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactElement, ReactNode } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_PREFERENCES } from '@petcare/domain';
@@ -296,9 +296,13 @@ const ROWS: Row[] = [
     ),
     open: 'Archive pet',
     scope: { role: 'dialog', name: 'Archive Momo?' },
-    before: (scope) => {
-      fireEvent.change(within(scope).getByLabelText('Reason'), { target: { value: 'deceased' } });
-      fireEvent.change(within(scope).getByLabelText('Date'), { target: { value: '' } });
+    before: async (scope) => {
+      fireEvent.click(
+        within(within(scope).getByRole('group', { name: 'Reason' })).getByRole('button', {
+          name: 'Passed away',
+        }),
+      );
+      fireEvent.change(await within(scope).findByLabelText('Date'), { target: { value: '' } });
     },
     submit: 'Archive',
     invalid: 'Date',
@@ -342,7 +346,7 @@ describe('S5-5 focus on the first invalid field', () => {
       for (const [label, value] of Object.entries(row.fields ?? {})) {
         fireEvent.change(await within(scope).findByLabelText(label), { target: { value } });
       }
-      await act(async () => row.before?.(scope));
+      await row.before?.(scope);
       fireEvent.click(submit);
       const field = await within(scope).findByLabelText(row.invalid);
       await waitFor(() => expect(document.activeElement).toBe(field));
