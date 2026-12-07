@@ -93,7 +93,14 @@ async function startSession(page: Page, session: Session) {
 async function enter(page: Page, screen: Screen, browser: Browser) {
   // A state may leave the connection off or the sidebar choice stored; the next one starts clean.
   await page.context().setOffline(false);
-  await page.evaluate(() => localStorage.removeItem('pc:sidebar')).catch(() => undefined);
+  await page
+    .evaluate(() => {
+      localStorage.removeItem('pc:sidebar');
+      // A form left dirty by one state shows no resume notice in the next (SPEC-petcare-003 5.10.8).
+      for (const key of Object.keys(localStorage))
+        if (key.startsWith('petcare-form-stack:')) localStorage.removeItem(key);
+    })
+    .catch(() => undefined);
   const path = typeof screen.path === 'function' ? await screen.path(browser) : screen.path;
   // A full load keeps the session (the demo and the account both survive a reload). A change of
   // the hash alone would not load the page again, so leave it first.

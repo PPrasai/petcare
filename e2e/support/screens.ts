@@ -225,6 +225,19 @@ const profileOpener =
     await page.getByRole('button', { name: button }).click();
     await expect(dialogNamed(dialog)(page)).toBeVisible();
   };
+/** Opens a Picker's panel by its field label and waits for it (role and name, `:popover-open`). */
+const openPickerPanel = async (page: Page, label: string) => {
+  const trigger = page
+    .getByRole('button', { name: new RegExp(`^${label}`) })
+    .and(page.locator('[data-picker-trigger]'));
+  await trigger.click();
+  const panel = trigger
+    .locator('xpath=ancestor::*[contains(@class, "pickfld")][1]')
+    .locator('.pickpanel');
+  await expect(panel).toBeVisible();
+  await expect(panel.getByRole('combobox')).toBeFocused();
+  return panel;
+};
 const sidebarReady = async (page: Page) => {
   await expect(page.getByRole('complementary', { name: 'Sidebar' })).toBeVisible();
 };
@@ -1595,6 +1608,49 @@ export const SCREENS: Screen[] = [
       await expect(page.locator('.emhero h2')).toHaveText('Pip');
       await expect(page.locator('.emhero .halo')).toHaveCount(1);
       await expect(page.getByText('Pip has no tag link.')).toBeVisible();
+    },
+  },
+  // PR 2b S2 (SPEC-petcare-003 5.10.8): the picker and the nested form. None saves anything, and the
+  // demo stores no form stack. Before `S-10 update ready`, which stays last in the demo session.
+  {
+    id: 'S-40 add, Given by open',
+    path: '/',
+    session: 'demo',
+    kind: 'overlay',
+    ready: profile,
+    open: async (page) => {
+      await profileOpener('Health', 'Add a vaccination', 'Add vaccination')(page);
+      await openPickerPanel(page, 'Given by');
+    },
+  },
+  {
+    id: 'S-40 add, new contact',
+    path: '/',
+    session: 'demo',
+    kind: 'overlay',
+    ready: profile,
+    open: async (page) => {
+      await profileOpener('Health', 'Add a vaccination', 'Add vaccination')(page);
+      const panel = await openPickerPanel(page, 'Given by');
+      await panel.getByRole('combobox').fill('Dr Shah');
+      await panel.locator('[role="option"][data-action="add"]').first().click();
+      const child = dialogNamed('Add contact')(page);
+      await expect(child).toBeVisible();
+      // The Role the picker prefilled is Vet (SPEC-petcare-003 5.10.8).
+      await expect(child.getByRole('button', { name: /^Role.*Vet/ })).toBeVisible();
+    },
+  },
+  {
+    id: 'S-42 add, picker no match',
+    path: '/',
+    session: 'demo',
+    kind: 'overlay',
+    ready: profile,
+    open: async (page) => {
+      await profileOpener('Health', 'Add a visit', 'Add visit', 'Vet visits')(page);
+      const panel = await openPickerPanel(page, 'Vet or clinic');
+      await panel.getByRole('combobox').fill('zzzz no such vet');
+      await expect(panel.getByRole('option', { name: /Dr\.? Rai/ })).toHaveCount(0);
     },
   },
   // DIS-petcare-015 F1: the update banner. Keep it last in its session: the waiting worker stays
