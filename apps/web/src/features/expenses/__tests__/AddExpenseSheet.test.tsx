@@ -70,16 +70,11 @@ beforeEach(() => {
   }));
 });
 
-function mount() {
+function mount(pets: StoredRecord[] = [pet('p1', 'Momo'), pet('p2', 'Rex')]) {
   render(
     <QueryClientProvider client={new QueryClient()}>
       <ServicesProvider value={services}>
-        <AddExpenseSheet
-          open
-          pets={[pet('p1', 'Momo'), pet('p2', 'Rex')]}
-          today="2026-12-06"
-          onClose={() => undefined}
-        />
+        <AddExpenseSheet open pets={pets} today="2026-12-06" onClose={() => undefined} />
       </ServicesProvider>
     </QueryClientProvider>,
   );
@@ -125,5 +120,16 @@ describe('S4-1 the expense Pet picker', () => {
     await waitFor(() => expect(add).toHaveBeenCalledTimes(1));
     expect(add.mock.calls[0]?.[1]).toMatchObject({ petId: '' });
     await waitFor(() => expect(useToastStore.getState().message).toContain('No pet'));
+  });
+
+  it('S4-1: an archived pet is not offered, and the others still are', () => {
+    const archived = pet('p3', 'Old Gus');
+    archived.data = { ...archived.data, archivedAt: '2026-11-01T00:00:00Z' };
+    const dialog = mount([pet('p1', 'Momo'), archived, pet('p2', 'Rex')]);
+    fireEvent.click(within(dialog).getByRole('button', { name: /^Pet/ }));
+    const names = within(within(dialog).getByRole('listbox'))
+      .getAllByRole('option')
+      .map((o) => o.textContent);
+    expect(names).toEqual(['No pet', 'Momo', 'Rex']);
   });
 });

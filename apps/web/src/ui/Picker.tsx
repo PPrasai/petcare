@@ -83,7 +83,7 @@ export function panelSpot(
 }
 
 /** Lower case, NFKD, diacritics removed (SPEC-004 5.7.4 Search). */
-const fold = (s: string) => s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
+export const fold = (s: string) => s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
 
 export function Picker({
   label,
@@ -165,9 +165,11 @@ export function Picker({
       disabled: actionDisabled(a.group),
       run: a.onAdd,
     })),
+    // The key is the action's own index, taken before the filter: a row keeps its id as the query changes.
     ...extraActions
-      .filter((a) => a.when?.(query.trim()) ?? true)
-      .map((a, i) => ({
+      .map((a, i) => ({ a, i }))
+      .filter(({ a }) => a.when?.(query.trim()) ?? true)
+      .map(({ a, i }) => ({
         kind: 'act' as const,
         key: `extra-${i}`,
         label: a.label(query.trim()),

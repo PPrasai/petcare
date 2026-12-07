@@ -121,7 +121,7 @@ export function forOptions(
   return [...conditionRows, ...symptomRows];
 }
 
-/** The value a link select shows: the stored link when it is offered, else Not linked. */
+/** The value a single link picker shows: the stored link when it is offered, else Not linked. */
 export const shownLink = (options: { value: string }[], stored: string): string =>
   options.some((o) => o.value === stored) ? stored : '';
 

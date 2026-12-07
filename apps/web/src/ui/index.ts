@@ -15,7 +15,7 @@ export { Line } from './Line';
 export { MoreMenu, closeMenu } from './MoreMenu';
 export { PageHeader } from './PageHeader';
 export { PasswordField } from './PasswordField';
-export { Picker } from './Picker';
+export { Picker, fold } from './Picker';
 export type { AddAction, ExtraAction, PickerOption, PickerProps } from './Picker';
 export { Pill } from './Pill';
 export type { Tone } from './Pill';

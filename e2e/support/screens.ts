@@ -1510,7 +1510,8 @@ export const SCREENS: Screen[] = [
         await dialog.getByLabel('What you noticed').fill(description);
         if (partOf) {
           const panel = await openPickerPanel(page, 'Part of');
-          await panel.getByRole('option', { name: new RegExp(`^${partOf}`) }).click();
+          const escaped = partOf.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          await panel.getByRole('option', { name: new RegExp(`^${escaped}`) }).click();
           await expect(panel).toBeHidden();
         }
         await dialog.getByRole('button', { name: 'Add symptom' }).click();
