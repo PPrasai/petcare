@@ -1,11 +1,12 @@
-import { NetworkError, RemoteError } from '../../application/ports/remote-api';
+import { RemoteError } from '../../application/ports/remote-api';
 import type { PullPage, PushResult, RemoteApi } from '../../application/ports/remote-api';
+import { ServerError } from '../sync/server-error';
 import { http, problemCode } from './http';
 
-/** The sync endpoints over HTTP. 5xx answers are retried later, so they read as NetworkError. */
+/** The sync endpoints over HTTP. 5xx answers are retried later; ServerError says the device is online. */
 export function createSyncRemote(): RemoteApi {
   const fail = (status: number, body: unknown): never => {
-    if (status >= 500) throw new NetworkError(`HTTP ${status}`);
+    if (status >= 500) throw new ServerError(status);
     throw new RemoteError(status, problemCode(body));
   };
   return {
