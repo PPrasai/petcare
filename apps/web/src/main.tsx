@@ -32,4 +32,10 @@ createRoot(container).render(
     <App runtime={runtime} />
   </StrictMode>,
 );
+// The entry loaded: let the boot guard in index.html reload once again if a later load fails (DEF-030).
+try {
+  sessionStorage.removeItem('pc:boot-reload');
+} catch {
+  // Storage is blocked: the guard has nothing stored either.
+}
 registerServiceWorker();
