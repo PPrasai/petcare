@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { CalendarLink } from '../../application/ports/account-api';
 import { t } from '../../i18n/t';
 import { formatDate } from '../../lib/format';
@@ -16,6 +16,7 @@ import {
   ToggleRow,
 } from '../../ui';
 import { useDemo } from '../shared/demo';
+import { claimOpener } from '../shared/form-stack/opener';
 import { useServices } from '../shared/services-context';
 import { useToastStore } from '../shared/toast';
 
@@ -41,6 +42,15 @@ export function CalendarRow({ demoNoteId }: { demoNoteId: string }) {
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const exists = state.data?.exists === true || created !== null;
+  // The control that asked for the sheet. It is disabled while the link is made, so the browser
+  // blurs it and has nothing to give focus back to when the sheet closes (DEF-034).
+  const opener = useRef<string | undefined>(undefined);
+  const closeSheet = () => {
+    setSheet(false);
+    const key = opener.current;
+    opener.current = undefined;
+    if (key) document.querySelector<HTMLElement>(`[data-focus="${key}"]`)?.focus();
+  };
 
   const run = async (action: () => Promise<void>) => {
     setFailed(false);
@@ -54,11 +64,13 @@ export function CalendarRow({ demoNoteId }: { demoNoteId: string }) {
       setBusy(false);
     }
   };
-  const create = () =>
-    run(async () => {
+  const create = () => {
+    opener.current = claimOpener();
+    return run(async () => {
       setCreated(await account.createCalendarLink());
       setSheet(true);
     });
+  };
   const revoke = async () => {
     setConfirming(false);
     await run(async () => {
@@ -108,9 +120,9 @@ export function CalendarRow({ demoNoteId }: { demoNoteId: string }) {
         open={sheet}
         label={t('settings.calendar.title')}
         variant="dialog"
-        onClose={() => setSheet(false)}
+        onClose={closeSheet}
       >
-        <SheetHead title={t('settings.calendar.title')} onClose={() => setSheet(false)} />
+        <SheetHead title={t('settings.calendar.title')} onClose={closeSheet} />
         <p>{t('settings.calendar.once')}</p>
         {created ? (
           <TextField
@@ -130,7 +142,7 @@ export function CalendarRow({ demoNoteId }: { demoNoteId: string }) {
               onNotify={showToast}
             />
           ) : null}
-          <Button onClick={() => setSheet(false)}>{t('ui.done')}</Button>
+          <Button onClick={closeSheet}>{t('ui.done')}</Button>
         </div>
       </Sheet>
       <Dialog
