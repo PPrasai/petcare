@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { KeyboardEvent, ReactNode } from 'react';
+import type { KeyboardEvent, MouseEvent, ReactNode } from 'react';
 import { t, tn } from '../i18n/t';
 import { Button } from './Button';
+import { outside } from './backdrop';
 import { Icon } from './icons';
 
 // The searchable picker (SPEC-petcare-004 5.7.4, SPEC-petcare-003 5.10). `ui` imports nothing from
@@ -56,14 +57,16 @@ type Row =
 
 const WIDE = '(min-width: 860px)';
 const ANNOUNCE_MS = 400;
+const REPEAT_GAP_MS = 60;
 const GAP = 4;
 const EDGE = 8;
 const PANEL_MAX = 320;
+const MIN_BELOW = 200;
 
 /**
- * Where the wide-screen panel goes (SPEC-petcare-004 5.7.4): under the trigger when the full panel
- * fits there, otherwise on the side with more room, and never taller than that room, so it always
- * lies inside the viewport.
+ * Where the wide-screen panel goes (SPEC-petcare-004 5.7.4): under the trigger, or above it when
+ * there is less than 200 px below. It is never taller than the room on its side, so it lies
+ * inside the viewport (S2-3).
  */
 export function panelSpot(
   triggerTop: number,
@@ -72,7 +75,7 @@ export function panelSpot(
 ): { side: 'below' | 'above'; maxHeight: number } {
   const below = viewportHeight - triggerBottom - GAP - EDGE;
   const above = triggerTop - GAP - EDGE;
-  const side = below >= PANEL_MAX || below >= above ? 'below' : 'above';
+  const side = below >= MIN_BELOW ? 'below' : 'above';
   const room = side === 'below' ? below : above;
   return { side, maxHeight: Math.max(120, Math.min(PANEL_MAX, room)) };
 }
@@ -111,6 +114,8 @@ export function Picker({
   const searchRef = useRef<HTMLInputElement>(null);
   const chipButtons = useRef(new Map<string, HTMLButtonElement>());
   const limitAnnounced = useRef(false);
+  const stopSwallow = useRef<(() => void) | null>(null);
+  useEffect(() => () => stopSwallow.current?.(), []);
 
   const selected = useMemo(
     () => new Set(Array.isArray(value) ? value : value ? [value] : []),
@@ -167,7 +172,10 @@ export function Picker({
     })),
   ];
   const rows: Row[] = [
-    ...(!multiple && noneLabel !== undefined ? [{ kind: 'none' as const, key: 'none' }] : []),
+    // While a query is typed "Not set" is not a match, so the first match (or the first action) is active.
+    ...(!multiple && noneLabel !== undefined && q === ''
+      ? [{ kind: 'none' as const, key: 'none' }]
+      : []),
     ...loose.map((opt) => ({ kind: 'opt' as const, key: `o-${opt.value}`, opt })),
     ...(groups ?? []).flatMap((g) =>
       visible
@@ -180,20 +188,28 @@ export function Picker({
   const active = rows.find((r) => r.key === activeKey) ?? rows[0];
   const idOf = (key: string) => `${uid}-r-${key}`;
 
-  const announce = useCallback((text: string) => setAnnouncement(text), []);
+  const announced = useRef('');
+  const announce = useCallback((text: string) => {
+    announced.current = text;
+    setAnnouncement(text);
+  }, []);
 
   // ----- opening, closing, focus
-  const close = useCallback((focusTrigger = true) => {
-    try {
-      panelRef.current?.hidePopover();
-    } catch {
-      /* already hidden */
-    }
-    setOpen(false);
-    setQuery('');
-    setActiveKey(null);
-    if (focusTrigger) triggerRef.current?.focus();
-  }, []);
+  const close = useCallback(
+    (focusTrigger = true) => {
+      try {
+        panelRef.current?.hidePopover();
+      } catch {
+        /* already hidden */
+      }
+      setOpen(false);
+      setQuery('');
+      setActiveKey(null);
+      announce('');
+      if (focusTrigger) triggerRef.current?.focus();
+    },
+    [announce],
+  );
 
   const openPanel = () => {
     limitAnnounced.current = false;
@@ -214,8 +230,8 @@ export function Picker({
     searchRef.current?.focus();
   }, [open]);
 
-  // Placement from 860 px: under the trigger, or above it when there is less than 200 px below.
-  useEffect(() => {
+  // Placement from 860 px, before the first paint (a passive effect would let one frame show the CSS default).
+  useLayoutEffect(() => {
     if (!open) return;
     const panel = panelRef.current;
     const trigger = triggerRef.current;
@@ -269,7 +285,32 @@ export function Picker({
     if (!open) return;
     const onDown = (e: PointerEvent) => {
       const n = e.target as Node | null;
-      if (n && (panelRef.current?.contains(n) || triggerRef.current?.contains(n))) return;
+      const panel = panelRef.current;
+      // On the phone the scrim is the panel's ::backdrop: a press there targets the panel itself.
+      const onScrim =
+        (n === panel && panel !== null && outside(panel, e.clientX, e.clientY)) ||
+        // The sheet's own <dialog> may receive the press instead (its backdrop sits behind the scrim).
+        (n instanceof HTMLDialogElement && n.contains(panel));
+      if (!onScrim && n && (panel?.contains(n) || triggerRef.current?.contains(n))) return;
+      if (onScrim) {
+        // The press closes the panel only: it must not reach the sheet's backdrop handler, nor may the
+        // click that follows it, which lands on the sheet's own <dialog> once the panel is gone.
+        e.stopPropagation();
+        const swallow = (ev: Event) => {
+          ev.stopPropagation();
+          ev.preventDefault();
+          document.removeEventListener(ev.type, swallow, true); // once per kind
+          if (ev.type === 'click') triggerRef.current?.focus();
+        };
+        const kinds = ['mousedown', 'click'] as const;
+        for (const kind of kinds) document.addEventListener(kind, swallow, true);
+        const timer = window.setTimeout(() => stopSwallow.current?.(), 700);
+        stopSwallow.current = () => {
+          window.clearTimeout(timer);
+          for (const kind of kinds) document.removeEventListener(kind, swallow, true);
+          stopSwallow.current = null;
+        };
+      }
       close();
     };
     document.addEventListener('pointerdown', onDown, true);
@@ -277,10 +318,23 @@ export function Picker({
   }, [open, close]);
 
   // The result count goes to the polite region 400 ms after the query settles (UQ-11).
+  // A repeated count is emptied first, so the region changes and is announced again (UQ-11); close clears it.
   useEffect(() => {
     if (!open || query === '') return;
-    const id = window.setTimeout(() => announce(tn('picker.results', optionCount)), ANNOUNCE_MS);
-    return () => window.clearTimeout(id);
+    const text = tn('picker.results', optionCount);
+    let again = 0;
+    const id = window.setTimeout(() => {
+      if (announced.current !== text) {
+        announce(text);
+        return;
+      }
+      announce('');
+      again = window.setTimeout(() => announce(text), REPEAT_GAP_MS);
+    }, ANNOUNCE_MS);
+    return () => {
+      window.clearTimeout(id);
+      window.clearTimeout(again);
+    };
   }, [open, query, optionCount, announce]);
 
   // The limit text is announced once per time the list becomes full.
@@ -409,7 +463,9 @@ export function Picker({
       id: idOf(row.key),
       role: 'option' as const,
       tabIndex: -1,
-      // Keys are handled by the search box (aria-activedescendant); an option is never focused.
+      // Keys are handled by the search box (aria-activedescendant); an option is never focused,
+      // so a mouse press must not move focus onto the row (S3: Escape would reach the form).
+      onMouseDown: (e: MouseEvent) => e.preventDefault(),
       onClick: () => choose(row),
       onMouseMove: () => {
         if (!isActive) setActiveKey(row.key);

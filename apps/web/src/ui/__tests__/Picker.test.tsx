@@ -184,7 +184,8 @@ describe('Picker, single', () => {
     act(() => {
       vi.advanceTimersByTime(1000);
     });
-    expect(live().textContent).toBe('1 result');
+    // the panel closed with the pick: the region is cleared and nothing new is announced
+    expect(live().textContent).toBe('');
   });
 
   it('shows the empty text with no options, the loading text while loading, and keeps the stored value', () => {
@@ -333,6 +334,142 @@ describe('Picker, single', () => {
     const groups = screen.getAllByRole('group');
     expect(groups.map((g) => g.tagName)).toEqual(['UL', 'UL']);
     expect(within(groups[0] as HTMLElement).getByRole('option').textContent).toBe('Dr Shah');
+  });
+});
+
+describe('Picker, S2 review fixes (REVIEW_PR2B_S2 F1, F2, F6, F7)', () => {
+  it('F1: while a query is typed the first match is active, and Enter picks it', () => {
+    const onChange = vi.fn();
+    render(<Harness {...base} noneLabel="Not set" value="b" onChange={onChange} />);
+    open();
+    fireEvent.change(search(), { target: { value: 'sha' } });
+    expect(optionNames()).not.toContain('Not set');
+    expect(search().getAttribute('aria-activedescendant')).toBe(
+      screen.getAllByRole('option')[0]?.id,
+    );
+    expect(
+      document.getElementById(search().getAttribute('aria-activedescendant') ?? '')?.textContent,
+    ).toContain('Dr Shah');
+    key('Enter');
+    expect(onChange).toHaveBeenCalledWith('a');
+  });
+
+  it('F1: with no match, Enter runs + Add new with the query and does not clear the field', () => {
+    const onChange = vi.fn();
+    const onAdd = vi.fn();
+    render(
+      <Harness
+        {...base}
+        noneLabel="Not set"
+        value="b"
+        onChange={onChange}
+        addNew={[{ thing: 'vet', onAdd }]}
+      />,
+    );
+    open();
+    fireEvent.change(search(), { target: { value: 'zzz' } });
+    expect(screen.queryByRole('option', { name: 'Not set' })).toBeNull();
+    expect(
+      document.getElementById(search().getAttribute('aria-activedescendant') ?? '')?.textContent,
+    ).toBe('+ Add new vet “zzz”');
+    key('Enter');
+    expect(onAdd).toHaveBeenCalledWith('zzz');
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('F1: the none row is back when the query is cleared, and type then Escape keeps the value', () => {
+    const onChange = vi.fn();
+    render(<Harness {...base} noneLabel="Not set" value="b" onChange={onChange} />);
+    open();
+    fireEvent.change(search(), { target: { value: 'sha' } });
+    fireEvent.change(search(), { target: { value: '' } });
+    expect(optionNames()[0]).toBe('Not set');
+    fireEvent.change(search(), { target: { value: 'sha' } });
+    key('Escape');
+    expect(onChange).not.toHaveBeenCalled();
+    expect(trigger().textContent).toContain('Dr Éclair');
+  });
+
+  it('F2: a pointerdown on the panel element itself, outside its box (the scrim), closes it', () => {
+    render(<Harness {...base} />);
+    open();
+    const panel = document.querySelector('.pickpanel') as HTMLElement;
+    panel.getBoundingClientRect = () =>
+      ({ left: 0, right: 390, top: 300, bottom: 844, width: 390, height: 544 }) as DOMRect;
+    fireEvent.pointerDown(panel, { clientX: 100, clientY: 350 });
+    expect(screen.queryByRole('combobox')).not.toBeNull();
+    fireEvent.pointerDown(panel, { clientX: 195, clientY: 80 });
+    expect(screen.queryByRole('combobox')).toBeNull();
+    expect(document.activeElement).toBe(trigger());
+  });
+
+  it('F2: a scrim press closes the panel only; the click after it never reaches the sheet', () => {
+    const sheetSaw = vi.fn();
+    render(
+      <dialog open onPointerDown={sheetSaw} onClick={sheetSaw}>
+        <Harness {...base} />
+      </dialog>,
+    );
+    open();
+    sheetSaw.mockClear();
+    const panel = document.querySelector('.pickpanel') as HTMLElement;
+    panel.getBoundingClientRect = () =>
+      ({ left: 0, right: 390, top: 300, bottom: 844, width: 390, height: 544 }) as DOMRect;
+    fireEvent.pointerDown(panel, { clientX: 195, clientY: 80 });
+    expect(screen.queryByRole('combobox')).toBeNull();
+    fireEvent.click(document.querySelector('dialog') as HTMLElement);
+    expect(sheetSaw).not.toHaveBeenCalled();
+    // a later, ordinary click is not swallowed
+    fireEvent.click(document.querySelector('dialog') as HTMLElement);
+    expect(sheetSaw).toHaveBeenCalledTimes(1);
+  });
+
+  it('F2: a press that lands on the sheet dialog itself closes the panel and not the sheet', () => {
+    const sheetSaw = vi.fn();
+    render(
+      <dialog open onPointerDown={sheetSaw} onClick={sheetSaw}>
+        <Harness {...base} />
+      </dialog>,
+    );
+    open();
+    sheetSaw.mockClear();
+    const dialog = document.querySelector('dialog') as HTMLElement;
+    fireEvent.pointerDown(dialog, { clientX: 195, clientY: 80 });
+    expect(screen.queryByRole('combobox')).toBeNull();
+    // the press's mousedown must not take focus off the trigger
+    expect(fireEvent.mouseDown(dialog)).toBe(false);
+    fireEvent.click(dialog);
+    expect(document.activeElement).toBe(trigger());
+    expect(sheetSaw).not.toHaveBeenCalled();
+  });
+
+  it('F6: the same result count is announced again, and the region is cleared on close', () => {
+    render(<Harness {...base} />);
+    open();
+    const settle = () =>
+      act(() => {
+        vi.advanceTimersByTime(400);
+      });
+    fireEvent.change(search(), { target: { value: 'sha' } });
+    settle();
+    expect(live().textContent).toBe('2 results');
+    fireEvent.change(search(), { target: { value: 'sh' } });
+    settle();
+    expect(live().textContent).toBe('');
+    act(() => {
+      vi.advanceTimersByTime(60);
+    });
+    expect(live().textContent).toBe('2 results');
+    key('Escape');
+    expect(live().textContent).toBe('');
+  });
+
+  it('F7: a mouse press on an option does not take focus off the search box', () => {
+    render(<Harness {...base} multiple />);
+    open();
+    const row = screen.getAllByRole('option')[0] as HTMLElement;
+    const notPrevented = fireEvent.mouseDown(row);
+    expect(notPrevented).toBe(false);
   });
 });
 
@@ -617,13 +754,15 @@ describe('panelSpot (the panel lies inside the viewport from 860 px)', () => {
   it('goes below when the whole panel fits there', () => {
     expect(panelSpot(100, 140, 900)).toEqual({ side: 'below', maxHeight: 320 });
   });
-  it('goes above, clamped to the room, when below is short and above is larger', () => {
+  it('goes above when there is less than 200 px below (SPEC 5.7.4)', () => {
     const spot = panelSpot(600, 640, 844);
     expect(spot.side).toBe('above');
     expect(spot.maxHeight).toBe(320);
   });
   it('clamps the height to the room on the larger side', () => {
-    expect(panelSpot(300, 340, 600)).toEqual({ side: 'above', maxHeight: 288 });
+    // 248 px below is at least 200, so the SPEC rule keeps the panel below, clamped to the room.
+    expect(panelSpot(300, 340, 600)).toEqual({ side: 'below', maxHeight: 248 });
+    expect(panelSpot(300, 420, 600)).toEqual({ side: 'above', maxHeight: 288 });
     expect(panelSpot(40, 80, 400)).toEqual({ side: 'below', maxHeight: 308 });
   });
   it('never returns a panel taller than the space it was given', () => {

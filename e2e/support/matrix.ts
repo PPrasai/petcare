@@ -74,6 +74,8 @@ async function open(
   });
   // A click that cannot land fails after 15 s and names its screen, not after the whole test.
   context.setDefaultTimeout(15_000);
+  // A trace of the walk, saved only when a state in it fails (see walkScreens).
+  await context.tracing.start({ screenshots: true, snapshots: true });
   const page = await context.newPage();
   await page.emulateMedia({ colorScheme: cell.theme, reducedMotion: 'reduce' });
   return { context, page };
@@ -133,6 +135,7 @@ export async function walkScreens(
     );
     if (screens.length === 0) continue;
     const { context, page } = await open(browser, cell, options);
+    const before = problems.length;
     try {
       await startSession(page, session);
       for (const screen of screens) {
@@ -146,6 +149,9 @@ export async function walkScreens(
         }
       }
     } finally {
+      const failed = problems.length > before;
+      const file = `test-results/${cell.label.replace('/', '-')}-${session}-trace.zip`;
+      await context.tracing.stop(failed ? { path: file } : undefined).catch(() => undefined);
       await context.close();
     }
   }
