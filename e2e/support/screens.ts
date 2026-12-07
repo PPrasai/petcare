@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import type { Browser, Page } from '@playwright/test';
+import type { Browser, Locator, Page } from '@playwright/test';
 import {
   addPet,
   addReminder,
@@ -12,7 +12,7 @@ import {
 } from './app';
 import { offerUpdate } from './sw-update';
 import { appBaseURL } from './base-url';
-import { segmentGroup } from './controls';
+import { pickerTrigger, segmentGroup } from './controls';
 
 /**
  * The table of screen states that QA-39 (axe), QA-40 (layout) and QA-32 walk. One entry per
@@ -40,6 +40,13 @@ export interface Screen {
   two?: boolean;
   /** From 860 px: the `data-layout` of its panel grid (SPEC-petcare-004 5.5). */
   desk?: { layout: string };
+  /**
+   * An overlay's opener (UQ-10, S5-6): the control the state's `open` presses, by role and name. After one Escape
+   * focus is on it, never on `body`. For a picker's open panel, and for a stacked child, it is the parent's trigger.
+   */
+  opener?: (page: Page) => Locator;
+  /** Where focus lands instead, when the opener is gone after closing (the named element of 5.9.1 or 5.10.3). */
+  focusAfter?: (page: Page) => Locator;
 }
 
 const heading =
@@ -61,6 +68,7 @@ const profile = async (page: Page) => {
   await expect(tabs).toBeVisible();
 };
 
+const logOpener = (page: Page) => page.getByRole('button', { name: 'Log something' });
 const logSheet = (page: Page) => page.getByRole('dialog', { name: 'Log something' });
 const openLog = async (page: Page) => {
   await page.getByTestId('log-open').click();
@@ -459,6 +467,7 @@ export const SCREENS: Screen[] = [
     path: '/',
     session: 'demo',
     kind: 'overlay',
+    opener: logOpener,
     ready: async (page) => {
       await expect(page.getByTestId('pet-row').first()).toBeVisible();
     },
@@ -479,6 +488,7 @@ export const SCREENS: Screen[] = [
     path: '/',
     session: 'demo',
     kind: 'overlay',
+    opener: logOpener,
     ready: async (page) => {
       await expect(page.getByTestId('pet-row').first()).toBeVisible();
     },
@@ -555,6 +565,7 @@ export const SCREENS: Screen[] = [
     path: '/contacts',
     session: 'demo',
     kind: 'overlay',
+    opener: (page) => page.getByRole('button', { name: /^Add (a )?contact$/ }),
     ready: heading('Contacts'),
     open: async (page) => {
       await page.getByRole('button', { name: /^Add (a )?contact$/ }).click();
@@ -591,6 +602,7 @@ export const SCREENS: Screen[] = [
     path: '/expenses',
     session: 'demo',
     kind: 'overlay',
+    opener: (page) => page.getByRole('button', { name: /^Add (an )?expense$/ }),
     ready: heading('Expenses'),
     open: async (page) => {
       await page.getByRole('button', { name: /^Add (an )?expense$/ }).click();
@@ -678,6 +690,7 @@ export const SCREENS: Screen[] = [
     path: '/household',
     session: 'account',
     kind: 'overlay',
+    opener: (page) => page.getByRole('button', { name: 'Invite', exact: true }),
     ready: membersLoaded,
     open: async (page) => {
       await page.getByRole('button', { name: 'Invite', exact: true }).click();
@@ -714,6 +727,7 @@ export const SCREENS: Screen[] = [
     path: '/household',
     session: 'account',
     kind: 'overlay',
+    opener: (page) => page.getByRole('button', { name: 'Manage guest Person' }),
     ready: membersLoaded,
     open: manageGuest,
   },
@@ -722,6 +736,7 @@ export const SCREENS: Screen[] = [
     path: '/household',
     session: 'account',
     kind: 'overlay',
+    opener: (page) => page.getByRole('button', { name: 'Make guest Person the owner' }),
     ready: membersLoaded,
     open: async (page, browser) => {
       await manageGuest(page, browser);
@@ -734,6 +749,7 @@ export const SCREENS: Screen[] = [
     path: '/household',
     session: 'account',
     kind: 'overlay',
+    opener: (page) => page.getByRole('button', { name: 'Leave household' }),
     ready: membersLoaded,
     open: async (page) => {
       await page.getByRole('button', { name: 'Leave household' }).click();
@@ -745,6 +761,7 @@ export const SCREENS: Screen[] = [
     path: '/household',
     session: 'account',
     kind: 'overlay',
+    opener: (page) => page.getByRole('button', { name: 'Leave household' }),
     ready: membersLoaded,
     open: async (page) => {
       await page.getByRole('button', { name: 'Leave household' }).click();
@@ -776,6 +793,7 @@ export const SCREENS: Screen[] = [
     path: '/expenses',
     session: 'account',
     kind: 'overlay',
+    opener: (page) => page.getByRole('button', { name: 'View Receipt (optional)' }),
     ready: async (page) => {
       await expect(page.getByRole('button', { name: 'View Receipt (optional)' })).toBeVisible();
     },
@@ -814,6 +832,7 @@ export const SCREENS: Screen[] = [
     path: '/emergency',
     session: 'demo',
     kind: 'overlay',
+    opener: (page) => page.getByRole('button', { name: 'Edit card' }).first(),
     ready: emergencyReady,
     open: async (page) => {
       await page.getByRole('button', { name: 'Edit card' }).first().click();
@@ -853,6 +872,7 @@ export const SCREENS: Screen[] = [
     path: '/settings',
     session: 'account',
     kind: 'overlay',
+    opener: calendarSwitch,
     ready: settingsReady,
     open: async (page) => {
       await calendarSwitch(page).click();
@@ -865,6 +885,7 @@ export const SCREENS: Screen[] = [
     path: '/settings',
     session: 'account',
     kind: 'overlay',
+    opener: calendarSwitch,
     ready: async (page) => {
       await settingsReady(page);
       await expect(calendarSwitch(page)).toHaveAttribute('aria-checked', 'true');
@@ -879,6 +900,7 @@ export const SCREENS: Screen[] = [
     path: '/settings',
     session: 'account',
     kind: 'overlay',
+    opener: (page) => page.getByRole('button', { name: 'Change password' }),
     ready: settingsReady,
     open: async (page) => {
       await page.getByRole('button', { name: 'Change password' }).click();
@@ -890,6 +912,7 @@ export const SCREENS: Screen[] = [
     path: '/settings',
     session: 'account',
     kind: 'overlay',
+    opener: (page) => page.getByRole('button', { name: 'Delete account', exact: true }),
     ready: settingsReady,
     open: async (page) => {
       await page.getByRole('button', { name: 'Delete account', exact: true }).click();
@@ -934,6 +957,7 @@ export const SCREENS: Screen[] = [
     path: '/emergency',
     session: 'account',
     kind: 'overlay',
+    opener: (page) => page.getByRole('button', { name: 'Set up card' }),
     ready: heading('Emergency card'),
     open: async (page) => {
       await withPet(page);
@@ -976,6 +1000,7 @@ export const SCREENS: Screen[] = [
     path: '/emergency',
     session: 'account',
     kind: 'overlay',
+    opener: (page) => page.getByRole('button', { name: 'Make a new link' }),
     ready: heading('Emergency card'),
     open: async (page) => {
       await withCard(page);
@@ -994,6 +1019,7 @@ export const SCREENS: Screen[] = [
     path: '/emergency',
     session: 'account',
     kind: 'overlay',
+    opener: markLost,
     ready: async (page) => {
       await expect(markLost(page)).toBeVisible();
     },
@@ -1063,6 +1089,9 @@ export const SCREENS: Screen[] = [
     path: '/emergency',
     session: 'account',
     kind: 'overlay',
+    opener: (page) => page.getByRole('button', { name: 'Turn off lost mode' }),
+    // Turning lost mode off swaps the opener for "Mark as lost" (EmergencyPanel focusNext 'lost', SPEC 5.9.1).
+    focusAfter: markLost,
     ready: heading('Emergency card'),
     open: async (page) => {
       await withLink(page);
@@ -1093,6 +1122,7 @@ export const SCREENS: Screen[] = [
     path: '/',
     session: 'demo',
     kind: 'overlay',
+    opener: (page) => page.getByRole('button', { name: 'Edit details' }).first(),
     ready: profile,
     open: async (page) => {
       await profileDetails(page);
@@ -1105,6 +1135,7 @@ export const SCREENS: Screen[] = [
     path: '/',
     session: 'demo',
     kind: 'overlay',
+    opener: (page) => page.getByRole('button', { name: 'Archive pet' }),
     ready: profile,
     open: async (page) => {
       await profileDetails(page);
@@ -1129,6 +1160,7 @@ export const SCREENS: Screen[] = [
     path: '/',
     session: 'demo',
     kind: 'overlay',
+    opener: (page) => page.getByRole('button', { name: 'Add a vaccination' }),
     ready: profile,
     open: profileOpener('Health', 'Add a vaccination', 'Add vaccination'),
   },
@@ -1137,6 +1169,7 @@ export const SCREENS: Screen[] = [
     path: '/',
     session: 'demo',
     kind: 'overlay',
+    opener: (page) => page.getByRole('button', { name: 'Add a medication' }),
     ready: profile,
     open: profileOpener('Health', 'Add a medication', 'Add medication'),
   },
@@ -1158,6 +1191,7 @@ export const SCREENS: Screen[] = [
     path: '/',
     session: 'demo',
     kind: 'overlay',
+    opener: (page) => page.getByRole('button', { name: 'Add a visit' }),
     ready: profile,
     open: profileOpener('Health', 'Add a visit', 'Add visit', 'Vet visits'),
   },
@@ -1179,6 +1213,7 @@ export const SCREENS: Screen[] = [
     path: '/',
     session: 'demo',
     kind: 'overlay',
+    opener: (page) => page.getByRole('button', { name: 'Add a measurement' }),
     ready: profile,
     open: profileOpener('Health', 'Add a measurement', 'Add measurement'),
   },
@@ -1187,6 +1222,7 @@ export const SCREENS: Screen[] = [
     path: '/',
     session: 'demo',
     kind: 'overlay',
+    opener: (page) => page.getByRole('button', { name: 'Add a condition' }),
     ready: profile,
     open: profileOpener('Health', 'Add a condition', 'Add condition'),
   },
@@ -1195,6 +1231,7 @@ export const SCREENS: Screen[] = [
     path: '/',
     session: 'demo',
     kind: 'overlay',
+    opener: (page) => page.getByRole('button', { name: 'Add a symptom' }),
     ready: profile,
     open: profileOpener('Health', 'Add a symptom', 'Add symptom'),
   },
@@ -1222,10 +1259,16 @@ export const SCREENS: Screen[] = [
     path: '/',
     session: 'demo',
     kind: 'overlay',
+    opener: (page) => page.locator('button').filter({ hasText: 'Choose a file' }),
     ready: profile,
     open: async (page) => {
       await profileTab('Files')(page);
-      await page.getByLabel('Choose a file').setInputFiles({
+      // The real path: the button opens the file chooser, so focus sits on it when the sheet opens.
+      const chooser = page.waitForEvent('filechooser');
+      await page.locator('button').filter({ hasText: 'Choose a file' }).click();
+      await (
+        await chooser
+      ).setFiles({
         name: 'record.pdf',
         mimeType: 'application/pdf',
         buffer: Buffer.from('%PDF-1.4'),
@@ -1295,6 +1338,7 @@ export const SCREENS: Screen[] = [
     path: '/',
     session: 'demo',
     kind: 'overlay',
+    opener: (page) => page.getByRole('button', { name: /^Add a reminder for/ }),
     ready: profile,
     open: profileOpener('Care', 'Add a reminder for', 'New reminder'),
   },
@@ -1303,6 +1347,7 @@ export const SCREENS: Screen[] = [
     path: '/',
     session: 'demo',
     kind: 'overlay',
+    opener: (page) => page.getByRole('button', { name: /^Add a reminder for/ }),
     ready: profile,
     open: async (page) => {
       await profileOpener('Care', 'Add a reminder for', 'New reminder')(page);
@@ -1318,6 +1363,7 @@ export const SCREENS: Screen[] = [
     path: '/',
     session: 'demo',
     kind: 'overlay',
+    opener: (page) => page.getByRole('button', { name: 'Edit reminder: Matrix groom' }),
     ready: profile,
     open: async (page) => {
       await profileTab('Care')(page);
@@ -1578,6 +1624,7 @@ export const SCREENS: Screen[] = [
     path: '/',
     session: 'demo',
     kind: 'overlay',
+    opener: (page) => page.getByRole('button', { name: 'Archive pet' }),
     ready: profile,
     open: async (page) => {
       // The last of the three: it gives Pip back first, so the demo is as it was for the states
@@ -1623,6 +1670,7 @@ export const SCREENS: Screen[] = [
     path: '/',
     session: 'demo',
     kind: 'overlay',
+    opener: (page) => pickerTrigger(page, 'Given by'),
     ready: profile,
     open: async (page) => {
       await profileOpener('Health', 'Add a vaccination', 'Add vaccination')(page);
@@ -1634,6 +1682,7 @@ export const SCREENS: Screen[] = [
     path: '/',
     session: 'demo',
     kind: 'overlay',
+    opener: (page) => pickerTrigger(page, 'Given by'),
     ready: profile,
     open: async (page) => {
       await profileOpener('Health', 'Add a vaccination', 'Add vaccination')(page);
@@ -1651,6 +1700,7 @@ export const SCREENS: Screen[] = [
     path: '/',
     session: 'demo',
     kind: 'overlay',
+    opener: (page) => pickerTrigger(page, 'Vet or clinic'),
     ready: profile,
     open: async (page) => {
       await profileOpener('Health', 'Add a visit', 'Add visit', 'Vet visits')(page);
@@ -1666,6 +1716,7 @@ export const SCREENS: Screen[] = [
     path: '/',
     session: 'demo',
     kind: 'overlay',
+    opener: (page) => pickerTrigger(page, 'For'),
     ready: profile,
     open: async (page) => {
       await profileOpener('Health', 'Add a medication', 'Add medication')(page);
@@ -1678,6 +1729,7 @@ export const SCREENS: Screen[] = [
     path: '/',
     session: 'demo',
     kind: 'overlay',
+    opener: (page) => pickerTrigger(page, 'Part of'),
     ready: profile,
     open: async (page) => {
       await profileOpener('Health', 'Add a medication', 'Add medication')(page);
@@ -1700,6 +1752,7 @@ export const SCREENS: Screen[] = [
     path: '/',
     session: 'demo',
     kind: 'overlay',
+    opener: (page) => pickerTrigger(page, 'Medication'),
     ready: async (page) => {
       await expect(page.getByTestId('pet-row').first()).toBeVisible();
     },

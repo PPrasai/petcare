@@ -59,7 +59,7 @@ interface NetLog {
   lines: string[];
 }
 
-async function open(
+export async function open(
   browser: Browser,
   cell: Cell,
   options: WalkOptions = {},
@@ -102,7 +102,7 @@ async function open(
   return { context, page, net };
 }
 
-async function startSession(page: Page, session: Session) {
+export async function startSession(page: Page, session: Session) {
   if (session === 'demo') {
     await page.goto('/sign-in');
     await page.getByRole('button', { name: 'Try the demo' }).click();
@@ -113,7 +113,7 @@ async function startSession(page: Page, session: Session) {
 }
 
 /** Puts the page into the state a screen entry describes. */
-async function enter(page: Page, screen: Screen, browser: Browser) {
+export async function enter(page: Page, screen: Screen, browser: Browser) {
   // A state may leave the connection off or the sidebar choice stored; the next one starts clean.
   await page.context().setOffline(false);
   await page

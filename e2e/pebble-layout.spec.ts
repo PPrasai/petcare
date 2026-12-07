@@ -59,7 +59,8 @@ interface HitProbe {
  * S5-7: the `size` px box centred on each control's bounding box; `elementFromPoint` 1 px inside the
  * midpoint of each of its four edges must return the control or an element inside it. In the matrix
  * (not strict) a control is skipped when `elementFromPoint` at its own centre does not return it (it is
- * under a modal or a sticky bar) or when its probe box is not wholly inside the viewport.
+ * under a modal or a sticky bar) or when its probe box is not wholly inside the viewport. A box that a fixed or
+ * sticky bar part-covers is scrolled to the centre and probed again; it fails only if it still does.
  * Runs in the page.
  */
 function probeHitAreas({ selectors, size, strict }: HitProbe) {
@@ -81,20 +82,54 @@ function probeHitAreas({ selectors, size, strict }: HitProbe) {
     const name = `${el.tagName.toLowerCase()}.${el.className} "${(el.getAttribute('aria-label') ?? el.textContent ?? '').trim().slice(0, 24)}"`;
     if (!strict && (!wholly || !inside(document.elementFromPoint(cx, cy)))) continue;
     found.push(name);
-    const edges: [string, number, number][] = [
-      ['top', cx, cy - half + 1],
-      ['bottom', cx, cy + half - 1],
-      ['left', cx - half + 1, cy],
-      ['right', cx + half - 1, cy],
-    ];
-    for (const [edge, x, y] of edges) {
-      const hit = document.elementFromPoint(x, y);
-      if (!inside(hit)) {
-        problems.push(
-          `${name} does not own its ${size} px hit box at the ${edge} edge (${hit?.tagName.toLowerCase()}.${hit?.className} at ${Math.round(x)},${Math.round(y)}; control ${Math.round(r.left)},${Math.round(r.top)} ${Math.round(r.width)}x${Math.round(r.height)})`,
-        );
+    const probeEdges = (suffix: string) => {
+      const box = el.getBoundingClientRect();
+      const x0 = box.left + box.width / 2;
+      const y0 = box.top + box.height / 2;
+      const edges: [string, number, number][] = [
+        ['top', x0, y0 - half + 1],
+        ['bottom', x0, y0 + half - 1],
+        ['left', x0 - half + 1, y0],
+        ['right', x0 + half - 1, y0],
+      ];
+      const out: { edge: string; hit: Element | null; message: string }[] = [];
+      for (const [edge, x, y] of edges) {
+        const hit = document.elementFromPoint(x, y);
+        if (!inside(hit)) {
+          out.push({
+            edge,
+            hit,
+            message: `${name} does not own its ${size} px hit box at the ${edge} edge (${hit?.tagName.toLowerCase()}.${hit?.className} at ${Math.round(x)},${Math.round(y)}; control ${Math.round(box.left)},${Math.round(box.top)} ${Math.round(box.width)}x${Math.round(box.height)})${suffix}`,
+          });
+        }
       }
+      return out;
+    };
+    const fixedOrSticky = (node: Element | null) => {
+      for (let n = node; n; n = n.parentElement) {
+        const position = getComputedStyle(n).position;
+        if (position === 'fixed' || position === 'sticky') return true;
+      }
+      return false;
+    };
+    let failed = probeEdges('');
+    // In the matrix, a control whose 44 px box crosses a fixed or sticky bar depends on the scroll position:
+    // scroll it to the centre and probe again. Only a box that still fails then is a problem (SPEC-003 5.10.6 S5-7).
+    if (!strict && failed.some((f) => f.hit && !el.contains(f.hit) && fixedOrSticky(f.hit))) {
+      const scrollers: [Element, number, number][] = [];
+      for (let n: Element | null = el; n; n = n.parentElement)
+        if (n.scrollTop !== 0 || n.scrollHeight > n.clientHeight)
+          scrollers.push([n, n.scrollLeft, n.scrollTop]);
+      const [wx, wy] = [window.scrollX, window.scrollY];
+      el.scrollIntoView({ block: 'center', inline: 'nearest' });
+      failed = probeEdges(' (after scrolling to centre)');
+      for (const [n, left, top] of scrollers) {
+        n.scrollLeft = left;
+        n.scrollTop = top;
+      }
+      window.scrollTo(wx, wy);
     }
+    for (const f of failed) problems.push(f.message);
   }
   return { problems, found };
 }
@@ -123,6 +158,46 @@ forEachCell('layout', (cell, browser) =>
         const doc = document.documentElement;
         if (doc.scrollWidth - doc.clientWidth > 0) {
           problems.push(`horizontal overflow of ${doc.scrollWidth - doc.clientWidth}px`);
+        }
+
+        // 1b. a segmented group and a field lie inside the box that clips them (DEF-036). scrollWidth cannot see a
+        // row that a sheet clips, and a `1fr` grid track grows to its content, so the field itself runs past the sheet.
+        const clipper = (el: Element) => {
+          for (let n = el.parentElement; n; n = n.parentElement) {
+            if (getComputedStyle(n).overflowX !== 'visible') return n;
+          }
+          return null;
+        };
+        const describe = (el: Element) =>
+          `${el.tagName.toLowerCase()}${el.className ? `.${String(el.className).trim().split(/\s+/).join('.')}` : ''}`;
+        for (const el of document.querySelectorAll('.seg, .fld')) {
+          if (!visible(el)) continue;
+          const box = el.getBoundingClientRect();
+          const holder = clipper(el);
+          let left: number;
+          let right: number;
+          if (holder) {
+            const room = holder.getBoundingClientRect();
+            const style = getComputedStyle(holder);
+            left = room.left + parseFloat(style.borderLeftWidth) - box.left;
+            right = box.right - (room.right - parseFloat(style.borderRightWidth));
+          } else {
+            left = -box.left;
+            right = box.right - doc.clientWidth;
+          }
+          if (left > 1 || right > 1) {
+            const label = (
+              el.querySelector('.label')?.textContent ??
+              el.closest('.fld')?.querySelector('.label')?.textContent ??
+              el.getAttribute('aria-label') ??
+              ''
+            )
+              .trim()
+              .slice(0, 40);
+            problems.push(
+              `${describe(el)} '${label}' overflows its clipping container (${holder ? describe(holder) : 'viewport'}) by ${Math.round(Math.max(left, right))} px (${left > 1 ? 'left' : 'right'} edge)`,
+            );
+          }
         }
 
         if (!overlay) {
