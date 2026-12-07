@@ -59,6 +59,19 @@ describe('PetForm fixed lists', () => {
     expect(values.sizeCategory).toBe('');
   });
 
+  it('gives Sex and Neutered a full-width row each, not a two-column row2 (DEF-036)', () => {
+    render(
+      <PetForm
+        initial={{ ...emptyPetForm, name: 'Momo' }}
+        submitLabel="Save"
+        onSubmit={async () => undefined}
+      />,
+    );
+    for (const name of ['Sex', 'Neutered or spayed']) {
+      expect(screen.getByRole('group', { name }).closest('.row2')).toBeNull();
+    }
+  });
+
   it('names species and size as pickers with the stored value shown', () => {
     render(
       <PetForm
