@@ -28,14 +28,6 @@ const card = (page: Page, name: string) =>
   });
 const openStates = (page: Page) =>
   page.locator('details.dcard').evaluateAll((els) => els.map((e) => e.hasAttribute('open')));
-// The toast stays 5 seconds (home.spec.ts waits 10).
-// The Undo toast stays five seconds; the page clock ends the hold at once.
-const toastGone = async (page: Page) => {
-  // The timer starts once the toast is drawn.
-  await expect(page.locator('.toast')).toBeVisible();
-  await page.clock.fastForward(6_000);
-  await expect(page.locator('.toast')).toHaveCount(0);
-};
 
 /** AC-209 world: two daily walks, an overdue reminder, a meal routine and an archived pet. */
 async function upcomingWorld(page: Page) {
