@@ -47,3 +47,14 @@ export function focusScreen(): void {
   target.tabIndex = -1;
   target.focus();
 }
+
+/**
+ * Give focus back to the opener `key` after its overlay closed: the opener when focus was lost, else the
+ * screen (its heading), never body. Call it once the dialog is closed; a modal dialog makes the page inert.
+ */
+export function returnFocus(key: string): void {
+  const target = document.querySelector<HTMLElement>(`[data-focus="${key}"]`);
+  const lost = document.activeElement === document.body || !document.activeElement;
+  if (target && lost) target.focus();
+  else if (!target && lost) focusScreen();
+}

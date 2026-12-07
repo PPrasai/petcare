@@ -12,6 +12,8 @@ interface SegmentedControlProps {
   onChange: (value: string) => void;
   /** An error beside the control; marks the group `aria-invalid` so use-focus-invalid finds it (UQ-17). */
   error?: string;
+  /** Disables every button, for example while a change is being saved. */
+  disabled?: boolean;
 }
 
 /**
@@ -26,6 +28,7 @@ export function SegmentedControl({
   value,
   onChange,
   error,
+  disabled,
 }: SegmentedControlProps) {
   const errorId = useId();
   const unknown = value !== '' && !options.some((o) => o.value === value);
@@ -57,6 +60,8 @@ export function SegmentedControl({
         <button
           key={o.value}
           type="button"
+          data-value={o.value}
+          disabled={disabled}
           aria-pressed={o.value === value}
           // use-focus-invalid looks for `[aria-invalid="true"]` and focuses it; a group is not focusable,
           // so the first button carries the mark and the error (UQ-17).
@@ -68,7 +73,13 @@ export function SegmentedControl({
         </button>
       ))}
       {unknown && (
-        <button type="button" aria-pressed="true" aria-disabled="true" data-other="">
+        <button
+          type="button"
+          aria-pressed="true"
+          aria-disabled="true"
+          disabled={disabled}
+          data-other=""
+        >
           {t('ui.otherValue')}
         </button>
       )}

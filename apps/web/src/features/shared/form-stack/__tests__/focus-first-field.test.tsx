@@ -34,6 +34,11 @@ const OPTIONS = [
   { value: 'severe', label: 'Severe' },
 ];
 
+const RENAMED = [
+  { value: '', label: 'Unknown' },
+  { value: 'mild', label: 'Mild' },
+];
+
 /** A body: a filled name, a segmented Kind, a segmented Severity, then an empty text field. */
 function Body({ entry }: { entry: StackEntry }): ReactNode {
   const { kind, severity } = entry.draft as Record<string, string>;
@@ -45,6 +50,12 @@ function Body({ entry }: { entry: StackEntry }): ReactNode {
         label="Severity"
         options={OPTIONS}
         value={severity ?? ''}
+        onChange={() => {}}
+      />
+      <SegmentedControl
+        label="Grade"
+        options={RENAMED}
+        value={(entry.draft as Record<string, string>).grade ?? ''}
         onChange={() => {}}
       />
       <input aria-label="Note" defaultValue="" />
@@ -72,8 +83,15 @@ describe('opening a level focuses its first empty field (UQ-10, S3-4)', () => {
 
   it('a filled group is skipped, and the "Other" button of an unknown value counts as filled', async () => {
     render(<FormStackHost />);
-    open({ kind: 'mild', severity: 'strange' });
+    open({ kind: 'mild', severity: 'strange', grade: 'mild' });
     const note = await screen.findByLabelText('Note');
     await waitFor(() => expect(document.activeElement).toBe(note));
+  });
+
+  it('a not-set option with another label still counts as empty (data, not copy)', async () => {
+    render(<FormStackHost />);
+    open({ kind: 'mild', severity: 'mild' });
+    const first = (await screen.findByRole('group', { name: 'Grade' })).querySelector('button');
+    await waitFor(() => expect(document.activeElement).toBe(first));
   });
 });

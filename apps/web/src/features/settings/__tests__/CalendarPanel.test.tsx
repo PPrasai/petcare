@@ -16,6 +16,8 @@ beforeAll(() => {
     this.setAttribute('open', '');
   };
   HTMLDialogElement.prototype.close = function close() {
+    // A browser drops focus to body when the dialog that held it closes (nothing to restore to).
+    if (this.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
     this.removeAttribute('open');
     this.dispatchEvent(new Event('close'));
   };
@@ -89,5 +91,36 @@ describe('CalendarRow focus return (DEF-034)', () => {
     });
     act(() => dialog.close());
     await waitFor(() => expect(document.activeElement).toBe(toggle()));
+  });
+
+  // jsdom has no inertness: model the browser, where everything outside an open modal dialog ignores focus().
+  describe('with the page inert behind the open dialog', () => {
+    let realFocus: typeof HTMLElement.prototype.focus;
+    beforeEach(() => {
+      realFocus = HTMLElement.prototype.focus;
+      HTMLElement.prototype.focus = function focus(this: HTMLElement, ...args) {
+        const open = document.querySelector('dialog[open]');
+        if (open && !open.contains(this)) return;
+        realFocus.apply(this, args);
+      };
+    });
+    afterEach(() => {
+      HTMLElement.prototype.focus = realFocus;
+    });
+
+    it.each([
+      ['Done', () => screen.getByRole('button', { name: 'Done' })],
+      ['the close button', () => screen.getByRole('button', { name: /^close$/i })],
+    ])('leaves the switch focused after %s (DEF-035)', async (_name, button) => {
+      mount();
+      const sw = await screen.findByRole('switch');
+      sw.focus();
+      fireEvent.click(sw);
+      await waitFor(() => expect(document.querySelector('dialog[open]')).not.toBeNull());
+      await waitFor(() => expect((sw as HTMLButtonElement).disabled).toBe(false));
+      fireEvent.click(button());
+      await waitFor(() => expect(document.querySelector('dialog[open]')).toBeNull());
+      await waitFor(() => expect(document.activeElement).toBe(toggle()));
+    });
   });
 });
