@@ -713,6 +713,7 @@ export const en = {
   'stack.resumeNotice': 'You have an unsaved form.',
   'stack.resume': 'Resume',
   'stack.discardSaved': 'Discard',
+  'stack.resumeDropped': 'A saved form was dropped: its record is gone.',
   'stack.thing.medication': 'medication',
   'stack.thing.symptom': 'symptom',
   'stack.thing.condition': 'condition',

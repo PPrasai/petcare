@@ -12,6 +12,7 @@ import { Button, Card, Disclosure, EmptyState, Line, SectionHeader, SheetHead } 
 import { EditButton, useEditTap } from '../shared/EditButton';
 import { claimOpener } from '../shared/form-stack/opener';
 import type { StackBodyProps } from '../shared/form-stack/kinds';
+import { useSaveOnce } from '../shared/form-stack/useSaveOnce';
 import { useStackDraft } from '../shared/form-stack/useStackDraft';
 import { useCan, useCanDelete, useHouseholdId } from '../shared/permissions';
 import { useRemoval } from '../shared/removal';
@@ -115,6 +116,7 @@ export function ConditionFormBody({ entry, cancel, complete }: StackBodyProps) {
   const edit = entry.mode === 'edit' && recordId !== undefined;
   const [errors, setErrors] = useState<Record<string, string>>({});
   const failure = useSaveFailure();
+  const saveOnce = useSaveOnce(entry.id);
   const submit = async () => {
     failure.clear();
     const name = values.name ?? '';
@@ -154,7 +156,7 @@ export function ConditionFormBody({ entry, cancel, complete }: StackBodyProps) {
         values={values}
         errors={errors}
         onChange={patch}
-        onSubmit={() => void submit()}
+        onSubmit={() => void saveOnce.once(submit)}
         submitLabel={edit ? t('form.saveChanges') : t('condition.add')}
         {...(entry.returnTo ? { onCancel: cancel } : {})}
       >
@@ -204,6 +206,7 @@ export function SymptomFormBody({ entry, cancel, complete }: StackBodyProps) {
   const edit = entry.mode === 'edit' && recordId !== undefined;
   const [errors, setErrors] = useState<Record<string, string>>({});
   const failure = useSaveFailure();
+  const saveOnce = useSaveOnce(entry.id);
   // "Part of" is optional: Not linked is the default, and a link to a condition that is gone
   // shows (and saves) as Not linked.
   const options = conditionOptions(conditions.data ?? [], values.conditionId ?? '');
@@ -277,7 +280,7 @@ export function SymptomFormBody({ entry, cancel, complete }: StackBodyProps) {
         values={{ ...values, conditionId: link }}
         errors={errors}
         onChange={patch}
-        onSubmit={() => void submit()}
+        onSubmit={() => void saveOnce.once(submit)}
         submitLabel={edit ? t('form.saveChanges') : t('symptom.add')}
         {...(entry.returnTo ? { onCancel: cancel } : {})}
       >

@@ -6,6 +6,7 @@ import { t } from '../../i18n/t';
 import type { MessageKey } from '../../i18n/en';
 import { Button, Picker, SheetHead, TextField } from '../../ui';
 import type { StackBodyProps } from '../shared/form-stack/kinds';
+import { useSaveOnce } from '../shared/form-stack/useSaveOnce';
 import { useStackDraft } from '../shared/form-stack/useStackDraft';
 import { useHouseholdId } from '../shared/permissions';
 import { useSaveFailure } from '../shared/save-failure';
@@ -75,6 +76,7 @@ export function ContactFormBody({ entry, cancel, complete }: StackBodyProps) {
     patch({ [name]: e.target.value });
 
   const failure = useSaveFailure();
+  const saveOnce = useSaveOnce(entry.id);
   const submit = async () => {
     failure.clear();
     try {
@@ -106,7 +108,7 @@ export function ContactFormBody({ entry, cancel, complete }: StackBodyProps) {
         aria-label={title}
         onSubmit={(e) => {
           e.preventDefault();
-          void submit();
+          void saveOnce.once(submit);
         }}
       >
         <TextField

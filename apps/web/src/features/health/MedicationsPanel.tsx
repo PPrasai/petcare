@@ -29,6 +29,7 @@ import {
 import { EditButton, useEditTap } from '../shared/EditButton';
 import { claimOpener } from '../shared/form-stack/opener';
 import type { StackBodyProps } from '../shared/form-stack/kinds';
+import { useSaveOnce } from '../shared/form-stack/useSaveOnce';
 import { useStackDraft } from '../shared/form-stack/useStackDraft';
 import { useCan, useCanDelete, useHouseholdId } from '../shared/permissions';
 import { useRemoval } from '../shared/removal';
@@ -119,6 +120,7 @@ export function MedicationFormBody({ entry, cancel, complete }: StackBodyProps) 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [scheduleError, setScheduleError] = useState<string | undefined>();
   const failure = useSaveFailure();
+  const saveOnce = useSaveOnce(entry.id);
 
   const loaded = { conditions: conditions.isSuccess, symptoms: symptoms.isSuccess };
   const options = forOptions(conditions.data ?? [], symptoms.data ?? [], forIds, (s) =>
@@ -185,7 +187,7 @@ export function MedicationFormBody({ entry, cancel, complete }: StackBodyProps) 
         values={values}
         errors={errors}
         onChange={patch}
-        onSubmit={() => void submit()}
+        onSubmit={() => void saveOnce.once(submit)}
         submitLabel={edit ? t('form.saveChanges') : t('med.add')}
         {...(entry.returnTo ? { onCancel: cancel } : {})}
       >
