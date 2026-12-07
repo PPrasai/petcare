@@ -1,6 +1,7 @@
 # Production images for petcare.pprasai.io. Build context: the repository root.
 #   docker build -f deploy/Dockerfile --target api -t petcare-api .
 #   docker build -f deploy/Dockerfile --target web -t petcare-web .
+#   docker build -f deploy/Dockerfile --target lgtm -t petcare-lgtm .
 
 # --- build: install the workspace and build the web app ---
 FROM node:24-slim AS build
@@ -29,3 +30,11 @@ CMD ["node", "--import", "tsx", "apps/api/src/main.ts"]
 FROM caddy:2-alpine AS web
 COPY deploy/Caddyfile /etc/caddy/Caddyfile
 COPY --from=build /app/apps/web/dist /srv
+
+# --- lgtm: Grafana, Loki, Tempo and Prometheus with PetCare's collector config, dashboards and alerts ---
+# The deploy only copies compose.yaml to the VPS, so the files are baked in at the paths compose.dev.yaml mounts.
+FROM grafana/otel-lgtm:0.39.0 AS lgtm
+COPY deploy/observability/otelcol-config.yaml /otel-lgtm/otelcol-config.yaml
+COPY deploy/observability/dashboards.yaml /otel-lgtm/grafana/conf/provisioning/dashboards/petcare.yaml
+COPY deploy/observability/dashboards /petcare/dashboards
+COPY deploy/observability/petcare-alerts.yaml /otel-lgtm/grafana/conf/provisioning/alerting/petcare-alerts.yaml
