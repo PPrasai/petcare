@@ -111,7 +111,7 @@ test('expenses are totalled per pet and per currency', async ({ page }) => {
 
   const add = async (amount: string, currency: string, category: string, receipt?: boolean) => {
     await page.getByRole('button', { name: 'Add expense' }).click();
-    await page.getByLabel('Pet', { exact: true }).selectOption({ label: 'Momo' });
+    await pick(page, 'Pet', 'Momo');
     await page.getByLabel('Category').selectOption({ label: category });
     await page.getByLabel('Amount').fill(amount);
     await page.getByLabel('Currency').fill(currency);

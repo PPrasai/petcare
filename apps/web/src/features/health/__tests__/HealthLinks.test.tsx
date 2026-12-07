@@ -14,6 +14,7 @@ vi.mock('@tanstack/react-router', () => ({
 }));
 import { DEFAULT_PREFERENCES, instantToLocalDate } from '@petcare/domain';
 import type { RecordType } from '@petcare/domain';
+import { ContactService } from '../../../application/contact-service';
 import { HealthService } from '../../../application/health-service';
 import { RemovalService } from '../../../application/removal-service';
 import type { Services } from '../../../application/services';
@@ -73,6 +74,7 @@ beforeEach(() => {
   mem = memoryStore(() => void client.invalidateQueries());
   services = {
     health: new HealthService(mem.store, { next: () => uid(++n) }),
+    contacts: new ContactService(mem.store),
     removal: new RemovalService(mem.store),
   } as unknown as Services;
   useToastStore.getState().dismiss();
@@ -876,5 +878,76 @@ describe('S3 Health links', () => {
     fireEvent.click(await area('cond').findByRole('button', { name: `Mark resolved: ${name}` }));
     const dialog = await screen.findByRole('dialog', { name: `${name} is resolved` });
     expect(within(dialog).getByRole('button', { name: 'End today: Drops' })).toBeTruthy();
+  });
+});
+
+describe('S4 Prescribed by', () => {
+  const contact = (name: string, role = 'vet') => mem.seed('contact', HOUSEHOLD, { name, role });
+
+  it('S4-3: Prescribed by writes the picked contact, and Add new vet fills it', async () => {
+    const shah = contact('Dr Shah');
+    contact('Paws Clinic', 'other');
+    mount('meds');
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a medication' }));
+    let dialog = await screen.findByRole('dialog', { name: 'Add medication' });
+    fireEvent.change(within(dialog).getByLabelText('Medication'), { target: { value: 'Drops' } });
+    // None option, then a pick.
+    const trigger = await within(dialog).findByRole('button', { name: /^Prescribed by.*Not set/ });
+    fireEvent.click(trigger);
+    expect(optionTexts(dialog).filter((o) => !o?.startsWith('+ Add'))).toEqual([
+      'Not set',
+      'Dr ShahVet',
+      'Paws ClinicOther',
+    ]);
+    fireEvent.click(within(dialog).getByRole('option', { name: /^Dr Shah/ }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add medication' }));
+    await waitFor(() => expect(mem.rowsOf('medication')).toHaveLength(1));
+    expect(mem.rowsOf('medication')[0]).toMatchObject({
+      name: 'Drops',
+      prescribedByContactId: shah,
+    });
+
+    // Edit: the stored contact shows, and "Not set" clears it.
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Drops' }));
+    dialog = await screen.findByRole('dialog', { name: 'Edit medication' });
+    fireEvent.click(await within(dialog).findByRole('button', { name: /^Prescribed by.*Dr Shah/ }));
+    fireEvent.click(within(dialog).getByRole('option', { name: 'Not set' }));
+    mem.writes.length = 0;
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(mem.writes).toHaveLength(1));
+    expect(mem.writes[0]).toMatchObject({
+      call: 'update',
+      fields: { prescribedByContactId: null },
+    });
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Edit medication' })).toBeNull(),
+    );
+
+    // Add new vet: the contact form stacks over the medication form, Name = the query, Role = Vet.
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Drops' }));
+    dialog = await screen.findByRole('dialog', { name: 'Edit medication' });
+    fireEvent.click(await within(dialog).findByRole('button', { name: /^Prescribed by.*Not set/ }));
+    fireEvent.change(within(dialog).getByRole('combobox', { name: 'Search Prescribed by' }), {
+      target: { value: 'Dr Rai' },
+    });
+    fireEvent.click(within(dialog).getByRole('option', { name: /\+ Add new vet .*Dr Rai/ }));
+    const child = await screen.findByRole('dialog', { name: 'Add contact' });
+    expect(((await within(child).findByLabelText('Name')) as HTMLInputElement).value).toBe(
+      'Dr Rai',
+    );
+    fireEvent.click(within(child).getByRole('button', { name: 'Add contact' }));
+    await waitFor(() => expect(mem.rowsOf('contact')).toHaveLength(3));
+    const rai = mem.rowsOf('contact').find((c) => c.name === 'Dr Rai');
+    expect(rai).toMatchObject({ role: 'vet' });
+    await waitFor(() =>
+      expect(within(dialog).getByRole('button', { name: /^Prescribed by.*Dr Rai/ })).toBeTruthy(),
+    );
+    mem.writes.length = 0;
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(mem.writes.length).toBeGreaterThan(0));
+    const update = mem.writes.find((w) => w.call === 'update');
+    const fields = update && update.call === 'update' ? update.fields : {};
+    expect(typeof fields.prescribedByContactId).toBe('string');
+    expect(fields.prescribedByContactId).not.toBe(shah);
   });
 });

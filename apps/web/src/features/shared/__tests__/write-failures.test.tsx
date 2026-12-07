@@ -94,6 +94,13 @@ beforeAll(() => {
   HTMLDialogElement.prototype.close = function close() {
     this.removeAttribute('open');
   };
+  // jsdom has no popover API either; the picker's panel stands in as a block shown on demand.
+  HTMLElement.prototype.showPopover = function showPopover() {
+    this.style.display = 'block';
+  };
+  HTMLElement.prototype.hidePopover = function hidePopover() {
+    this.style.display = '';
+  };
 });
 
 const unhandled: unknown[] = [];
@@ -334,6 +341,18 @@ const pickPhoto = async (sheet: HTMLElement) => {
   fireEvent.change(await within(sheet).findByLabelText('Choose a photo'), {
     target: { files: [new File(['x'], 'momo.png', { type: 'image/png' })] },
   });
+};
+
+/** The Log medication picker (S4): the name is typed into its search box and taken as "Use “name”", then saved. */
+const medicated = async (sheet: HTMLElement) => {
+  await within(sheet).findByRole('button', { name: 'Save medication' });
+  // The wide Log sheet's rail has a Medication button too, so the picker is found by its focus key.
+  fireEvent.click(sheet.querySelector('[data-picker-trigger="log:medication"]') as HTMLElement);
+  fireEvent.change(within(sheet).getByRole('combobox', { name: 'Search Medication' }), {
+    target: { value: 'Amoxicillin' },
+  });
+  fireEvent.click(within(sheet).getByRole('option', { name: 'Use “Amoxicillin”' }));
+  fireEvent.click(within(sheet).getByRole('button', { name: 'Save medication' }));
 };
 
 const groomed = async (sheet: HTMLElement) => {
@@ -685,7 +704,7 @@ const ROWS: Row[] = [
   logRow('meal', { Food: 'Kibble', Quantity: '100' }, 'Save meal'),
   logRow('walk', {}, '15 min'),
   logRow('grooming', {}, groomed),
-  logRow('medication', { Medication: 'Amoxicillin' }, 'Save medication'),
+  logRow('medication', {}, medicated),
   logRow('weight', {}, 'Save weight'),
   logRow('note', { Note: 'Limping a little' }, 'Save note'),
   logRow('expense', { Amount: '12.50' }, 'Save expense'),
@@ -1013,7 +1032,7 @@ const ROWS: Row[] = [
   logUndoRow('meal', { Food: 'Kibble', Quantity: '100' }, 'Save meal'),
   logUndoRow('walk', {}, '15 min'),
   logUndoRow('grooming', {}, groomed),
-  logUndoRow('medication', { Medication: 'Amoxicillin' }, 'Save medication'),
+  logUndoRow('medication', {}, medicated),
   logUndoRow('weight', {}, 'Save weight'),
   logUndoRow('note', { Note: 'Limping a little' }, 'Save note'),
   logUndoRow('expense', { Amount: '12.50' }, 'Save expense'),
