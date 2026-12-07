@@ -1,5 +1,5 @@
 import { expect, test } from './support/test';
-import type { BrowserContext, Page } from './support/test';
+import type { BrowserContext, Locator, Page } from './support/test';
 import { animationsSettled } from './support/controls';
 import { enter, open, startSession } from './support/matrix';
 import type { Cell } from './support/matrix';
@@ -44,6 +44,38 @@ for (const session of ['demo', 'account'] as Session[]) {
       await context.close();
     });
 
+    // DEF-035: the link sheet also closes with its Done button and its head x button; focus goes back to the switch.
+    if (session === 'account') {
+      const linkSheet = states.find((s) => s.id === 'S-28 link sheet');
+      const closers: [string, (p: Page) => Locator][] = [
+        [
+          'Done',
+          (p) => p.getByRole('dialog', { name: 'Calendar' }).getByRole('button', { name: 'Done' }),
+        ],
+        [
+          'the x button',
+          (p) => p.getByRole('dialog', { name: 'Calendar' }).getByRole('button', { name: 'Close' }),
+        ],
+      ];
+      for (const [how, closer] of closers) {
+        test(`S5-6 S-28 link sheet, closed with ${how}: focus returns to the opener, never to body`, async ({
+          browser,
+        }) => {
+          test.setTimeout(180_000);
+          if (!linkSheet?.opener) throw new Error('S-28 link sheet has no opener');
+          await enter(page, linkSheet, browser);
+          await animationsSettled(page);
+          const overlays = page.locator(OVERLAYS);
+          const opened = await overlays.count();
+          expect(opened, 'an overlay is open').toBeGreaterThan(0);
+          await closer(page).click();
+          await expect(overlays).toHaveCount(opened - 1);
+          await expect(linkSheet.opener(page)).toBeFocused();
+          expect(await page.evaluate(() => document.activeElement === document.body)).toBe(false);
+        });
+      }
+    }
+
     for (const screen of checked) {
       test(`S5-6 ${screen.id}: Escape returns focus to the opener, never to body`, async ({
         browser,
@@ -69,6 +101,8 @@ for (const session of ['demo', 'account'] as Session[]) {
         const where = screen.focusAfter ?? screen.opener;
         if (!where) throw new Error(`${screen.id}: no opener`);
         const target = where(page);
+        // `focusAfter` is for a gone opener only: a change that keeps the opener cannot hide behind it.
+        if (screen.focusAfter && screen.opener) await expect(screen.opener(page)).toHaveCount(0);
         await expect(target).toBeFocused();
         expect(await page.evaluate(() => document.activeElement === document.body)).toBe(false);
       });
