@@ -169,17 +169,15 @@ export function PetForm({ initial, submitLabel, onSubmit, onCancel, focusField }
       </form.Subscribe>
       {text('breed', 'petForm.breed')}
       {flag('isMixedBreed', 'petForm.mixed')}
-      <div className="row2">
-        {choice(
-          'sex',
-          'petForm.sex',
-          SEXES.map((s) => ({ value: s, label: `petForm.sex.${s}` as MessageKey })),
-        )}
-        {choice('neutered', 'petForm.neutered', [
-          { value: 'yes', label: 'petForm.neutered.yes' },
-          { value: 'no', label: 'petForm.neutered.no' },
-        ])}
-      </div>
+      {choice(
+        'sex',
+        'petForm.sex',
+        SEXES.map((s) => ({ value: s, label: `petForm.sex.${s}` as MessageKey })),
+      )}
+      {choice('neutered', 'petForm.neutered', [
+        { value: 'yes', label: 'petForm.neutered.yes' },
+        { value: 'no', label: 'petForm.neutered.no' },
+      ])}
       {text('birthDate', 'petForm.birthDate', 'date')}
       {flag('birthDateEstimated', 'petForm.birthEstimated')}
       {text('adoptedOn', 'petForm.adoptedOn', 'date')}
