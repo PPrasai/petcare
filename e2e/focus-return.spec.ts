@@ -63,6 +63,18 @@ for (const session of ['demo', 'account'] as Session[]) {
         }) => {
           test.setTimeout(180_000);
           if (!linkSheet?.opener) throw new Error('S-28 link sheet has no opener');
+          // The sheet opens only while the feed is off: an earlier variant left it on, so turn it off first.
+          await page.goto('/settings');
+          await linkSheet.ready(page);
+          const feed = linkSheet.opener(page);
+          if ((await feed.getAttribute('aria-checked')) === 'true') {
+            await feed.click();
+            await page
+              .getByRole('dialog', { name: 'Turn off the calendar feed?' })
+              .getByRole('button', { name: 'Turn off calendar link' })
+              .click();
+            await expect(feed).toHaveAttribute('aria-checked', 'false');
+          }
           await enter(page, linkSheet, browser);
           await animationsSettled(page);
           const overlays = page.locator(OVERLAYS);
