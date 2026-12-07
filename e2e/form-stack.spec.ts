@@ -231,6 +231,14 @@ test('S2-14: after a relaunch the unsaved-form notice offers Resume and Discard,
     await launched.goBack();
     await expect(contactDialog(launched)).toBeHidden();
     await expect(vaccinationDialog(launched)).toBeVisible();
+    // DEF-042: only the top level closed. The parent is the current history entry, and it is not
+    // being discarded (the discard dialog is not open).
+    await expect
+      .poll(() => stackTop(launched), { message: 'history.state.formStack' })
+      .not.toBeNull();
+    await expect(
+      launched.getByRole('dialog', { name: 'Discard this new vaccination?' }),
+    ).toHaveCount(0);
 
     await test.step('the same after a reload of the stored path', async () => {
       await launched.reload();

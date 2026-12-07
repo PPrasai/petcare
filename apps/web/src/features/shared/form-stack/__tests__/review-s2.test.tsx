@@ -13,7 +13,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 const router = vi.hoisted(() => ({
   navigate: vi.fn(() => Promise.resolve()),
-  history: { push: vi.fn(), back: vi.fn() },
+  history: { push: vi.fn(), back: vi.fn(), flush: vi.fn() },
   state: { location: { pathname: '/pets/p1', searchStr: '', href: '/pets/p1' } },
 }));
 vi.mock('@tanstack/react-router', () => ({
