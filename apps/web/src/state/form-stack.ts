@@ -91,8 +91,8 @@ interface FormStackState {
   results: StackResult | null;
   /** The entry whose discard dialog is showing. */
   discarding: string | null;
-  /** Set when the stack's own `history.back()` is on its way; the next popstate does nothing. */
-  expectPop: boolean;
+  /** How many of the stack's own `history.back()` calls have not reported their popstate yet. */
+  expectPop: number;
   scope: StackScope | null;
   configure: (partial: Partial<Env>) => void;
   setScope: (scope: StackScope | null) => void;
@@ -107,7 +107,8 @@ interface FormStackState {
   onPop: (stateId: string | null) => void;
   complete: (id: string, result: { id: string; label: string }) => void;
   clear: () => void;
-  resume: () => void;
+  /** Reopens the stored stack; `keep` refuses entries that can no longer be saved. Returns how many were dropped. */
+  resume: (keep?: (entry: StackEntry) => boolean) => number;
   discardPending: () => void;
   takeResult: (to: string) => StackResult | null;
   /** Writes (or removes) the stored stack now. */
@@ -176,7 +177,7 @@ export const useFormStackStore = create<FormStackState>()((set, get) => {
     });
     // Page close: the entry is gone first, then its own history entry is consumed (R-PR2-03).
     if (via === 'ui') {
-      set({ expectPop: true });
+      set({ expectPop: get().expectPop + 1 });
       env.back();
     }
     lastClosed = top;
@@ -189,7 +190,7 @@ export const useFormStackStore = create<FormStackState>()((set, get) => {
     pending: null,
     results: null,
     discarding: null,
-    expectPop: false,
+    expectPop: 0,
     scope: null,
     configure: (partial) => {
       Object.assign(env, partial);
@@ -197,7 +198,7 @@ export const useFormStackStore = create<FormStackState>()((set, get) => {
     setScope: (scope) => {
       if (timer !== null) clearTimeout(timer);
       timer = null;
-      set({ entries: [], path: null, pending: null, discarding: null, expectPop: false, scope });
+      set({ entries: [], path: null, pending: null, discarding: null, expectPop: 0, scope });
       const store = env.storage();
       if (!store || !scope || scope.demo) return;
       // Launch: only this user and household's stack, less than 24 h old, may be offered.
@@ -295,8 +296,8 @@ export const useFormStackStore = create<FormStackState>()((set, get) => {
     },
     keepEditing: () => set({ discarding: null }),
     onPop: (stateId) => {
-      if (get().expectPop) {
-        set({ expectPop: false });
+      if (get().expectPop > 0) {
+        set({ expectPop: get().expectPop - 1 });
         return;
       }
       // Close the entries above the one the history state names (all when it names none).
@@ -345,16 +346,31 @@ export const useFormStackStore = create<FormStackState>()((set, get) => {
       get().close(id, 'ui');
     },
     clear: () => {
-      set({ entries: [], path: null, discarding: null, expectPop: false });
+      set({ entries: [], path: null, discarding: null, expectPop: 0 });
       schedule();
     },
-    resume: () => {
+    resume: (keep) => {
       const pending = get().pending;
-      if (!pending || get().entries.length > 0) return;
-      set({ entries: pending.entries, path: pending.path, pending: null });
+      if (!pending || get().entries.length > 0) return 0;
+      const kept = keep ? pending.entries.filter(keep) : pending.entries;
+      const dropped = pending.entries.length - kept.length;
+      if (kept.length === 0) {
+        // Nothing left to reopen: the offer goes, and so does what was stored.
+        get().discardPending();
+        return dropped;
+      }
+      const ids = new Set(kept.map((e) => e.id));
+      const entries = kept.map((e) => {
+        if (!e.returnTo || ids.has(e.returnTo.entryId)) return e;
+        const rest: Partial<StackEntry> = { ...e };
+        delete rest.returnTo;
+        return rest as StackEntry;
+      });
+      set({ entries, path: pending.path, pending: null });
       // One history entry per level, no more.
-      for (const entry of pending.entries) env.push(entry.id);
+      for (const entry of entries) env.push(entry.id);
       schedule();
+      return dropped;
     },
     discardPending: () => {
       set({ pending: null });

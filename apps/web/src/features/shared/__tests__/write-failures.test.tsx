@@ -45,6 +45,7 @@ import { ConflictService } from '../../../application/conflict-service';
 import { PetPhotoService } from '../../../application/photo-service';
 import type { ConflictItem } from '../../../application/ports/remote-api';
 import { memoryStore } from '../../health/__tests__/memory-store';
+import { FormStackHost } from '../form-stack/FormStackHost';
 import { ServicesProvider } from '../services-context';
 import { useToastStore } from '../toast';
 
@@ -53,7 +54,16 @@ vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, to }: { children?: ReactNode; to: string }) => <a href={to}>{children}</a>,
   useNavigate: () => vi.fn(),
   useSearch: () => ({}),
-  useLocation: () => ({ pathname: '/' }),
+  useLocation: (options?: { select?: (l: unknown) => unknown }) => {
+    const location = { pathname: '/', searchStr: '', href: '/' };
+    return options?.select ? options.select(location) : location;
+  },
+  // The form stack's host (the forms open through it) reads the router's history and location.
+  useRouter: () => ({
+    navigate: vi.fn(),
+    history: { push: vi.fn(), back: vi.fn() },
+    state: { location: { pathname: '/', searchStr: '', href: '/' } },
+  }),
 }));
 
 // QA-63 (SPEC-petcare-003 5.9.5 and 5.9.6, P1-5.5 and P1-6.5): a write that rejects is never silent.
@@ -83,6 +93,13 @@ beforeAll(() => {
   };
   HTMLDialogElement.prototype.close = function close() {
     this.removeAttribute('open');
+  };
+  // jsdom has no popover API either; the picker's panel stands in as a block shown on demand.
+  HTMLElement.prototype.showPopover = function showPopover() {
+    this.style.display = 'block';
+  };
+  HTMLElement.prototype.hidePopover = function hidePopover() {
+    this.style.display = '';
   };
 });
 
@@ -245,6 +262,7 @@ function mountUi(ui: ReactElement, extra: Extra = {}, wide = true) {
         value={realServices(typeof extra === 'function' ? extra(backing.store) : extra)}
       >
         {ui}
+        <FormStackHost />
       </ServicesProvider>
     </QueryClientProvider>,
   );
@@ -323,6 +341,18 @@ const pickPhoto = async (sheet: HTMLElement) => {
   fireEvent.change(await within(sheet).findByLabelText('Choose a photo'), {
     target: { files: [new File(['x'], 'momo.png', { type: 'image/png' })] },
   });
+};
+
+/** The Log medication picker (S4): the name is typed into its search box and taken as "Use “name”", then saved. */
+const medicated = async (sheet: HTMLElement) => {
+  await within(sheet).findByRole('button', { name: 'Save medication' });
+  // The wide Log sheet's rail has a Medication button too, so the picker is found by its focus key.
+  fireEvent.click(sheet.querySelector('[data-picker-trigger="log:medication"]') as HTMLElement);
+  fireEvent.change(within(sheet).getByRole('combobox', { name: 'Search Medication' }), {
+    target: { value: 'Amoxicillin' },
+  });
+  fireEvent.click(within(sheet).getByRole('option', { name: 'Use “Amoxicillin”' }));
+  fireEvent.click(within(sheet).getByRole('button', { name: 'Save medication' }));
 };
 
 const groomed = async (sheet: HTMLElement) => {
@@ -674,7 +704,7 @@ const ROWS: Row[] = [
   logRow('meal', { Food: 'Kibble', Quantity: '100' }, 'Save meal'),
   logRow('walk', {}, '15 min'),
   logRow('grooming', {}, groomed),
-  logRow('medication', { Medication: 'Amoxicillin' }, 'Save medication'),
+  logRow('medication', {}, medicated),
   logRow('weight', {}, 'Save weight'),
   logRow('note', { Note: 'Limping a little' }, 'Save note'),
   logRow('expense', { Amount: '12.50' }, 'Save expense'),
@@ -1002,7 +1032,7 @@ const ROWS: Row[] = [
   logUndoRow('meal', { Food: 'Kibble', Quantity: '100' }, 'Save meal'),
   logUndoRow('walk', {}, '15 min'),
   logUndoRow('grooming', {}, groomed),
-  logUndoRow('medication', { Medication: 'Amoxicillin' }, 'Save medication'),
+  logUndoRow('medication', {}, medicated),
   logUndoRow('weight', {}, 'Save weight'),
   logUndoRow('note', { Note: 'Limping a little' }, 'Save note'),
   logUndoRow('expense', { Amount: '12.50' }, 'Save expense'),

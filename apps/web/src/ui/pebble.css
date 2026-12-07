@@ -1012,6 +1012,7 @@
   }
   .pickpanel input[type='search'] {
     margin: 10px 14px;
+    width: calc(100% - 28px);
   }
   .picklist {
     flex: 1 1 auto;
@@ -1124,7 +1125,7 @@
   }
   @media (prefers-reduced-motion: reduce) {
     .pickpanel {
-      animation: pick-fade 0.15s ease-out;
+      animation: none;
     }
   }
   .modal h2 {

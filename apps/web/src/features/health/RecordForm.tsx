@@ -1,13 +1,26 @@
 import { useRef } from 'react';
 import type { FormEvent, ReactNode } from 'react';
-import { Button, SelectField, Sheet, SheetHead, TextField } from '../../ui';
+import { t } from '../../i18n/t';
+import { Button, Picker, SelectField, TextField } from '../../ui';
+import type { AddAction, PickerOption } from '../../ui';
 import { useFocusInvalid } from '../shared/use-focus-invalid';
 
 export interface FieldSpec {
   name: string;
   label: string;
-  type?: 'text' | 'date' | 'datetime-local' | 'number' | 'select';
+  type?: 'text' | 'date' | 'datetime-local' | 'number' | 'select' | 'picker';
   options?: { value: string; label: string }[];
+  /** A `picker` field: the single picker of SPEC-petcare-004 5.7.4 (the `select` stays until S5). */
+  picker?: {
+    options: PickerOption[];
+    noneLabel: string;
+    emptyText: string;
+    addNew?: AddAction[];
+    /** `data-picker-trigger`: the named focus target of the form stack (UQ-10). */
+    focusKey?: string;
+    /** The options are still loading: the stored value stays shown and is never wiped. */
+    loading?: boolean;
+  };
   /** Sits beside the next half-width field in a two-column row. */
   half?: boolean;
 }
@@ -23,26 +36,8 @@ interface Props {
   errors?: Record<string, string>;
   /** Extra controls placed before the submit button (for example schedule fields). */
   children?: ReactNode;
-}
-
-/** A form sheet: the heading, a close button and the form inside one modal. */
-export function RecordSheet({
-  open,
-  title,
-  onClose,
-  children,
-}: {
-  open: boolean;
-  title: string;
-  onClose: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <Sheet open={open} label={title} onClose={onClose}>
-      <SheetHead title={title} onClose={onClose} />
-      {children}
-    </Sheet>
-  );
+  /** A child form of the stack shows Cancel after the submit button (IF-039). */
+  onCancel?: () => void;
 }
 
 /** A labelled form over plain string values. The caller converts and validates on submit. */
@@ -55,6 +50,7 @@ export function RecordForm({
   submitLabel,
   errors = {},
   children,
+  onCancel,
 }: Props) {
   const form = useRef<HTMLFormElement>(null);
   useFocusInvalid(form, errors);
@@ -63,7 +59,21 @@ export function RecordForm({
     onSubmit();
   };
   const control = (f: FieldSpec) =>
-    f.type === 'select' ? (
+    f.type === 'picker' && f.picker ? (
+      <Picker
+        key={f.name}
+        label={f.label}
+        options={f.picker.options}
+        value={values[f.name] || null}
+        onChange={(next) => onChange({ ...values, [f.name]: typeof next === 'string' ? next : '' })}
+        noneLabel={f.picker.noneLabel}
+        emptyText={f.picker.emptyText}
+        {...(errors[f.name] ? { error: errors[f.name] as string } : {})}
+        {...(f.picker.addNew ? { addNew: f.picker.addNew } : {})}
+        {...(f.picker.focusKey ? { focusKey: f.picker.focusKey } : {})}
+        {...(f.picker.loading ? { loading: true } : {})}
+      />
+    ) : f.type === 'select' ? (
       <SelectField
         key={f.name}
         label={f.label}
@@ -104,6 +114,11 @@ export function RecordForm({
       {rows}
       {children}
       <Button type="submit">{submitLabel}</Button>
+      {onCancel ? (
+        <Button variant="secondary" onClick={onCancel}>
+          {t('ui.cancel')}
+        </Button>
+      ) : null}
     </form>
   );
 }

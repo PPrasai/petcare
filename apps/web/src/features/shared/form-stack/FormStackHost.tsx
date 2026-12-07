@@ -8,7 +8,9 @@ import {
 } from '../../../state/form-stack';
 import { activeHousehold, useSessionStore } from '../../../state/session';
 import { Button, Dialog } from '../../../ui';
+import './builtin-kinds';
 import { kindBody } from './kinds';
+import { focusScreen } from './opener';
 import { StackSheet } from './StackSheet';
 
 /**
@@ -90,12 +92,11 @@ export function FormStackHost() {
     const closed = takeLastClosed();
     if (!closed) return;
     const selector = focusSelectorAfterClose(closed);
-    if (!selector) return;
-    const target = document.querySelector<HTMLElement>(selector);
-    if (!target) return;
-    if (closed.returnTo || document.activeElement === document.body || !document.activeElement) {
-      target.focus();
-    }
+    const target = selector ? document.querySelector<HTMLElement>(selector) : null;
+    const lost = document.activeElement === document.body || !document.activeElement;
+    if (target && (closed.returnTo || lost)) target.focus();
+    // The opener is gone (swapped, or never had focus): the heading, never body (review S2 F8).
+    else if (!closed.returnTo && lost) focusScreen();
   }, [entries]);
 
   const asking = entries.find((e) => e.id === discarding);

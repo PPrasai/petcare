@@ -30,6 +30,7 @@ const flag = (name) => {
 const REPO_ONE_FORM = {
   // No word that changes at 1.
   'home.more': 'no word that changes at 1: "+{count} more"',
+  'picker.more': 'no word that changes at 1: "+{count} more"',
   'home.rememberedCount': 'no word that changes at 1: the bare number',
   'home.archivedCount': 'no word that changes at 1: "{count} archived"',
   'settings.data.pendingHint': 'no word that changes at 1: "{when}, {count} waiting to upload"',

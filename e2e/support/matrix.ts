@@ -1,3 +1,4 @@
+import { mkdir, writeFile } from 'node:fs/promises';
 import { expect, test } from './test';
 import type { Browser, BrowserContext, Page } from './test';
 import { signUp } from './app';
@@ -51,11 +52,18 @@ export interface WalkOptions {
   fixedTime?: string;
 }
 
+/** What the walk saw on the network and in the service worker (DEF-030), kept in memory; written when a state fails. */
+interface NetLog {
+  /** The screen being entered or checked now. */
+  current: string;
+  lines: string[];
+}
+
 async function open(
   browser: Browser,
   cell: Cell,
   options: WalkOptions = {},
-): Promise<{ context: BrowserContext; page: Page }> {
+): Promise<{ context: BrowserContext; page: Page; net: NetLog }> {
   const context = await browser.newContext({
     viewport: { width: cell.width.w, height: cell.width.h },
     hasTouch: cell.width.touch,
@@ -74,9 +82,24 @@ async function open(
   });
   // A click that cannot land fails after 15 s and names its screen, not after the whole test.
   context.setDefaultTimeout(15_000);
+  // A trace of the walk, saved only when a state in it fails (see walkScreens).
+  await context.tracing.start({ screenshots: true, snapshots: true });
+  const net: NetLog = { current: '(start)', lines: [] };
+  const note = (kind: string, text: string) =>
+    net.lines.push(`${new Date().toISOString()} [${net.current}] ${kind} ${text}`);
+  context.on('serviceworker', (worker) => note('serviceworker', worker.url()));
+  context.on('console', (message) => {
+    if (message.page() === null) note('sw-console', `${message.type()} ${message.text()}`);
+  });
   const page = await context.newPage();
+  page.on('requestfailed', (request) =>
+    note('requestfailed', `${request.url()} ${request.failure()?.errorText ?? ''}`),
+  );
+  page.on('framenavigated', (frame) => {
+    if (frame === page.mainFrame()) note('framenavigated', frame.url());
+  });
   await page.emulateMedia({ colorScheme: cell.theme, reducedMotion: 'reduce' });
-  return { context, page };
+  return { context, page, net };
 }
 
 async function startSession(page: Page, session: Session) {
@@ -93,7 +116,14 @@ async function startSession(page: Page, session: Session) {
 async function enter(page: Page, screen: Screen, browser: Browser) {
   // A state may leave the connection off or the sidebar choice stored; the next one starts clean.
   await page.context().setOffline(false);
-  await page.evaluate(() => localStorage.removeItem('pc:sidebar')).catch(() => undefined);
+  await page
+    .evaluate(() => {
+      localStorage.removeItem('pc:sidebar');
+      // A form left dirty by one state shows no resume notice in the next (SPEC-petcare-003 5.10.8).
+      for (const key of Object.keys(localStorage))
+        if (key.startsWith('petcare-form-stack:')) localStorage.removeItem(key);
+    })
+    .catch(() => undefined);
   const path = typeof screen.path === 'function' ? await screen.path(browser) : screen.path;
   // A full load keeps the session (the demo and the account both survive a reload). A change of
   // the hash alone would not load the page again, so leave it first.
@@ -125,10 +155,12 @@ export async function walkScreens(
           : (s.widths ?? [390, 900, 1280]).includes(cell.width.w)),
     );
     if (screens.length === 0) continue;
-    const { context, page } = await open(browser, cell, options);
+    const { context, page, net } = await open(browser, cell, options);
+    const before = problems.length;
     try {
       await startSession(page, session);
       for (const screen of screens) {
+        net.current = screen.id;
         try {
           await enter(page, screen, browser);
           for (const message of await check(page, screen)) {
@@ -139,6 +171,14 @@ export async function walkScreens(
         }
       }
     } finally {
+      const failed = problems.length > before;
+      const base = `test-results/${cell.label.replace('/', '-')}-${session}`;
+      const file = `${base}-trace.zip`;
+      if (failed) {
+        await mkdir('test-results', { recursive: true });
+        await writeFile(`${base}-net.txt`, `${net.lines.join('\n')}\n`).catch(() => undefined);
+      }
+      await context.tracing.stop(failed ? { path: file } : undefined).catch(() => undefined);
       await context.close();
     }
   }

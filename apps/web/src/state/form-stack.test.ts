@@ -219,7 +219,7 @@ describe('one idempotent close per level', () => {
     // The popstate the stack's own back() causes closes nothing.
     store().onPop(parent);
     expect(store().entries.map((e) => e.id)).toEqual([parent]);
-    expect(store().expectPop).toBe(false);
+    expect(store().expectPop).toBe(0);
     // The user's Back (state names the parent): closes only the entries above it, never calls back().
     const child2 = store().open('contact', {});
     history.back.mockClear();
@@ -357,5 +357,78 @@ describe('S2-11 unit: the focus target after a close', () => {
     const swapped: StackEntry = { ...root };
     delete swapped.opener;
     expect(focusSelectorAfterClose(swapped)).toBeNull();
+  });
+});
+
+describe('review S2 F10: expectPop is a count', () => {
+  it('two page closes before the first popstate swallow two pops, and the next is a user Back', () => {
+    const a = store().open('visit', {});
+    const b = store().open('contact', {});
+    const c = store().open('contact', {});
+    store().close(c, 'ui');
+    store().close(b, 'ui');
+    expect(store().expectPop).toBe(2);
+    // A level opens before the first popstate lands.
+    store().onPop(a);
+    expect(store().expectPop).toBe(1);
+    const d = store().open('contact', {});
+    store().onPop(a);
+    expect(store().expectPop).toBe(0);
+    expect(store().entries.map((e) => e.id)).toEqual([a, d]);
+    // Now a pop is the user's Back: it closes d.
+    store().onPop(a);
+    expect(store().entries.map((e) => e.id)).toEqual([a]);
+  });
+});
+
+describe('review S2 F9: resume keeps only the entries that can still be saved', () => {
+  const seed = () =>
+    storage.setItem(
+      KEY,
+      JSON.stringify({
+        path: '/pets/p9',
+        savedAt: Date.now(),
+        entries: [
+          {
+            id: 'e1',
+            kind: 'visit',
+            mode: 'edit',
+            args: { recordId: 'gone' },
+            draft: {},
+            dirty: true,
+            savedAt: Date.now(),
+          },
+          {
+            id: 'e2',
+            kind: 'contact',
+            mode: 'add',
+            args: {},
+            draft: {},
+            dirty: true,
+            savedAt: Date.now(),
+            returnTo: { entryId: 'e1', field: 'contactId', multiple: false },
+          },
+        ],
+      }),
+    );
+
+  it('drops the entries keep() refuses, frees a child of a dropped parent, and says how many went', () => {
+    seed();
+    store().setScope(scope);
+    const dropped = store().resume((e) => e.id !== 'e1');
+    expect(dropped).toBe(1);
+    expect(store().entries.map((e) => e.id)).toEqual(['e2']);
+    expect(store().entries[0]?.returnTo).toBeUndefined();
+    expect(history.log).toEqual(['e2']);
+  });
+
+  it('opens nothing and clears the offer when every entry is refused', () => {
+    seed();
+    store().setScope(scope);
+    expect(store().resume(() => false)).toBe(2);
+    expect(store().entries).toHaveLength(0);
+    expect(store().pending).toBeNull();
+    expect(storage.getItem(KEY)).toBeNull();
+    expect(history.log).toEqual([]);
   });
 });
