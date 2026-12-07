@@ -160,6 +160,38 @@ forEachCell('layout', (cell, browser) =>
           problems.push(`horizontal overflow of ${doc.scrollWidth - doc.clientWidth}px`);
         }
 
+        // 1b. a segmented group fits inside its field (DEF-036): scrollWidth is blind to a control that a sheet clips.
+        for (const seg of document.querySelectorAll('.seg')) {
+          if (!visible(seg)) continue;
+          const box = seg.getBoundingClientRect();
+          let holder: Element | null = seg.closest('.fld');
+          if (!holder) {
+            for (let n = seg.parentElement; n; n = n.parentElement) {
+              const o = getComputedStyle(n);
+              if (o.overflowX !== 'visible' || o.overflowY !== 'visible') {
+                holder = n;
+                break;
+              }
+            }
+          }
+          if (!holder) continue;
+          const room = holder.getBoundingClientRect();
+          const left = room.left - box.left;
+          const right = box.right - room.right;
+          if (left > 1 || right > 1) {
+            const label = (
+              holder.querySelector('.label')?.textContent ??
+              seg.getAttribute('aria-label') ??
+              holder.className
+            )
+              .trim()
+              .slice(0, 40);
+            problems.push(
+              `.seg in field '${label}' overflows its field by ${Math.round(Math.max(left, right))} px (${left > 1 ? 'left' : 'right'} edge)`,
+            );
+          }
+        }
+
         if (!overlay) {
           // 2. exactly one h1, inside a Pebble title holder
           const h1s = [...document.querySelectorAll('h1')].filter(visible);
