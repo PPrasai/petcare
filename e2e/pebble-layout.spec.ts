@@ -160,34 +160,42 @@ forEachCell('layout', (cell, browser) =>
           problems.push(`horizontal overflow of ${doc.scrollWidth - doc.clientWidth}px`);
         }
 
-        // 1b. a segmented group fits inside its field (DEF-036): scrollWidth is blind to a control that a sheet clips.
-        for (const seg of document.querySelectorAll('.seg')) {
-          if (!visible(seg)) continue;
-          const box = seg.getBoundingClientRect();
-          let holder: Element | null = seg.closest('.fld');
-          if (!holder) {
-            for (let n = seg.parentElement; n; n = n.parentElement) {
-              const o = getComputedStyle(n);
-              if (o.overflowX !== 'visible' || o.overflowY !== 'visible') {
-                holder = n;
-                break;
-              }
-            }
+        // 1b. a segmented group and a field lie inside the box that clips them (DEF-036). scrollWidth cannot see a
+        // row that a sheet clips, and a `1fr` grid track grows to its content, so the field itself runs past the sheet.
+        const clipper = (el: Element) => {
+          for (let n = el.parentElement; n; n = n.parentElement) {
+            if (getComputedStyle(n).overflowX !== 'visible') return n;
           }
-          if (!holder) continue;
-          const room = holder.getBoundingClientRect();
-          const left = room.left - box.left;
-          const right = box.right - room.right;
+          return null;
+        };
+        const describe = (el: Element) =>
+          `${el.tagName.toLowerCase()}${el.className ? `.${String(el.className).trim().split(/\s+/).join('.')}` : ''}`;
+        for (const el of document.querySelectorAll('.seg, .fld')) {
+          if (!visible(el)) continue;
+          const box = el.getBoundingClientRect();
+          const holder = clipper(el);
+          let left = 0;
+          let right = 0;
+          if (holder) {
+            const room = holder.getBoundingClientRect();
+            const style = getComputedStyle(holder);
+            left = room.left + parseFloat(style.borderLeftWidth) - box.left;
+            right = box.right - (room.right - parseFloat(style.borderRightWidth));
+          } else {
+            left = -box.left;
+            right = box.right - doc.clientWidth;
+          }
           if (left > 1 || right > 1) {
             const label = (
-              holder.querySelector('.label')?.textContent ??
-              seg.getAttribute('aria-label') ??
-              holder.className
+              el.querySelector('.label')?.textContent ??
+              el.closest('.fld')?.querySelector('.label')?.textContent ??
+              el.getAttribute('aria-label') ??
+              ''
             )
               .trim()
               .slice(0, 40);
             problems.push(
-              `.seg in field '${label}' overflows its field by ${Math.round(Math.max(left, right))} px (${left > 1 ? 'left' : 'right'} edge)`,
+              `${describe(el)} '${label}' overflows its clipping container (${holder ? describe(holder) : 'viewport'}) by ${Math.round(Math.max(left, right))} px (${left > 1 ? 'left' : 'right'} edge)`,
             );
           }
         }
