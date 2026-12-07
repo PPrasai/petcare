@@ -20,6 +20,7 @@ import { useContactName, useContactOptions } from '../contacts/hooks';
 import { EditButton, useEditTap } from '../shared/EditButton';
 import { claimOpener } from '../shared/form-stack/opener';
 import type { StackBodyProps } from '../shared/form-stack/kinds';
+import { useSaveOnce } from '../shared/form-stack/useSaveOnce';
 import { useStackDraft } from '../shared/form-stack/useStackDraft';
 import { useCan, useCanDelete, useHouseholdId } from '../shared/permissions';
 import { useRemoval } from '../shared/removal';
@@ -94,6 +95,7 @@ export function VisitFormBody({ entry, cancel, complete }: StackBodyProps) {
   ];
 
   const failure = useSaveFailure();
+  const saveOnce = useSaveOnce(entry.id);
   const submit = async () => {
     const { cost, ...rest } = values;
     const amount = cost ? Number(cost) : undefined;
@@ -142,7 +144,7 @@ export function VisitFormBody({ entry, cancel, complete }: StackBodyProps) {
         values={values}
         errors={errors}
         onChange={patch}
-        onSubmit={() => void submit()}
+        onSubmit={() => void saveOnce.once(submit)}
         submitLabel={edit ? t('form.saveChanges') : t('visit.add')}
       >
         {failure.view}

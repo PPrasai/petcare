@@ -8,7 +8,7 @@ import { useCan, useHouseholdId } from '../shared/permissions';
 import { useToastStore } from '../shared/toast';
 import { useServices } from '../shared/services-context';
 import { useToday } from './hooks';
-import { linkOf } from './health-links';
+import { effectiveConditions, isResolved, medsForCondition } from './health-links';
 
 /** A medication whose course is still on: no end day, or an end day of today or later. */
 const isCurrent = (med: StoredRecord, today: string): boolean => {
@@ -30,7 +30,12 @@ export function useResolveCondition(petId: string): {
   const today = useToday();
   const canEndMeds = useCan('update', 'medication');
   const show = useToastStore((st) => st.show);
-  const [open, setOpen] = useState<{ name: string; meds: StoredRecord[] } | null>(null);
+  const [open, setOpen] = useState<{
+    name: string;
+    meds: StoredRecord[];
+    /** The other open issues or conditions each medication is also for (Q4). */
+    also: Record<string, string[]>;
+  } | null>(null);
   const body = useRef<HTMLDivElement>(null);
   const count = open?.meds.length ?? 0;
   // The condition whose dialog was open: after Done, focus goes back to its row or heading
@@ -57,12 +62,27 @@ export function useResolveCondition(petId: string): {
     try {
       await health.update('condition', condition.id, { resolvedOn: today });
       if (!canEndMeds) return;
-      const meds = (await health.list('medication', householdId, petId)).filter(
-        (m) => linkOf(m) === condition.id && isCurrent(m, today),
+      const [all, symptoms, conditions] = await Promise.all([
+        health.list('medication', householdId, petId),
+        health.list('symptomEntry', householdId, petId),
+        health.list('condition', householdId, petId),
+      ]);
+      // Linked to the issue or to one of its symptoms (S3-3, S3-9).
+      const meds = medsForCondition(condition.id, all, symptoms, conditions).filter((m) =>
+        isCurrent(m, today),
       );
       if (meds.length > 0) {
+        const names = new Map(conditions.filter((c) => !isResolved(c)).map((c) => [c.id, c]));
+        const also = Object.fromEntries(
+          meds.map((m) => [
+            m.id,
+            effectiveConditions(m, symptoms, conditions)
+              .filter((id) => id !== condition.id && names.has(id))
+              .map((id) => String(names.get(id)?.data.name)),
+          ]),
+        );
         returnTo.current = condition.id;
-        setOpen({ name: String(condition.data.name), meds });
+        setOpen({ name: String(condition.data.name), meds, also });
       }
     } catch {
       show(t('form.saveFailed'));
@@ -87,19 +107,26 @@ export function useResolveCondition(petId: string): {
         {open && open.meds.length > 0 ? (
           <ul>
             {open.meds.map((m) => (
-              <Line
-                key={m.id}
-                title={String(m.data.name)}
-                actions={
-                  <Button
-                    variant="secondary"
-                    aria-label={t('condition.endMedLabel', { med: String(m.data.name) })}
-                    onClick={() => endToday(m)}
-                  >
-                    {t('condition.endMed')}
-                  </Button>
-                }
-              />
+              <li key={m.id}>
+                <Line
+                  as="div"
+                  title={String(m.data.name)}
+                  actions={
+                    <Button
+                      variant="secondary"
+                      aria-label={t('condition.endMedLabel', { med: String(m.data.name) })}
+                      onClick={() => endToday(m)}
+                    >
+                      {t('condition.endMed')}
+                    </Button>
+                  }
+                />
+                {(open.also[m.id] ?? []).length > 0 ? (
+                  <p className="muted">
+                    {t('condition.alsoFor', { names: (open.also[m.id] ?? []).join(', ') })}
+                  </p>
+                ) : null}
+              </li>
             ))}
           </ul>
         ) : null}

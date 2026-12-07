@@ -18,10 +18,26 @@ const TITLES: Record<FormKind, { add: MessageKey; edit: MessageKey }> = {
   condition: { add: 'condition.add', edit: 'condition.edit' },
 };
 
-/** A level's first empty field in DOM order, else its first field (UQ-10, R-PR2-22). */
-function focusFirstField(root: HTMLElement) {
+/** A picker is empty when its draft value is: its trigger holds no value of its own. */
+function pickerEmpty(el: HTMLElement, entryId: string): boolean {
+  const key = el.getAttribute('data-picker-trigger') ?? '';
+  const field = key.startsWith(`${entryId}:`) ? key.slice(entryId.length + 1) : null;
+  if (field === null) return false;
+  const entry = useFormStackStore.getState().entries.find((e) => e.id === entryId);
+  const value = entry?.draft[field];
+  return (
+    value === undefined ||
+    value === null ||
+    value === '' ||
+    (Array.isArray(value) && value.length === 0)
+  );
+}
+
+/** A level's first empty field in DOM order, pickers included, else its first field (UQ-10, R-PR2-22). */
+function focusFirstField(root: HTMLElement, entryId: string) {
   const fields = [...root.querySelectorAll<HTMLElement>(FIELDS)].filter((el) => !el.hidden);
   const empty = fields.find((el) => {
+    if (el.hasAttribute('data-picker-trigger')) return pickerEmpty(el, entryId);
     if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) return el.value === '';
     if (el instanceof HTMLSelectElement) return el.value === '';
     return false;
@@ -34,14 +50,15 @@ function focusFirstField(root: HTMLElement) {
  * included). The microtask runs after this commit's effects, `Sheet`'s `showModal` among them: a
  * closed dialog cannot take focus.
  */
-function FocusFirst() {
+function FocusFirst({ entryId }: { entryId: string }) {
   const ref = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     const dialog = ref.current?.closest('dialog');
     queueMicrotask(() => {
-      if (dialog instanceof HTMLElement && dialog.hasAttribute('open')) focusFirstField(dialog);
+      if (dialog instanceof HTMLElement && dialog.hasAttribute('open'))
+        focusFirstField(dialog, entryId);
     });
-  }, []);
+  }, [entryId]);
   return <span ref={ref} hidden />;
 }
 
@@ -68,7 +85,7 @@ export function StackSheet({ entry }: { entry: StackEntry }) {
           cancel={() => store.getState().requestClose(entry.id, 'ui')}
           complete={(result) => store.getState().complete(entry.id, result)}
         />
-        <FocusFirst />
+        <FocusFirst entryId={entry.id} />
       </Suspense>
     </Sheet>
   );
