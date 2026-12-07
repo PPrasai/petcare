@@ -858,6 +858,9 @@
     grid-template-columns: 1fr 1fr;
     gap: 10px;
   }
+  .row2.prefgrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .err {
     color: var(--bad);
     font-weight: 700;
@@ -2251,9 +2254,6 @@
   }
 }
 @container app (max-width: 859.98px) {
-  .prefgrid {
-    grid-template-columns: 1fr;
-  }
   .ph {
     gap: 14px;
   }
