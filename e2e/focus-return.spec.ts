@@ -32,7 +32,7 @@ for (const session of ['demo', 'account'] as Session[]) {
   );
   const checked = states.filter((s) => s.opener);
 
-  test.describe.serial(`S5-6 ${session} session`, () => {
+  test.describe(`S5-6 ${session} session`, () => {
     let context: BrowserContext;
     let page: Page;
 

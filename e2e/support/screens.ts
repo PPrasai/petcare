@@ -1257,13 +1257,13 @@ export const SCREENS: Screen[] = [
     path: '/',
     session: 'demo',
     kind: 'overlay',
-    opener: (page) => page.getByRole('button', { name: 'Choose a file' }),
+    opener: (page) => page.locator('button').filter({ hasText: 'Choose a file' }),
     ready: profile,
     open: async (page) => {
       await profileTab('Files')(page);
       // The real path: the button opens the file chooser, so focus sits on it when the sheet opens.
       const chooser = page.waitForEvent('filechooser');
-      await page.getByRole('button', { name: 'Choose a file' }).click();
+      await page.locator('button').filter({ hasText: 'Choose a file' }).click();
       await (
         await chooser
       ).setFiles({
