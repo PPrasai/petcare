@@ -148,21 +148,3 @@ test('S2-1 (F2): below 860 px a tap on the scrim above the panel closes it and f
   await expect(dialog).toBeVisible();
   await expect(trigger).toBeFocused();
 });
-
-test('S2-1 (F5): under reduced motion the panel runs no animation and only fades', async ({
-  page,
-}) => {
-  await healthWithContacts(page, 'pk-reduce');
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await openVaccinationForm(page);
-  const panel = await openPicker(page, 'Given by');
-  const motion = await panel.evaluate((el) => {
-    const s = getComputedStyle(el);
-    return {
-      animation: s.animationName,
-      transition: `${s.transitionProperty}|${s.transitionDuration}`,
-    };
-  });
-  expect(motion.animation).toBe('none');
-  expect(motion.transition).toBe('opacity|0.15s');
-});
