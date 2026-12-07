@@ -1500,7 +1500,11 @@ export const SCREENS: Screen[] = [
       const addIssue = async (name: string) => {
         await cond.getByRole('button', { name: 'Add a condition' }).click();
         const dialog = dialogNamed('Add condition')(page);
-        await dialog.getByLabel('Type').selectOption({ label: 'Short-term issue' });
+        const shortTerm = segmentGroup(dialog, 'Type').getByRole('button', {
+          name: 'Short-term issue',
+        });
+        await shortTerm.click();
+        await expect(shortTerm).toHaveAttribute('aria-pressed', 'true');
         await dialog.getByLabel('Condition name').fill(name);
         await dialog.getByRole('button', { name: 'Add condition' }).click();
         await expect(dialog).toBeHidden();
