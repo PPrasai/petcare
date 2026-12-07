@@ -1123,9 +1123,17 @@
       background: none;
     }
   }
+  /* Under reduced motion the panel only fades (SPEC-004 5.7.4, UQ-13): an opacity transition, not the
+     pick-up/pick-fade animation, which the layout matrix (QA-40 rule 7) allows no animation of. */
   @media (prefers-reduced-motion: reduce) {
     .pickpanel {
       animation: none;
+      transition: opacity 0.15s ease-out;
+    }
+    .pickpanel:popover-open {
+      @starting-style {
+        opacity: 0;
+      }
     }
   }
   .modal h2 {

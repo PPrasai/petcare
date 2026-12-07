@@ -54,7 +54,6 @@ test('S2-1: the picker works by keyboard in single and multi mode, and Escape cl
 
     // Search narrows the list; Enter chooses the active option, closes the panel and focuses the trigger.
     await search.fill('Shah');
-    await page.keyboard.press('ArrowDown');
     const shah = options.filter({ hasText: 'Dr Shah' });
     await expect(shah).toHaveCount(1);
     await expect(search).toHaveAttribute(
@@ -128,4 +127,42 @@ test('S2-3: an open panel stays inside the viewport at 390, 820 and 1280 with no
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog', { name: 'Add vaccination' })).toBeHidden();
   }
+});
+
+test('S2-1 (F2): below 860 px a tap on the scrim above the panel closes it and focuses the trigger', async ({
+  page,
+}) => {
+  await healthWithContacts(page, 'pk-scrim');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await animationsSettled(page);
+  const dialog = await openVaccinationForm(page);
+  const trigger = pickerTrigger(page, 'Given by');
+  const panel = await openPicker(page, 'Given by');
+  await animationsSettled(page);
+  const box = await panel.boundingBox();
+  expect(box, 'the open panel').not.toBeNull();
+  expect((box as NonNullable<typeof box>).y, 'room above the panel to tap').toBeGreaterThan(90);
+
+  await page.mouse.click(195, 80);
+  await expect(panel).toBeHidden();
+  await expect(dialog).toBeVisible();
+  await expect(trigger).toBeFocused();
+});
+
+test('S2-1 (F5): under reduced motion the panel runs no animation and only fades', async ({
+  page,
+}) => {
+  await healthWithContacts(page, 'pk-reduce');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await openVaccinationForm(page);
+  const panel = await openPicker(page, 'Given by');
+  const motion = await panel.evaluate((el) => {
+    const s = getComputedStyle(el);
+    return {
+      animation: s.animationName,
+      transition: `${s.transitionProperty}|${s.transitionDuration}`,
+    };
+  });
+  expect(motion.animation).toBe('none');
+  expect(motion.transition).toBe('opacity|0.15s');
 });
