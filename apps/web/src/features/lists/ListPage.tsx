@@ -419,6 +419,8 @@ export function ListPage() {
   // Scroll: remembered per column (the window on a phone), put back once the open groups have rows.
   const loaded = useRef(0);
   const restored = useRef(false);
+  /** True once the saved place has been put back: only then are scroll events the reader's own. */
+  const applied = useRef(false);
   const scrollers = useCallback((): { key: string; el: HTMLElement | null }[] => {
     const col = (m: ListMode) =>
       root.current?.querySelector<HTMLElement>(`[data-area="${m}"]`) ?? null;
@@ -434,8 +436,9 @@ export function ListPage() {
     const remember = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
-        // Until Back has put the position back, the scroll events are the browser's, not the reader's.
-        if (!restored.current) return;
+        // Until Back has put the position back, the scroll events are the router's and the browser's
+        // (clamped to a page with no height yet), not the reader's.
+        if (!applied.current) return;
         for (const { key, el } of scrollers()) {
           memory.setScroll(key, el ? el.scrollTop : window.scrollY);
         }
@@ -468,6 +471,7 @@ export function ListPage() {
         if (el) el.scrollTop = y;
         else window.scrollTo(0, y);
       }
+      applied.current = true;
     });
   }, [scrollers, memory]);
 

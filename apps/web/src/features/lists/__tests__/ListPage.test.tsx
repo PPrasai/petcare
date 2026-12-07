@@ -272,6 +272,40 @@ describe('ListPage', () => {
     await waitFor(() => expect(scrollTo).toHaveBeenCalledWith(0, 500));
   });
 
+  it('DEF-029: a scroll event the router causes before the restore is applied does not replace the saved place', async () => {
+    const scrollTo = vi.fn();
+    vi.stubGlobal('scrollTo', scrollTo);
+    // The router's own restore had clamped the window to 5 px while the page had no height yet.
+    Object.defineProperty(window, 'scrollY', { value: 5, configurable: true });
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => frames.push(cb));
+    vi.stubGlobal('cancelAnimationFrame', () => undefined);
+    let release: (() => void) | undefined;
+    const late =
+      (real: PageFn): PageFn =>
+      (...args) =>
+        new Promise((resolve) => {
+          release = () => resolve(real(...args));
+        });
+    mount({
+      rows: [momo, ...walks],
+      url: '/list?mode=done',
+      page: late,
+      lp: { open: {}, pages: {}, scroll: { window: 3530 } },
+    });
+    // The clamped scroll event comes first and its save waits for the next frame ...
+    await waitFor(() => expect(release).toBeDefined());
+    window.dispatchEvent(new Event('scroll'));
+    await act(async () => release?.());
+    await screen.findByText('Showing 20 of 45');
+    // ... the page then decides to restore; both frames run in the order they were asked for.
+    await act(async () => {
+      for (const cb of frames.splice(0)) cb(0);
+    });
+    expect(scrollTo).toHaveBeenCalledWith(0, 3530);
+    Reflect.deleteProperty(window, 'scrollY');
+  });
+
   it('Show more appears only while loading, after a failed load or without auto paging', async () => {
     const url = '/list?mode=done';
     const showMore = () =>
