@@ -101,31 +101,29 @@ function MemberSheet({
         <span id={roleId} className="label">
           {t('household.roleOf', { name: person.name })}
         </span>
-        {/* While a change runs the buttons are disabled, as the old select was (display: contents adds no box). */}
-        <fieldset disabled={busy} style={{ display: 'contents' }}>
-          <SegmentedControl
-            labelledBy={roleId}
-            value={person.role}
-            options={(['caretaker', 'viewer'] as const).map((r) => ({
-              value: r,
-              label: roleLabel(r),
-            }))}
-            onChange={(v) => {
-              if (busy || v === person.role) return;
-              const role = v === 'viewer' ? 'viewer' : 'caretaker';
-              void run(async () => {
-                await households.changeRole(householdId, person.userId, role);
-                await reload();
-                showToast(
-                  t('household.roleChanged', {
-                    name: person.name,
-                    role: roleLabel(role).toLowerCase(),
-                  }),
-                );
-              });
-            }}
-          />
-        </fieldset>
+        <SegmentedControl
+          labelledBy={roleId}
+          disabled={busy}
+          value={person.role}
+          options={(['caretaker', 'viewer'] as const).map((r) => ({
+            value: r,
+            label: roleLabel(r),
+          }))}
+          onChange={(v) => {
+            if (busy || v === person.role) return;
+            const role = v === 'viewer' ? 'viewer' : 'caretaker';
+            void run(async () => {
+              await households.changeRole(householdId, person.userId, role);
+              await reload();
+              showToast(
+                t('household.roleChanged', {
+                  name: person.name,
+                  role: roleLabel(role).toLowerCase(),
+                }),
+              );
+            });
+          }}
+        />
       </div>
       {onTransfer ? (
         <Button variant="secondary" disabled={busy} onClick={onTransfer}>

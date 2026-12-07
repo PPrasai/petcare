@@ -123,4 +123,33 @@ describe('SegmentedControl as a field (SPEC-petcare-003 5.10.6)', () => {
     );
     expect(screen.queryByRole('button', { name: 'Other' })).toBeNull();
   });
+
+  it('marks each option with its value, the unknown Other with none', () => {
+    const { rerender } = render(
+      <SegmentedControl label="Period" options={options} value="year" onChange={() => {}} />,
+    );
+    expect(screen.getByRole('button', { name: 'This month' }).getAttribute('data-value')).toBe(
+      'month',
+    );
+    rerender(<SegmentedControl label="Period" options={options} value="odd" onChange={() => {}} />);
+    expect(screen.getByRole('button', { name: 'Other' }).hasAttribute('data-value')).toBe(false);
+  });
+
+  it('disables every button, the unknown Other included, and keeps their names', () => {
+    const onChange = vi.fn();
+    render(
+      <SegmentedControl
+        label="Period"
+        options={options}
+        value="odd"
+        onChange={onChange}
+        disabled
+      />,
+    );
+    const buttons = screen.getAllByRole('button');
+    expect(buttons).toHaveLength(3);
+    expect(buttons.every((b) => (b as HTMLButtonElement).disabled)).toBe(true);
+    for (const b of buttons) fireEvent.click(b);
+    expect(onChange).not.toHaveBeenCalled();
+  });
 });
