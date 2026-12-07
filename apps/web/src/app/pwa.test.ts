@@ -27,6 +27,16 @@ class FakeWorkbox {
 }
 vi.mock('workbox-window', () => ({ Workbox: FakeWorkbox }));
 
+// The diagnostic spans (ops/prod-logging): what pwa.ts records, and the flush before a reload.
+const recorded = vi.fn();
+const flush = vi.fn<(capMs?: number) => Promise<void>>(async () => undefined);
+vi.mock('./telemetry', () => ({
+  recordEvent: (...args: unknown[]) => recorded(...args),
+  flushTelemetry: (capMs?: number) => flush(capMs),
+}));
+const names = () => recorded.mock.calls.map((call) => call[0]);
+const attrs = (name: string) => recorded.mock.calls.find((call) => call[0] === name)?.[1];
+
 const reload = vi.fn();
 let visibility = 'visible';
 let documentListeners: Record<string, (() => void)[]> = {};
@@ -63,6 +73,8 @@ beforeEach(() => {
   vi.stubEnv('PROD', true);
   visibility = 'visible';
   reload.mockReset();
+  recorded.mockReset();
+  flush.mockClear();
   documentListeners = {};
   vi.stubGlobal('navigator', {
     serviceWorker: {
@@ -179,6 +191,7 @@ describe('applyUpdate', () => {
     expect(reload).not.toHaveBeenCalled();
     takeOver();
     takeOver();
+    await settle();
     expect(reload).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(6000);
     expect(reload).toHaveBeenCalledTimes(1);
@@ -195,6 +208,7 @@ describe('applyUpdate', () => {
     await applyUpdate();
     expect(browserWaiting.postMessage).toHaveBeenCalledWith({ type: 'SKIP_WAITING' });
     takeOver();
+    await settle();
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
@@ -204,6 +218,7 @@ describe('applyUpdate', () => {
     const wb = FakeWorkbox.last;
     wb?.emit('waiting', { isUpdate: true });
     await applyUpdate();
+    await settle();
     expect(reload).toHaveBeenCalledTimes(1);
     // A takeover caused by another tab later does not reload this tab again.
     takeOver();
@@ -224,6 +239,7 @@ describe('applyUpdate', () => {
     expect(reload).toHaveBeenCalledTimes(1);
     // A late takeover does not reload a second time.
     takeOver();
+    await settle();
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
@@ -252,6 +268,7 @@ describe('applyUpdate', () => {
     takeOver();
     browserWaiting = null;
     await applyUpdate();
+    await settle();
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
@@ -259,7 +276,108 @@ describe('applyUpdate', () => {
     const { applyUpdate } = await load();
     browserWaiting = { postMessage: vi.fn() };
     await applyUpdate();
+    await settle();
     expect(browserWaiting.postMessage).not.toHaveBeenCalled();
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('diagnostic spans (ops/prod-logging)', () => {
+  beforeEach(() => {
+    vi.stubGlobal('navigator', {
+      userAgent: 'TestUA/1.0',
+      serviceWorker: {
+        getRegistration: async () => ({ waiting: browserWaiting }),
+        get controller() {
+          return controller;
+        },
+        addEventListener: (type: string, listener: () => void) => {
+          if (type === 'controllerchange') controllerListeners.push(listener);
+        },
+      },
+    });
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+  });
+  const waitingWorker = () => ({
+    postMessage: vi.fn(),
+    state: 'installed',
+    scriptURL: 'https://petcare.example/sw.js?secret=1',
+  });
+
+  it('records pwa.update.offered once, with how it was found and only non-personal attributes', async () => {
+    const { registerServiceWorker } = await load();
+    browserWaiting = waitingWorker();
+    registerServiceWorker();
+    await settle();
+    FakeWorkbox.last?.emit('waiting', { isUpdate: true });
+    expect(names().filter((n) => n === 'pwa.update.offered')).toHaveLength(1);
+    expect(attrs('pwa.update.offered')).toEqual({
+      found_by: 'get_registration',
+      worker_state: 'installed',
+      worker_script: '/sw.js',
+      user_agent: 'TestUA/1.0',
+      standalone: true,
+    });
+  });
+
+  it('names the waiting event and a controllerchange from another tab', async () => {
+    const { registerServiceWorker } = await load();
+    registerServiceWorker();
+    await settle();
+    FakeWorkbox.last?.emit('waiting', { isUpdate: true });
+    expect(attrs('pwa.update.offered')).toMatchObject({ found_by: 'waiting_event' });
+    recorded.mockReset();
+    const second = await load();
+    second.registerServiceWorker();
+    takeOver();
+    expect(attrs('pwa.update.offered')).toMatchObject({ found_by: 'controllerchange_other_tab' });
+  });
+
+  it('records apply with waiting_found, and the takeover time, flushing (at most 1 s) before the reload', async () => {
+    const { registerServiceWorker, applyUpdate } = await load();
+    registerServiceWorker();
+    browserWaiting = waitingWorker();
+    await applyUpdate();
+    expect(attrs('pwa.update.apply')).toMatchObject({ waiting_found: true });
+    await vi.advanceTimersByTimeAsync(800);
+    takeOver();
+    await settle();
+    expect(attrs('pwa.update.takeover')).toMatchObject({ takeover_ms: 800 });
+    expect(flush).toHaveBeenCalledWith(1000);
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(names()).not.toContain('pwa.update.timeout');
+  });
+
+  it('records apply with waiting_found false when nothing waits', async () => {
+    const { registerServiceWorker, applyUpdate } = await load();
+    registerServiceWorker();
+    browserWaiting = null;
+    await applyUpdate();
+    await settle();
+    expect(attrs('pwa.update.apply')).toMatchObject({ waiting_found: false });
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('records pwa.update.timeout when the 5 s fallback fires, then reloads', async () => {
+    const { registerServiceWorker, applyUpdate } = await load();
+    registerServiceWorker();
+    browserWaiting = waitingWorker();
+    await applyUpdate();
+    await vi.advanceTimersByTimeAsync(5100);
+    expect(attrs('pwa.update.timeout')).toMatchObject({ worker_state: 'installed' });
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('a diagnostics failure never stops the reload', async () => {
+    const { registerServiceWorker, applyUpdate } = await load();
+    registerServiceWorker();
+    browserWaiting = null;
+    recorded.mockImplementation(() => {
+      throw new Error('boom');
+    });
+    flush.mockRejectedValueOnce(new Error('flush failed'));
+    await applyUpdate();
+    await settle();
     expect(reload).toHaveBeenCalledTimes(1);
   });
 });

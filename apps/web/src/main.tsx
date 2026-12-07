@@ -7,7 +7,7 @@ import { installPushMessages } from './app/push-messages';
 import { createRuntime } from './app/runtime';
 import { router } from './app/router';
 import { installStandaloneMenu } from './app/standalone-menu';
-import { startBrowserTelemetry } from './app/telemetry';
+import { recordEvent, startBrowserTelemetry } from './app/telemetry';
 import { useSessionStore } from './state/session';
 
 const container = document.getElementById('root');
@@ -34,6 +34,8 @@ createRoot(container).render(
 );
 // The entry loaded: let the boot guard in index.html reload once again if a later load fails (DEF-030).
 try {
+  // A key still set means the boot guard reloaded this page once and the reload worked: record it, then clear it.
+  if (sessionStorage.getItem('pc:boot-reload')) recordEvent('boot.reload_recovered');
   sessionStorage.removeItem('pc:boot-reload');
 } catch {
   // Storage is blocked: the guard has nothing stored either.
