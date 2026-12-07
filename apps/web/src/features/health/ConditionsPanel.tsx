@@ -38,7 +38,7 @@ import { RecordForm } from './RecordForm';
 import type { FieldSpec } from './RecordForm';
 
 const severity = (): { value: string; label: string }[] => [
-  { value: '', label: '' },
+  { value: '', label: t('petForm.unspecified') },
   ...(['mild', 'moderate', 'severe'] as const).map((s) => ({
     value: s,
     label: t(`severity.${s}` as MessageKey),

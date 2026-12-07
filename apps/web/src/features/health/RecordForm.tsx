@@ -1,7 +1,7 @@
-import { useRef } from 'react';
+import { useId, useRef } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { t } from '../../i18n/t';
-import { Button, Picker, SelectField, TextField } from '../../ui';
+import { Button, Picker, SegmentedControl, TextField } from '../../ui';
 import type { AddAction, PickerOption } from '../../ui';
 import { useFocusInvalid } from '../shared/use-focus-invalid';
 
@@ -9,7 +9,13 @@ export interface FieldSpec {
   name: string;
   label: string;
   type?: 'text' | 'date' | 'datetime-local' | 'number' | 'select' | 'picker';
+  /**
+   * A `select` field is a fixed list: four options or fewer (a blank value counts, shown as "Not set") are
+   * segmented buttons, more are a picker without "+ Add new" (SPEC-petcare-003 5.10.1, S5).
+   */
   options?: { value: string; label: string }[];
+  /** A `select` field shown as a picker: `data-picker-trigger` (UQ-10); defaults to the field name. */
+  focusKey?: string;
   /** A `picker` field: the single picker of SPEC-petcare-004 5.7.4 (the `select` stays until S5). */
   picker?: {
     options: PickerOption[];
@@ -23,6 +29,31 @@ export interface FieldSpec {
   };
   /** Sits beside the next half-width field in a two-column row. */
   half?: boolean;
+}
+
+const SEGMENTED_MAX = 4;
+
+/** A segmented field: the visible label names the group (SPEC-petcare-003 5.10.6). */
+function SegmentedField({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: { value: string; label: string }[];
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const id = useId();
+  return (
+    <div className="fld">
+      <span id={id} className="label">
+        {label}
+      </span>
+      <SegmentedControl labelledBy={id} options={options} value={value} onChange={onChange} />
+    </div>
+  );
 }
 
 interface Props {
@@ -58,6 +89,35 @@ export function RecordForm({
     e.preventDefault();
     onSubmit();
   };
+  const fixedList = (f: FieldSpec) => {
+    const options = f.options ?? [];
+    const set = (value: string) => onChange({ ...values, [f.name]: value });
+    // A blank value is the "Not set" option.
+    const blank = options.find((o) => o.value === '');
+    const notSet = blank?.label || t('petForm.unspecified');
+    if (options.length <= SEGMENTED_MAX)
+      return (
+        <SegmentedField
+          key={f.name}
+          label={f.label}
+          options={options.map((o) => (o.value === '' ? { value: '', label: notSet } : o))}
+          value={values[f.name] ?? ''}
+          onChange={set}
+        />
+      );
+    return (
+      <Picker
+        key={f.name}
+        label={f.label}
+        focusKey={f.focusKey ?? f.name}
+        options={options.filter((o) => o.value !== '')}
+        value={values[f.name] || null}
+        onChange={(next) => set(typeof next === 'string' ? next : '')}
+        emptyText=""
+        {...(blank ? { noneLabel: notSet } : {})}
+      />
+    );
+  };
   const control = (f: FieldSpec) =>
     f.type === 'picker' && f.picker ? (
       <Picker
@@ -74,13 +134,7 @@ export function RecordForm({
         {...(f.picker.loading ? { loading: true } : {})}
       />
     ) : f.type === 'select' ? (
-      <SelectField
-        key={f.name}
-        label={f.label}
-        value={values[f.name] ?? ''}
-        options={f.options ?? []}
-        onChange={(e) => onChange({ ...values, [f.name]: e.target.value })}
-      />
+      fixedList(f)
     ) : (
       <TextField
         key={f.name}
