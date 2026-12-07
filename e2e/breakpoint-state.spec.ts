@@ -1,6 +1,7 @@
 import { expect, test } from './support/test';
 import type { Locator, Page } from './support/test';
 import { addPet, openDetails, signUp, waitSynced } from './support/app';
+import { pickMany } from './support/controls';
 
 // QA-58 (UQ-04, UQ-10), SPEC-petcare-003 5.9.1: layout stays put across 860 px. A dialog that is
 // open when the width changes stays open, is the same DOM node and keeps its text and focus; after
@@ -42,6 +43,8 @@ interface Case {
   kept?: (dialog: Locator) => Promise<void>;
   /** Asserts the dialog's markup still has its styles at this width (DEF-015). */
   laidOut?: (dialog: Locator) => Promise<void>;
+  /** A form-stack sheet with a typed draft asks before it closes (S2-5): the button that confirms the discard. */
+  discard?: string;
 }
 
 const profile = async (page: Page) => {
@@ -65,6 +68,7 @@ const CASES: Case[] = [
     },
     type: (d) => d.getByLabel('Medication', { exact: true }).fill('Ear drops'),
     kept: (d) => expect(d.getByLabel('Medication', { exact: true })).toHaveValue('Ear drops'),
+    discard: 'Discard',
   },
   {
     name: 'the Log sheet with a note typed',
@@ -99,7 +103,7 @@ const CASES: Case[] = [
       const med = page.getByRole('dialog', { name: 'Add medication' });
       await med.getByLabel('Medication', { exact: true }).fill('Ear drops');
       await med.getByLabel('Time', { exact: true }).fill('09:00');
-      await med.getByLabel('For').selectOption({ index: 1 });
+      await pickMany(page, 'For', ['Ear infection']);
       await med.getByRole('button', { name: 'Add medication' }).click();
       await expect(med).toBeHidden();
       await page.getByRole('button', { name: 'Mark resolved: Ear infection' }).first().click();
@@ -167,6 +171,7 @@ for (const c of CASES) {
     await resize(page, WIDE);
     await expectKept(page, dialog, c);
     await page.keyboard.press('Escape');
+    if (c.discard) await page.getByRole('button', { name: c.discard, exact: true }).click();
     await afterClose(page, WIDE);
   });
 
@@ -178,6 +183,7 @@ for (const c of CASES) {
     await resize(page, WIDE);
     await expectKept(page, dialog, c);
     await page.keyboard.press('Escape');
+    if (c.discard) await page.getByRole('button', { name: c.discard, exact: true }).click();
     await afterClose(page, WIDE);
   });
 }

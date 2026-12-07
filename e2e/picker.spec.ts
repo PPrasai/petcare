@@ -1,5 +1,6 @@
 import { expect, test } from './support/test';
 import {
+  addCondition,
   animationsSettled,
   healthWithContacts,
   openPicker,
@@ -15,6 +16,49 @@ test('S2-1: the picker works by keyboard in single and multi mode, and Escape cl
   page,
 }) => {
   await healthWithContacts(page, 'pk-keys');
+
+  // The multi step runs first (DIS-petcare-020: For is the first multi picker, at S3): it needs the pet's issues, and
+  // it saves its medication so the vaccination steps start from a clean Health tab.
+  await test.step('multi: toggles keep the panel open, Escape closes only the panel', async () => {
+    await addCondition(page, 'Ear itch');
+    await addCondition(page, 'Skin rash');
+    await page
+      .locator('[data-area="meds"]')
+      .getByRole('button', { name: 'Add a medication' })
+      .click();
+    const medication = page.getByRole('dialog', { name: 'Add medication' });
+    await medication.getByLabel('Medication', { exact: true }).fill('Ear drops');
+    await medication.getByLabel('Time', { exact: true }).fill('09:00');
+    const forTrigger = pickerTrigger(page, 'For');
+    const forPanel = pickerPanel(forTrigger);
+    const forSearch = forPanel.getByRole('combobox');
+    const chosen = forPanel.getByRole('option', { selected: true });
+
+    await forTrigger.focus();
+    await page.keyboard.press('Enter');
+    await expect(forPanel).toBeVisible();
+    await expect(forSearch).toBeFocused();
+    await page.keyboard.press('Home');
+    await page.keyboard.press('Enter');
+    await expect(chosen).toHaveCount(1);
+    await expect(forPanel).toBeVisible();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await expect(chosen).toHaveCount(2);
+    await expect(forPanel).toBeVisible();
+    await expect(forSearch).toBeFocused();
+
+    // Escape closes only the panel: the form stays, the trigger holds focus and both choices stay.
+    await page.keyboard.press('Escape');
+    await expect(forPanel).toBeHidden();
+    await expect(medication).toBeVisible();
+    await expect(forTrigger).toBeFocused();
+    await expect(page.getByRole('list', { name: 'For' }).getByRole('listitem')).toHaveCount(2);
+
+    await medication.getByRole('button', { name: 'Add medication' }).click();
+    await expect(medication).toBeHidden();
+  });
+
   const dialog = await openVaccinationForm(page);
   const trigger = pickerTrigger(page, 'Given by');
   const panel = pickerPanel(trigger);
@@ -85,9 +129,6 @@ test('S2-1: the picker works by keyboard in single and multi mode, and Escape cl
     await expect(dialog).toBeVisible();
     expect(await page.evaluate(() => document.activeElement === document.body)).toBe(false);
   });
-
-  // The multi step (For on the medication form: toggle two options, the panel stays open) is added by pr2b-06t at S3,
-  // when the first multi picker exists (DIS-petcare-020). The item is judged at S3's close.
 });
 
 test('S2-3: an open panel stays inside the viewport at 390, 820 and 1280 with no sideways scroll', async ({
