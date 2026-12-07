@@ -453,10 +453,13 @@ test.describe('from 860 px', () => {
       });
       expect(fits.doc).toBeLessThanOrEqual(1);
       expect(fits.main).toBeLessThanOrEqual(1);
-      const scrolls = await page
-        .locator('[data-area][data-scroll-root]')
-        .evaluateAll((els) => els.map((e) => e.scrollHeight > e.clientHeight));
-      expect(scrolls).toEqual([true, true]);
+      await expect
+        .poll(() =>
+          page
+            .locator('[data-area][data-scroll-root]')
+            .evaluateAll((els) => els.map((e) => e.scrollHeight > e.clientHeight)),
+        )
+        .toEqual([true, true]);
     }
   });
 });
