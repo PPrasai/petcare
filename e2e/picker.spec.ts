@@ -234,7 +234,9 @@ test('S4-1: the expense Pet picker offers No pet and no Add new, and saving is u
   const expenses = (await pull(page)).changes.filter(
     (c) => c.type === 'expense' && c.deletedAt === null,
   );
-  expect(expenses.map((e) => e.data.amountMinor).sort()).toEqual([300, 1250]);
+  expect(expenses.map((e) => Number(e.data.amountMinor)).sort((a, b) => a - b)).toEqual([
+    300, 1250,
+  ]);
   const withPet = expenses.find((e) => e.data.amountMinor === 1250);
   expect(withPet?.data).toMatchObject({ category: 'vet' });
   expect(typeof withPet?.data.petId).toBe('string');
