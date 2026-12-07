@@ -24,6 +24,39 @@ const PREPARE: Record<string, string[]> = {
   'S-47': ['S-18 spending'],
 };
 
+// States that need the calendar feed in a given state (an earlier state may have left it the other way).
+const FEED: Record<string, boolean> = {
+  // The link sheet opens only while the feed is off.
+  'S-28 link sheet': false,
+  // The turn-off dialog opens only while it is on.
+  'S-28 turn-off dialog': true,
+};
+
+/** Puts the calendar feed switch in the wanted state through the real UI, and waits for the settled switch. */
+async function setFeed(page: Page, on: boolean) {
+  const feed = SCREENS.find((s) => s.id === 'S-28 link sheet');
+  if (!feed?.opener) throw new Error('S-28 link sheet has no opener');
+  await page.goto('/settings');
+  await feed.ready(page);
+  const sw = feed.opener(page);
+  if ((await sw.getAttribute('aria-checked')) === String(on)) return;
+  await sw.click();
+  if (on) {
+    // Turning it on opens the link sheet; Done closes it with the feed on.
+    await page
+      .getByRole('dialog', { name: 'Calendar' })
+      .getByRole('button', { name: 'Done' })
+      .click();
+  } else {
+    await page
+      .getByRole('dialog', { name: 'Turn off the calendar feed?' })
+      .getByRole('button', { name: 'Turn off calendar link' })
+      .click();
+  }
+  await expect(sw).toHaveAttribute('aria-checked', String(on));
+  await expect(page.locator(OVERLAYS)).toHaveCount(0);
+}
+
 const OVERLAYS = ':is(dialog[open], :popover-open)';
 
 for (const session of ['demo', 'account'] as Session[]) {
@@ -63,18 +96,7 @@ for (const session of ['demo', 'account'] as Session[]) {
         }) => {
           test.setTimeout(180_000);
           if (!linkSheet?.opener) throw new Error('S-28 link sheet has no opener');
-          // The sheet opens only while the feed is off: an earlier variant left it on, so turn it off first.
-          await page.goto('/settings');
-          await linkSheet.ready(page);
-          const feed = linkSheet.opener(page);
-          if ((await feed.getAttribute('aria-checked')) === 'true') {
-            await feed.click();
-            await page
-              .getByRole('dialog', { name: 'Turn off the calendar feed?' })
-              .getByRole('button', { name: 'Turn off calendar link' })
-              .click();
-            await expect(feed).toHaveAttribute('aria-checked', 'false');
-          }
+          await setFeed(page, false);
           await enter(page, linkSheet, browser);
           await animationsSettled(page);
           const overlays = page.locator(OVERLAYS);
@@ -93,6 +115,7 @@ for (const session of ['demo', 'account'] as Session[]) {
         browser,
       }) => {
         test.setTimeout(180_000);
+        if (screen.id in FEED) await setFeed(page, FEED[screen.id]);
         // A state that an earlier one prepares is entered first, in the session's order.
         for (const id of PREPARE[screen.id] ?? []) {
           const before = states.find((s) => s.id === id);
