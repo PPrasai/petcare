@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>PetCare update status</title>
+    <!--
+      DEF-033: shows the service worker's state on a real device and runs the same takeover that
+      Reload on "A new version is ready" runs, step by step with timings. It lives under /e/
+      because every worker version leaves /e/ navigations to the network (navigateFallbackDenylist),
+      so it reaches a phone whose installed worker is old. It reads no account data.
+    -->
+    <style>
+      body {
+        font:
+          15px/1.45 system-ui,
+          sans-serif;
+        margin: 16px;
+        color: #1d1f24;
+        background: #f2f1ef;
+      }
+      h1 {
+        font-size: 20px;
+        margin: 0 0 12px;
+      }
+      button {
+        font: inherit;
+        min-height: 44px;
+        padding: 0 14px;
+        margin: 4px 6px 4px 0;
+        border-radius: 10px;
+        border: 1px solid #8a8d94;
+        background: #fff;
+      }
+      pre {
+        white-space: pre-wrap;
+        word-break: break-word;
+        background: #fff;
+        border: 1px solid #d5d3cf;
+        border-radius: 10px;
+        padding: 10px;
+        font-size: 13px;
+      }
+      @media (prefers-color-scheme: dark) {
+        body {
+          background: #14161c;
+          color: #e9e9ec;
+        }
+        button,
+        pre {
+          background: #1f222a;
+          color: inherit;
+          border-color: #3a3e48;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <h1>PetCare update status</h1>
+    <div>
+      <button type="button" id="refresh">Refresh status</button>
+      <button type="button" id="update">Check for update</button>
+      <button type="button" id="activate">Switch to waiting version</button>
+      <button type="button" id="copy">Copy report</button>
+    </div>
+    <pre id="out" aria-live="polite">Loading…</pre>
+    <script>
+      (function () {
+        var out = document.getElementById('out');
+        var t0 = Date.now();
+        var lines = [];
+        function log(msg) {
+          lines.push('+' + ((Date.now() - t0) / 1000).toFixed(2) + 's ' + msg);
+          out.textContent = lines.join('\n');
+        }
+        function desc(w) {
+          if (!w) return 'none';
+          return w.state + ' ' + w.scriptURL.replace(location.origin, '');
+        }
+        function withTimeout(promise, ms, label) {
+          var started = Date.now();
+          return Promise.race([
+            promise.then(
+              function (v) {
+                log(label + ' resolved in ' + (Date.now() - started) + ' ms');
+                return v;
+              },
+              function (e) {
+                log(label + ' REJECTED in ' + (Date.now() - started) + ' ms: ' + e);
+                return null;
+              },
+            ),
+            new Promise(function (res) {
+              setTimeout(function () {
+                res('timeout');
+              }, ms);
+            }),
+          ]).then(function (v) {
+            if (v === 'timeout') {
+              log(label + ' STILL PENDING after ' + ms + ' ms');
+              return null;
+            }
+            return v;
+          });
+        }
+        function status() {
+          var sw = navigator.serviceWorker;
+          log('page ' + location.href.replace(location.origin, ''));
+          log('agent ' + navigator.userAgent);
+          log(
+            'standalone ' +
+              (matchMedia('(display-mode: standalone)').matches || navigator.standalone === true),
+          );
+          if (!sw) {
+            log('no serviceWorker support');
+            return Promise.resolve();
+          }
+          log('controller ' + desc(sw.controller));
+          return withTimeout(sw.getRegistration(), 5000, 'getRegistration()')
+            .then(function (r) {
+              if (r)
+                log(
+                  'registration scope ' +
+                    r.scope.replace(location.origin, '') +
+                    ' | installing ' +
+                    desc(r.installing) +
+                    ' | waiting ' +
+                    desc(r.waiting) +
+                    ' | active ' +
+                    desc(r.active),
+                );
+              else log('registration none');
+              return withTimeout(sw.getRegistrations(), 5000, 'getRegistrations()');
+            })
+            .then(function (all) {
+              if (all)
+                log(
+                  'registrations ' +
+                    all.length +
+                    ': ' +
+                    all
+                      .map(function (r) {
+                        return r.scope.replace(location.origin, '');
+                      })
+                      .join(', '),
+                );
+              return withTimeout(
+                fetch('/sw.js', { cache: 'no-store' }).then(function (res) {
+                  return res.text().then(function (t) {
+                    return (
+                      res.status +
+                      ' ' +
+                      t.length +
+                      ' B, ' +
+                      (res.headers.get('last-modified') || '?')
+                    );
+                  });
+                }),
+                8000,
+                'fetch /sw.js',
+              ).then(function (v) {
+                if (v) log('server sw.js ' + v);
+              });
+            });
+        }
+        if (navigator.serviceWorker) {
+          navigator.serviceWorker.addEventListener('controllerchange', function () {
+            log(
+              'EVENT controllerchange: controller now ' + desc(navigator.serviceWorker.controller),
+            );
+          });
+        }
+        document.getElementById('refresh').addEventListener('click', function () {
+          log('--- refresh');
+          status();
+        });
+        document.getElementById('update').addEventListener('click', function () {
+          log('--- check for update');
+          withTimeout(navigator.serviceWorker.getRegistration(), 5000, 'getRegistration()').then(
+            function (r) {
+              if (!r) return null;
+              return withTimeout(r.update(), 30000, 'registration.update()').then(function () {
+                log(
+                  'after update: installing ' +
+                    desc(r.installing) +
+                    ' | waiting ' +
+                    desc(r.waiting) +
+                    ' | active ' +
+                    desc(r.active),
+                );
+              });
+            },
+          );
+        });
+        document.getElementById('activate').addEventListener('click', function () {
+          log('--- switch to waiting version (what Reload does, without the reload)');
+          withTimeout(navigator.serviceWorker.getRegistration(), 5000, 'getRegistration()').then(
+            function (r) {
+              var w = r && r.waiting;
+              if (!w) {
+                log('no waiting worker');
+                return;
+              }
+              log('waiting ' + desc(w) + '; sending SKIP_WAITING');
+              w.addEventListener('statechange', function () {
+                log('EVENT waiting worker state ' + w.state);
+              });
+              try {
+                w.postMessage({ type: 'SKIP_WAITING' });
+                log('postMessage sent');
+              } catch (e) {
+                log('postMessage THREW ' + e);
+              }
+              [1000, 5000, 15000].forEach(function (ms) {
+                setTimeout(function () {
+                  log(
+                    'after ' +
+                      ms / 1000 +
+                      ' s: that worker ' +
+                      w.state +
+                      ' | waiting ' +
+                      desc(r.waiting) +
+                      ' | active ' +
+                      desc(r.active) +
+                      ' | controller ' +
+                      desc(navigator.serviceWorker.controller),
+                  );
+                }, ms);
+              });
+            },
+          );
+        });
+        document.getElementById('copy').addEventListener('click', function () {
+          var text = lines.join('\n');
+          (navigator.clipboard
+            ? navigator.clipboard.writeText(text)
+            : Promise.reject(new Error('no clipboard'))
+          ).then(
+            function () {
+              log('report copied');
+            },
+            function () {
+              log('copy failed: select the text and copy it by hand');
+            },
+          );
+        });
+        status();
+      })();
+    </script>
+  </body>
+</html>

@@ -42,6 +42,8 @@ export default defineConfig(({ mode }) => {
           navigateFallback: '/index.html',
           navigateFallbackDenylist: [/^\/api\//, /^\/cal\//, /^\/e\//],
           globPatterns: ['**/*.{js,css,html,svg,png,webmanifest,woff2}'],
+          // DEF-033: /e/sw-status.html is a diagnostic page; it must always come fresh from the server.
+          globIgnores: ['e/**'],
           cleanupOutdatedCaches: true,
           clientsClaim: true,
           importScripts: ['push-sw.js'],
