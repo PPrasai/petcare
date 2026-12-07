@@ -25,8 +25,26 @@ export const REDACT_PATHS = [
   '*.body',
 ];
 
-/** pino JSON logger with trace_id and span_id from the active span. */
-export function createLogger(level: string, destination?: DestinationStream): Logger {
+/**
+ * pino JSON logger with trace_id and span_id from the active span.
+ * With `otlpLogs` (and no explicit destination) every line also goes to the collector, and so to
+ * Loki, through pino-opentelemetry-transport in a worker thread. Redaction runs before the line
+ * is serialised, so both outputs are redacted. The endpoint and service name come from the
+ * OTEL_* variables that `startTelemetry` sets. A down collector drops lines; stdout is unaffected.
+ */
+export function createLogger(
+  level: string,
+  destination?: DestinationStream,
+  otlpLogs = false,
+): Logger {
+  const stream =
+    destination ??
+    (otlpLogs
+      ? pino.multistream([
+          { stream: process.stdout, level: 'trace' },
+          { stream: pino.transport({ target: 'pino-opentelemetry-transport' }), level: 'trace' },
+        ])
+      : undefined);
   return pino(
     {
       level,
@@ -36,6 +54,6 @@ export function createLogger(level: string, destination?: DestinationStream): Lo
         return ctx ? { trace_id: ctx.traceId, span_id: ctx.spanId } : {};
       },
     },
-    destination,
+    stream,
   );
 }
