@@ -31,7 +31,12 @@ export function FormStackHost() {
   // History is injected: the store never imports the router.
   useEffect(() => {
     useFormStackStore.getState().configure({
-      push: (id) => router.history.push(router.state.location.href, { formStack: id }),
+      // The router batches history writes made in one tick into a single entry that keeps only the
+      // last state; Resume pushes one per level, so each is flushed to be its own entry (DEF-042).
+      push: (id) => {
+        router.history.push(router.state.location.href, { formStack: id });
+        router.history.flush?.();
+      },
       back: () => router.history.back(),
       getPath: () => `${router.state.location.pathname}${router.state.location.searchStr}`,
     });
