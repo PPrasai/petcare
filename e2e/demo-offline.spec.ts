@@ -1,6 +1,6 @@
 import { expect, test } from './support/test';
 import type { Page } from './support/test';
-import { segment, segmentGroup } from './support/controls';
+import { pick, segment, segmentGroup } from './support/controls';
 
 // CAP-03: the demo is complete on the device alone. /api is unreachable for the whole test (the
 // preview has no server behind it either), and the page must log no console error.
@@ -101,7 +101,7 @@ test('demo: reminders, vaccines, medications, expenses, contacts and preferences
   await page.getByRole('button', { name: 'Add a medication' }).click();
   await page.getByLabel('Medication', { exact: true }).fill('Probiotic');
   await page.getByLabel('Dose', { exact: true }).fill('1');
-  await page.getByLabel('Dose unit').selectOption('mg');
+  await pick(page, 'Dose unit', 'mg');
   await expect(page.getByLabel('Time', { exact: true })).toHaveAttribute('type', 'time');
   await page.getByLabel('Time', { exact: true }).fill('08:00');
   await page.getByRole('button', { name: 'Add another time' }).click();

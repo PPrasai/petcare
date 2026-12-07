@@ -10,6 +10,7 @@ import {
   pickMany,
   pickNew,
   pickerTrigger,
+  segmentGroup,
   startIssue,
 } from './support/controls';
 
@@ -46,7 +47,9 @@ test('an issue groups symptoms, a medication is for it, resolving ends it', asyn
   // Start an issue from the first one.
   await sym.getByRole('button', { name: 'Start an issue from Scratching the left ear' }).click();
   const issue = page.getByRole('dialog', { name: 'Add condition' });
-  await expect(issue.getByLabel('Type')).toHaveValue('issue');
+  await expect(
+    segmentGroup(issue, 'Type').getByRole('button', { name: 'Short-term issue' }),
+  ).toHaveAttribute('aria-pressed', 'true');
   await expect(issue.getByLabel('Condition name')).toHaveValue('Scratching the left ear');
   await issue.getByRole('button', { name: 'Add condition' }).click();
   await expect(issue).toBeHidden();
