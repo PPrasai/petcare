@@ -406,10 +406,14 @@ describe('Picker, S2 review fixes (REVIEW_PR2B_S2 F1, F2, F6, F7)', () => {
   it('F2: a scrim press closes the panel only; the click after it never reaches the sheet', () => {
     const sheetSaw = vi.fn();
     render(
-      <dialog open onPointerDown={sheetSaw} onClick={sheetSaw}>
+      <dialog open>
         <Harness {...base} />
       </dialog>,
     );
+    // the sheet's own backdrop handlers (native, as the lint rules forbid them on a bare dialog)
+    const sheet = document.querySelector('dialog') as HTMLElement;
+    sheet.addEventListener('pointerdown', sheetSaw);
+    sheet.addEventListener('click', sheetSaw);
     open();
     sheetSaw.mockClear();
     const panel = document.querySelector('.pickpanel') as HTMLElement;
@@ -427,10 +431,14 @@ describe('Picker, S2 review fixes (REVIEW_PR2B_S2 F1, F2, F6, F7)', () => {
   it('F2: a press that lands on the sheet dialog itself closes the panel and not the sheet', () => {
     const sheetSaw = vi.fn();
     render(
-      <dialog open onPointerDown={sheetSaw} onClick={sheetSaw}>
+      <dialog open>
         <Harness {...base} />
       </dialog>,
     );
+    // the sheet's own backdrop handlers (native, as the lint rules forbid them on a bare dialog)
+    const sheet = document.querySelector('dialog') as HTMLElement;
+    sheet.addEventListener('pointerdown', sheetSaw);
+    sheet.addEventListener('click', sheetSaw);
     open();
     sheetSaw.mockClear();
     const dialog = document.querySelector('dialog') as HTMLElement;
