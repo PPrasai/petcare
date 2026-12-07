@@ -79,7 +79,7 @@ beforeEach(() => {
 
 const daily = { tz: 'UTC', kind: 'daily', startOn: '2026-05-01', times: ['08:00'] };
 
-function mount() {
+function mount(host = true) {
   const services = {
     health: new HealthService(mem.store, {
       next: () => `0197c8a0-0000-7000-8000-${String(++n).padStart(12, '0')}`,
@@ -91,7 +91,7 @@ function mount() {
     <QueryClientProvider client={client}>
       <ServicesProvider value={services}>
         <MedicationForm petId={PET} petName="Momo" done={done} />
-        <FormStackHost />
+        {host ? <FormStackHost /> : null}
       </ServicesProvider>
     </QueryClientProvider>,
   );
@@ -217,5 +217,21 @@ describe('S4-2 the Log medication picker', () => {
     );
     expect(trigger().textContent).not.toContain('Fish oil');
     expect(useFormStackStore.getState().results).toBeNull();
+  });
+
+  it('F6: takes a result already waiting when the form mounts, and ignores one for another field', async () => {
+    useFormStackStore.setState({
+      results: { to: 'log', field: 'medication', id: 'm-wait', label: 'Waiting med' },
+    });
+    mount(false);
+    await waitFor(() => expect(trigger().textContent).toContain('Waiting med'));
+    expect(useFormStackStore.getState().results).toBeNull();
+    cleanup();
+    useFormStackStore.setState({
+      results: { to: 'log', field: 'other', id: 'x', label: 'Not mine' },
+    });
+    mount(false);
+    expect(trigger().textContent).not.toContain('Not mine');
+    useFormStackStore.setState({ results: null });
   });
 });

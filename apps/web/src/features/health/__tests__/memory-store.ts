@@ -102,6 +102,7 @@ export function memoryStore(onWrite: () => void) {
       make(type, householdId, data).id,
     data: (own: string) => rows.get(own)?.data,
     /** The data of every record of a type. */
+    idsOf: (type: RecordType) => [...rows.values()].filter((r) => r.type === type).map((r) => r.id),
     rowsOf: (type: RecordType) =>
       [...rows.values()].filter((r) => r.type === type).map((r) => r.data),
   };

@@ -676,6 +676,26 @@ describe('S3 Health links', () => {
     expect(await screen.findByText(/For: Ear itch, Skin rash, \+2 more/)).toBeTruthy();
   });
 
+  it('S3-1: a resolved condition the medication already names is listed, selected, while other resolved ones are not', async () => {
+    condition('Ear itch');
+    const old = condition('Old rash', { resolvedOn: '2026-06-03' });
+    condition('Gone rash', { resolvedOn: '2026-06-04' });
+    medication('Drops', { conditionIds: [old], symptomIds: [], conditionId: old });
+    mount('meds');
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Drops' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit medication' });
+    const list = await openFor(dialog);
+    expect(optionTexts(dialog).filter((o) => !o?.startsWith('+ Add'))).toEqual([
+      'Ear itchShort-term issue',
+      'Old rashShort-term issue',
+    ]);
+    expect(
+      within(list)
+        .getByRole('option', { name: /^Old rash/ })
+        .getAttribute('aria-selected'),
+    ).toBe('true');
+  });
+
   it('S3-1: with 50 picked, the 51st symptom and its + Add new symptom are disabled until one is unpicked', async () => {
     const ids = Array.from({ length: 51 }, (_, i) => symptom(`Sym ${i + 1}`, '01T08:00'));
     const picked = ids.slice(0, 50);
@@ -778,6 +798,8 @@ describe('S3 Health links', () => {
       type === 'condition' ? new Promise(() => undefined) : list(type, householdId, petId),
     );
     mem.writes.length = 0;
+    // A cold cache: the conditions have not loaded (a cached list would read as loaded).
+    client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     mount('meds');
     fireEvent.click(await screen.findByRole('button', { name: 'Edit Drops' }));
     dialog = await screen.findByRole('dialog', { name: 'Edit medication' });
@@ -792,6 +814,7 @@ describe('S3 Health links', () => {
     ]);
     vi.restoreAllMocks();
     cleanup();
+    client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
     // Deleting a symptom drops it from the line; Undo brings it back.
     mount('meds', 'sym');
@@ -878,6 +901,41 @@ describe('S3 Health links', () => {
     fireEvent.click(await area('cond').findByRole('button', { name: `Mark resolved: ${name}` }));
     const dialog = await screen.findByRole('dialog', { name: `${name} is resolved` });
     expect(within(dialog).getByRole('button', { name: 'End today: Drops' })).toBeTruthy();
+  });
+});
+
+describe('F1 Save while a list reloads', () => {
+  it('keeps a For link to a just-created symptom when Save comes before the list refetch lands', async () => {
+    mount('meds');
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a medication' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add medication' });
+    fireEvent.change(await within(dialog).findByLabelText('Medication'), {
+      target: { value: 'Drops' },
+    });
+    fireEvent.click(await within(dialog).findByRole('button', { name: /^For/ }));
+    fireEvent.change(within(dialog).getByRole('combobox', { name: 'Search For' }), {
+      target: { value: 'Scabs' },
+    });
+    fireEvent.click(within(dialog).getByRole('option', { name: /\+ Add new symptom/ }));
+    const child = await screen.findByRole('dialog', { name: 'Add symptom' });
+    // The refetch the child's write starts never lands: the query still holds the old list.
+    const realList = services.health.list.bind(services.health);
+    let held = false;
+    (services.health as { list: typeof realList }).list = ((type, ...rest) => {
+      if (type === 'symptomEntry' && !held) {
+        held = true;
+        return new Promise(() => undefined);
+      }
+      return realList(type, ...rest);
+    }) as typeof realList;
+    fireEvent.click(await within(child).findByRole('button', { name: 'Add symptom' }));
+    await waitFor(() => expect(mem.rowsOf('symptomEntry')).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add symptom' })).toBeNull());
+    const [symId] = mem.idsOf('symptomEntry');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add medication' }));
+    await waitFor(() => expect(mem.rowsOf('medication')).toHaveLength(1));
+    expect(held).toBe(true);
+    expect(mem.rowsOf('medication')[0]).toMatchObject({ symptomIds: [symId] });
   });
 });
 

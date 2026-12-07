@@ -16,8 +16,8 @@ import type { StoredRecord } from '../../application/ports/record-store';
 import { t } from '../../i18n/t';
 import { useFormStackStore } from '../../state/form-stack';
 import { useSessionStore } from '../../state/session';
-import { Button, Chip, Picker, SelectField, TextField } from '../../ui';
-import { newMedicationDraft } from '../health/MedicationsPanel';
+import { Button, Chip, fold, Picker, SelectField, TextField } from '../../ui';
+import { newMedicationDraft } from '../health/drafts';
 import { useHealthList, useToday } from '../health/hooks';
 import { useHouseholdId } from '../shared/permissions';
 import { useSaveFailure } from '../shared/save-failure';
@@ -40,7 +40,6 @@ const LOG_PARENT = 'log';
 const MEDICATION_FOCUS = `${LOG_PARENT}:medication`;
 /** The picker's value while the name is typed, not picked. */
 const TYPED = 'typed';
-const fold = (s: string) => s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().trim();
 
 /** "Remind me again (optional)": nothing, or a once reminder N days on (AS-002 4.2). */
 function AgainField({ value, onChange }: { value: string; onChange: (next: string) => void }) {
@@ -334,18 +333,20 @@ export function MedicationForm({ petId, petName, done }: CareFormProps) {
 
   // The Log sheet is not a stack entry (ADR-11): the medication form opened by "+ Add new medication"
   // hands its result back through the stack's results channel, taken once.
-  useEffect(
-    () =>
-      useFormStackStore.subscribe((state) => {
-        if (state.results?.to !== LOG_PARENT || state.results.field !== 'medication') return;
-        const taken = state.takeResult(LOG_PARENT);
-        if (!taken) return;
-        setName(taken.label);
-        setMedicationId(taken.id);
-        setError('');
-      }),
-    [],
-  );
+  useEffect(() => {
+    // Takes a result for this field once; one for another field is left where it is.
+    const take = () => {
+      const state = useFormStackStore.getState();
+      if (state.results?.to !== LOG_PARENT || state.results.field !== 'medication') return;
+      const taken = state.takeResult(LOG_PARENT);
+      if (!taken) return;
+      setName(taken.label);
+      setMedicationId(taken.id);
+      setError('');
+    };
+    take(); // a result published while the form was not listening
+    return useFormStackStore.subscribe(take);
+  }, []);
 
   const failure = useSaveFailure();
   const save = async (event: FormEvent) => {
