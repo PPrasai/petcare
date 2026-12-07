@@ -26,6 +26,45 @@
   </head>
   <body>
     <div id="root"></div>
+    <script>
+      // DEF-030: if the app's own entry script fails to load (a cancelled or dropped request), the page
+      // would stay blank. Reload once, then show a way out. main.tsx clears the flag after the first render.
+      (function () {
+        var KEY = 'pc:boot-reload';
+        var handled = false;
+        window.addEventListener(
+          'error',
+          function (event) {
+            var el = event.target;
+            if (handled || !el || el.tagName !== 'SCRIPT' || el.type !== 'module') return;
+            if (!/\/assets\/[^?#]+\.js(?:[?#]|$)/.test(el.src || '')) return;
+            handled = true;
+            try {
+              if (!sessionStorage.getItem(KEY)) {
+                sessionStorage.setItem(KEY, '1');
+                location.reload();
+                return;
+              }
+              sessionStorage.removeItem(KEY);
+            } catch (e) {
+              // Storage is blocked: fall through to the message, which has its own button.
+            }
+            var root = document.getElementById('root');
+            if (!root) return;
+            root.innerHTML =
+              '<div role="alert" style="max-width:28rem;margin:20vh auto 0;padding:0 1.5rem;font-family:system-ui,sans-serif;text-align:center">' +
+              '<h1 style="font-size:1.5rem;margin:0 0 .5rem">PetCare could not load</h1>' +
+              '<p style="margin:0 0 1.5rem">Check your connection and try again.</p>' +
+              '<button type="button" style="min-height:44px;padding:0 1.5rem;font:inherit;cursor:pointer">Try again</button>' +
+              '</div>';
+            root.querySelector('button').addEventListener('click', function () {
+              location.reload();
+            });
+          },
+          true,
+        );
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
