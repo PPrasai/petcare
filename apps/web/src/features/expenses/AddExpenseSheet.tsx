@@ -6,7 +6,7 @@ import type { StoredRecord } from '../../application/ports/record-store';
 import { t } from '../../i18n/t';
 import type { MessageKey } from '../../i18n/en';
 import { useSessionStore } from '../../state/session';
-import { Button, SelectField, Sheet, SheetHead, TextField } from '../../ui';
+import { Button, Picker, SelectField, Sheet, SheetHead, TextField } from '../../ui';
 import { FilePicker } from '../files/FilePicker';
 import { useHouseholdId } from '../shared/permissions';
 import { useSaveFailure } from '../shared/save-failure';
@@ -105,14 +105,16 @@ function ExpenseForm({ onClose, pets, today, record }: Omit<Props, 'open'>) {
           void submit();
         }}
       >
-        <SelectField
+        <Picker
           label={t('expenses.pet')}
-          value={values.petId}
-          options={[
-            { value: '', label: t('expenses.noPet') },
-            ...pets.map((p) => ({ value: p.id, label: String(p.data.name) })),
-          ]}
-          onChange={set('petId')}
+          noneLabel={t('expenses.noPet')}
+          options={pets
+            .filter((p) => !p.data.archivedAt || p.id === values.petId)
+            .map((p) => ({ value: p.id, label: String(p.data.name) }))}
+          value={values.petId || null}
+          onChange={(next) => setValues({ ...values, petId: typeof next === 'string' ? next : '' })}
+          emptyText={t('pets.empty')}
+          focusKey="expense:petId"
         />
         <div className="row2">
           <TextField

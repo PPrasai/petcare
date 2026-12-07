@@ -24,6 +24,8 @@ export interface AddAction {
 export interface ExtraAction {
   label(query: string): string;
   run(query: string): void;
+  /** Absent = always offered; false hides the row for this query (a "Use “query”" row needs one). */
+  when?(query: string): boolean;
 }
 export interface PickerProps {
   /** The visible field label; first word of the trigger's name (UQ-09). */
@@ -163,13 +165,15 @@ export function Picker({
       disabled: actionDisabled(a.group),
       run: a.onAdd,
     })),
-    ...extraActions.map((a, i) => ({
-      kind: 'act' as const,
-      key: `extra-${i}`,
-      label: a.label(query.trim()),
-      disabled: false,
-      run: a.run,
-    })),
+    ...extraActions
+      .filter((a) => a.when?.(query.trim()) ?? true)
+      .map((a, i) => ({
+        kind: 'act' as const,
+        key: `extra-${i}`,
+        label: a.label(query.trim()),
+        disabled: false,
+        run: a.run,
+      })),
   ];
   const rows: Row[] = [
     // While a query is typed "Not set" is not a match, so the first match (or the first action) is active.

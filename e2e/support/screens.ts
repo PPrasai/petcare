@@ -1688,6 +1688,20 @@ export const SCREENS: Screen[] = [
       await expect(dialogNamed('Add condition')(page)).toBeVisible();
     },
   },
+  // PR 2b S4 (SPEC-petcare-003 5.10.8): the Log sheet's Medication picker, open. It saves nothing.
+  {
+    id: 'S-09 medication, picker open',
+    path: '/',
+    session: 'demo',
+    kind: 'overlay',
+    ready: async (page) => {
+      await expect(page.getByTestId('pet-row').first()).toBeVisible();
+    },
+    open: async (page) => {
+      await logKind(2)(page);
+      await openPickerPanel(page, 'Medication');
+    },
+  },
   // DIS-petcare-015 F1: the update banner. Keep it last in its session: the waiting worker stays
   // in the registration, so every state after it would load with the banner.
   {

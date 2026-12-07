@@ -1,11 +1,14 @@
 import { expect, test } from './support/test';
+import { addPet, signUp, waitSynced } from './support/app';
 import {
   addCondition,
   animationsSettled,
   healthWithContacts,
   openPicker,
   openVaccinationForm,
+  pick,
   pickerPanel,
+  pull,
   pickerTrigger,
 } from './support/controls';
 
@@ -188,4 +191,53 @@ test('S2-1 (F2): below 860 px a tap on the scrim above the panel closes it and f
   await expect(panel).toBeHidden();
   await expect(dialog).toBeVisible();
   await expect(trigger).toBeFocused();
+});
+
+test('S4-1: the expense Pet picker offers No pet and no Add new, and saving is unchanged', async ({
+  page,
+}) => {
+  await signUp(page, 'pk-expense');
+  await addPet(page, 'Momo');
+  await addPet(page, 'Rex');
+  await page.getByRole('link', { name: 'Expenses' }).click();
+  await page.getByRole('button', { name: 'Add expense' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add expense' });
+  await expect(dialog).toBeVisible();
+
+  // No pet is the none option and the field's value at first.
+  const trigger = pickerTrigger(page, 'Pet');
+  await expect(trigger).toContainText('No pet');
+  const panel = await openPicker(page, 'Pet');
+  await expect(panel.getByRole('option')).toHaveText(['No pet', 'Momo', 'Rex']);
+  // A query that matches nothing still offers no "+ Add new": a pet is made in the wizard (Q8).
+  await panel.getByRole('combobox').fill('Zed');
+  await expect(panel.getByText('No match for')).toBeVisible();
+  await expect(panel.locator('[data-action="add"]')).toHaveCount(0);
+  await panel.getByRole('combobox').fill('');
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeHidden();
+
+  await pick(page, 'Pet', 'Rex');
+  await expect(trigger).toContainText('Rex');
+  await dialog.getByLabel('Amount').fill('12.50');
+  await dialog.getByRole('button', { name: 'Add expense' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator('.toast')).toContainText(/Added .* for Rex/);
+
+  // The saved expense is the same as before the picker: the pet's id, the amount in minor units, the default category.
+  await page.getByRole('button', { name: 'Add expense' }).click();
+  await dialog.getByLabel('Amount').fill('3');
+  await dialog.getByRole('button', { name: 'Add expense' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator('.toast')).toContainText(/Added .* for No pet/);
+  await waitSynced(page);
+  const expenses = (await pull(page)).changes.filter(
+    (c) => c.type === 'expense' && c.deletedAt === null,
+  );
+  expect(expenses.map((e) => e.data.amountMinor).sort()).toEqual([300, 1250]);
+  const withPet = expenses.find((e) => e.data.amountMinor === 1250);
+  expect(withPet?.data).toMatchObject({ category: 'vet' });
+  expect(typeof withPet?.data.petId).toBe('string');
+  const without = expenses.find((e) => e.data.amountMinor === 300);
+  expect(without?.data.petId ?? null).toBeNull();
 });

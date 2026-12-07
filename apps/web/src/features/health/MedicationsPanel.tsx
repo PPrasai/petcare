@@ -12,6 +12,7 @@ import {
 import type { ScheduleFormValues } from '../../application/schedule-form';
 import { t } from '../../i18n/t';
 import { formatDate } from '../../lib/format';
+import { contactDraft } from '../contacts/ContactForm';
 import { useFormStackStore } from '../../state/form-stack';
 import type { Json } from '../../state/form-stack';
 import { useSessionStore } from '../../state/session';
@@ -27,6 +28,7 @@ import {
   SheetHead,
 } from '../../ui';
 import { EditButton, useEditTap } from '../shared/EditButton';
+import { useContactOptions, useContacts } from '../contacts/hooks';
 import { claimOpener } from '../shared/form-stack/opener';
 import type { StackBodyProps } from '../shared/form-stack/kinds';
 import { useSaveOnce } from '../shared/form-stack/useSaveOnce';
@@ -92,12 +94,19 @@ const initialValues = (today: string, record?: StoredRecord): Record<string, Jso
   const stored = scheduleSchema.safeParse(record.data.schedule);
   return {
     ...Object.fromEntries(FIELDS.map((f) => [f.name, text(record.data[f.name])])),
+    prescribedByContactId: text(record.data.prescribedByContactId),
     forIds: forIdsOf(record),
     schedule: (stored.success
       ? scheduleToForm(stored.data)
       : emptyScheduleForm(today)) as unknown as Json,
   };
 };
+
+/** A new medication's draft, with the name typed in a picker's query (the Log sheet's "+ Add new medication"). */
+export const newMedicationDraft = (today: string, name = ''): Record<string, Json> => ({
+  ...initialValues(today),
+  ...(name.trim() ? { name: name.trim() } : {}),
+});
 
 /** The medication form as a form-stack body (kind `medication`): adds one, or changes `recordId`. */
 export function MedicationFormBody({ entry, cancel, complete }: StackBodyProps) {
@@ -110,6 +119,8 @@ export function MedicationFormBody({ entry, cancel, complete }: StackBodyProps) 
   const today = useToday();
   const conditions = useHealthList('condition', petId);
   const symptoms = useHealthList('symptomEntry', petId);
+  const contactOptions = useContactOptions();
+  const contacts = useContacts();
   const [draft, patch] = useStackDraft(entry.id);
   const values = strings(draft);
   const forIds = Array.isArray(draft.forIds)
@@ -153,12 +164,16 @@ export function MedicationFormBody({ entry, cancel, complete }: StackBodyProps) 
         dose,
         doseUnit: values.doseUnit,
         note: values.note,
+        ...(values.prescribedByContactId
+          ? { prescribedByContactId: values.prescribedByContactId }
+          : {}),
         ...links,
         schedule: scheduleFromForm(schedule, storedTz ?? prefs.timeZone),
       };
       const name = values.name?.trim() ?? '';
       if (edit) {
-        await health.edit('medication', recordId, input);
+        // Not set clears a stored contact: the key is the form's own even when it is left out.
+        await health.edit('medication', recordId, input, ['prescribedByContactId']);
         show(t('form.saved', { name }));
         complete({ id: recordId, label: name });
       } else {
@@ -191,6 +206,36 @@ export function MedicationFormBody({ entry, cancel, complete }: StackBodyProps) 
         submitLabel={edit ? t('form.saveChanges') : t('med.add')}
         {...(entry.returnTo ? { onCancel: cancel } : {})}
       >
+        <Picker
+          label={t('med.prescribedBy')}
+          noneLabel={t('petForm.unspecified')}
+          options={contactOptions}
+          value={values.prescribedByContactId || null}
+          onChange={(next) =>
+            patch({ prescribedByContactId: typeof next === 'string' ? next : '' })
+          }
+          emptyText={t('contacts.pickEmpty')}
+          loading={contacts.isPending}
+          focusKey={`${entry.id}:prescribedByContactId`}
+          addNew={[
+            {
+              thing: t('picker.thing.vet'),
+              onAdd: (query) =>
+                useFormStackStore.getState().open(
+                  'contact',
+                  {},
+                  {
+                    draft: { ...contactDraft({ name: query.trim(), role: 'vet' }) },
+                    returnTo: {
+                      entryId: entry.id,
+                      field: 'prescribedByContactId',
+                      multiple: false,
+                    },
+                  },
+                ),
+            },
+          ]}
+        />
         <Picker
           label={t('med.for')}
           multiple
