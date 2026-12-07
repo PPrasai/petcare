@@ -219,6 +219,8 @@ describe('ListPage', () => {
       await new Promise((r) => requestAnimationFrame(() => r(null)));
     });
     expect(scrollTo).not.toHaveBeenCalledWith(0, 500);
+    // The group asks for its rows once it is drawn: release only after that read has begun.
+    await waitFor(() => expect(release).toBeDefined());
     await act(async () => release?.());
     await screen.findByText('Showing 20 of 45');
     await waitFor(() => expect(scrollTo).toHaveBeenCalledWith(0, 500));
@@ -264,6 +266,7 @@ describe('ListPage', () => {
       await new Promise((r) => requestAnimationFrame(() => r(null)));
     });
     expect(scrollTo).not.toHaveBeenCalledWith(0, 500);
+    await waitFor(() => expect(releaseOld).toBeDefined());
     await act(async () => releaseOld?.());
     await waitFor(() => expect(screen.getAllByTestId('list-row')).toHaveLength(46));
     await waitFor(() => expect(scrollTo).toHaveBeenCalledWith(0, 500));

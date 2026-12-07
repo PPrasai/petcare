@@ -2926,7 +2926,7 @@
 }
 @container content (min-width: 600px) {
   /* The list page fills the content column: its two lists scroll on their own, not the page. */
-  .lp {
+  .stack.lp {
     flex: 1;
     min-height: 0;
     display: flex;
@@ -2942,6 +2942,10 @@
   }
   .two[data-layout='lists'] [data-area] {
     max-height: none;
+  }
+  /* An empty list's card keeps the 96 px body of a panel (QA-42). */
+  .two[data-layout='lists'] .card.pad {
+    min-height: 96px;
   }
   .two[data-layout='lists'] > [data-area='upcoming'] {
     grid-area: upcoming;

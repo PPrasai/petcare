@@ -13,8 +13,11 @@ const rowsIn = (page: Page, area: string) => page.locator(`[data-area="${area}"]
 // The toast stays 5 seconds (home.spec.ts waits 10).
 // The Undo toast stays five seconds; the page clock ends the hold at once.
 const toastGone = async (page: Page) => {
-  // The timer starts once the toast is drawn.
+  // The timer starts once the toast is drawn, and waits while the pointer is on it (the last click
+  // can have left the pointer there): take the pointer away, let the app start the timer, then end it.
   await expect(page.locator('.toast')).toBeVisible();
+  await page.mouse.move(0, 0);
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 0)));
   await page.clock.fastForward(6_000);
   await expect(page.locator('.toast')).toHaveCount(0);
 };

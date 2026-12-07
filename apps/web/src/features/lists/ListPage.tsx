@@ -537,7 +537,7 @@ export function ListPage() {
 
   const name = petId ? String(petMap.get(petId)?.data.name ?? '') : t('list.allPets');
   return (
-    <div className="lp" ref={root}>
+    <div className="stack lp" ref={root}>
       <div className="lp-head">
         {wide ? null : (
           <Link
@@ -579,14 +579,16 @@ export function ListPage() {
           />
         )}
       </div>
-      {wide ? (
-        <div className="two" data-layout="lists">
-          {renderColumn('upcoming')}
-          {renderColumn('done')}
-        </div>
-      ) : (
-        <div className="groups">{renderColumn(mode)}</div>
-      )}
+      <div className="two" data-layout="lists">
+        {wide ? (
+          <>
+            {renderColumn('upcoming')}
+            {renderColumn('done')}
+          </>
+        ) : (
+          renderColumn(mode)
+        )}
+      </div>
     </div>
   );
 }
