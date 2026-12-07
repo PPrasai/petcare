@@ -299,12 +299,15 @@ export function Picker({
         const swallow = (ev: Event) => {
           ev.stopPropagation();
           ev.preventDefault();
+          document.removeEventListener(ev.type, swallow, true); // once per kind
+          if (ev.type === 'click') triggerRef.current?.focus();
         };
-        document.addEventListener('click', swallow, { capture: true, once: true });
+        const kinds = ['mousedown', 'click'] as const;
+        for (const kind of kinds) document.addEventListener(kind, swallow, true);
         const timer = window.setTimeout(() => stopSwallow.current?.(), 700);
         stopSwallow.current = () => {
           window.clearTimeout(timer);
-          document.removeEventListener('click', swallow, true);
+          for (const kind of kinds) document.removeEventListener(kind, swallow, true);
           stopSwallow.current = null;
         };
       }

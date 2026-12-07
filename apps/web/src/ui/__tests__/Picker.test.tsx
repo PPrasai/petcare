@@ -436,7 +436,10 @@ describe('Picker, S2 review fixes (REVIEW_PR2B_S2 F1, F2, F6, F7)', () => {
     const dialog = document.querySelector('dialog') as HTMLElement;
     fireEvent.pointerDown(dialog, { clientX: 195, clientY: 80 });
     expect(screen.queryByRole('combobox')).toBeNull();
+    // the press's mousedown must not take focus off the trigger
+    expect(fireEvent.mouseDown(dialog)).toBe(false);
     fireEvent.click(dialog);
+    expect(document.activeElement).toBe(trigger());
     expect(sheetSaw).not.toHaveBeenCalled();
   });
 
