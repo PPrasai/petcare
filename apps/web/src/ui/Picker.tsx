@@ -287,7 +287,10 @@ export function Picker({
       const n = e.target as Node | null;
       const panel = panelRef.current;
       // On the phone the scrim is the panel's ::backdrop: a press there targets the panel itself.
-      const onScrim = n === panel && panel !== null && outside(panel, e.clientX, e.clientY);
+      const onScrim =
+        (n === panel && panel !== null && outside(panel, e.clientX, e.clientY)) ||
+        // The sheet's own <dialog> may receive the press instead (its backdrop sits behind the scrim).
+        (n instanceof HTMLDialogElement && n.contains(panel));
       if (!onScrim && n && (panel?.contains(n) || triggerRef.current?.contains(n))) return;
       if (onScrim) {
         // The press closes the panel only: it must not reach the sheet's backdrop handler, nor may the

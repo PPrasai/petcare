@@ -424,6 +424,22 @@ describe('Picker, S2 review fixes (REVIEW_PR2B_S2 F1, F2, F6, F7)', () => {
     expect(sheetSaw).toHaveBeenCalledTimes(1);
   });
 
+  it('F2: a press that lands on the sheet dialog itself closes the panel and not the sheet', () => {
+    const sheetSaw = vi.fn();
+    render(
+      <dialog open onPointerDown={sheetSaw} onClick={sheetSaw}>
+        <Harness {...base} />
+      </dialog>,
+    );
+    open();
+    sheetSaw.mockClear();
+    const dialog = document.querySelector('dialog') as HTMLElement;
+    fireEvent.pointerDown(dialog, { clientX: 195, clientY: 80 });
+    expect(screen.queryByRole('combobox')).toBeNull();
+    fireEvent.click(dialog);
+    expect(sheetSaw).not.toHaveBeenCalled();
+  });
+
   it('F6: the same result count is announced again, and the region is cleared on close', () => {
     render(<Harness {...base} />);
     open();
