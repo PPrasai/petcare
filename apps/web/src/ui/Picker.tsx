@@ -431,7 +431,19 @@ export function Picker({
   // Keep the active option in view.
   useEffect(() => {
     if (!open || !active) return;
-    document.getElementById(idOf(active.key))?.scrollIntoView?.({ block: 'nearest' });
+    const el = document.getElementById(idOf(active.key));
+    el?.scrollIntoView?.({ block: 'nearest' });
+    // The action rows stick to the list's bottom, and scrollIntoView ignores them: scroll on until
+    // an option clears the sticky band (measured, so any number of rows and any density works).
+    const list = el?.closest<HTMLElement>('.picklist');
+    if (!el || !list || el.classList.contains('pickadd')) return;
+    const box = list.getBoundingClientRect();
+    let band = 0;
+    for (const row of list.querySelectorAll<HTMLElement>('.pickadd')) {
+      band = Math.max(band, box.bottom - row.getBoundingClientRect().top);
+    }
+    const over = el.getBoundingClientRect().bottom - (box.bottom - Math.min(band, box.height));
+    if (over > 0) list.scrollTop += over;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, active?.key]);
 
