@@ -153,7 +153,7 @@ async function twoDeep(page: Page, focus: boolean): Promise<void> {
   const symptom = page.getByRole('dialog', { name: 'Add symptom' });
   await expect(symptom).toBeVisible();
   // The date and the description (the typed words) are filled: the first empty field is Severity.
-  if (focus) await expect(focusedIn(symptom)).toHaveAccessibleName(/^Severity$/);
+  if (focus) await expect(focusedIn(symptom)).toHaveAccessibleName(/^Symptom severity$/);
   await expect(symptom.getByLabel('What you noticed')).toHaveValue('scabs');
 
   await pickNew(page, 'Part of', 'Skin disease');
@@ -359,37 +359,25 @@ test('IF-024: after its first issue is deleted, a medication still shows its oth
   const sym = area(page, 'sym');
   const cond = area(page, 'cond');
   const meds = area(page, 'meds');
-  // Two issues, each with a symptom; the medication is for all four, so whichever issue sorts first is a
-  // condition id the medication holds first (`conditionIds[0]` and the `conditionId` mirror).
-  const symptomOf: Record<string, string> = {
-    'Ear itch': 'Scratching ear',
-    'Skin rash': 'Red patch',
-  };
-  for (const [issue, description] of Object.entries(symptomOf)) {
-    await addSymptom(page, description);
-    await startIssue(page, description, issue);
-    await expect(sym.getByRole('heading', { level: 3, name: issue })).toBeVisible();
-  }
-  await addMedication(page, 'Ear drops', [
-    /^Ear itch/,
-    /^Skin rash/,
-    /^Scratching ear/,
-    /^Red patch/,
-  ]);
+  // Two conditions; whichever has the id that sorts first is A (the one the medication holds first, as
+  // `conditionIds[0]` and the `conditionId` mirror). B gets a symptom; the medication is for A, B and that symptom.
+  await addCondition(page, 'Ear itch');
+  await addCondition(page, 'Skin rash');
   await waitSynced(page);
-
   const conditions = await pulled(page, 'condition');
   expect(conditions).toHaveLength(2);
   const [first, second] = [...conditions].sort((a, b) => (a.id < b.id ? -1 : 1));
   const gone = String(first?.data.name);
   const kept = String(second?.data.name);
+  await addSymptom(page, 'Red patch', new RegExp(`^${kept}`));
+  await addMedication(page, 'Ear drops', [/^Ear itch/, /^Skin rash/, /^Red patch/]);
+  await expect(meds.getByText('Ear drops')).toBeVisible();
 
   await cond.getByRole('button', { name: `Delete ${gone}` }).click();
   await expect(cond.getByText(gone)).toHaveCount(0);
 
   // The medication is still live and still for what is left, on each of the four views.
-  await expect(meds.getByText(new RegExp(`For: .*${kept}`))).toBeVisible();
-  await expect(meds.getByText(new RegExp(`For: .*${symptomOf[kept]}`))).toBeVisible();
+  await expect(meds.getByText(new RegExp(`For: ${kept}, Red patch$`))).toBeVisible();
   await expect(cond.getByText(/1 symptom · 1 medication$/)).toBeVisible();
   await expect(sym.getByText('Medications: Ear drops')).toHaveCount(1);
   await cond.getByRole('button', { name: `Mark resolved: ${kept}` }).click();

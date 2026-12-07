@@ -43,6 +43,8 @@ interface Case {
   kept?: (dialog: Locator) => Promise<void>;
   /** Asserts the dialog's markup still has its styles at this width (DEF-015). */
   laidOut?: (dialog: Locator) => Promise<void>;
+  /** A form-stack sheet with a typed draft asks before it closes (S2-5): the button that confirms the discard. */
+  discard?: string;
 }
 
 const profile = async (page: Page) => {
@@ -66,6 +68,7 @@ const CASES: Case[] = [
     },
     type: (d) => d.getByLabel('Medication', { exact: true }).fill('Ear drops'),
     kept: (d) => expect(d.getByLabel('Medication', { exact: true })).toHaveValue('Ear drops'),
+    discard: 'Discard',
   },
   {
     name: 'the Log sheet with a note typed',
@@ -168,6 +171,7 @@ for (const c of CASES) {
     await resize(page, WIDE);
     await expectKept(page, dialog, c);
     await page.keyboard.press('Escape');
+    if (c.discard) await page.getByRole('button', { name: c.discard, exact: true }).click();
     await afterClose(page, WIDE);
   });
 
@@ -179,6 +183,7 @@ for (const c of CASES) {
     await resize(page, WIDE);
     await expectKept(page, dialog, c);
     await page.keyboard.press('Escape');
+    if (c.discard) await page.getByRole('button', { name: c.discard, exact: true }).click();
     await afterClose(page, WIDE);
   });
 }
