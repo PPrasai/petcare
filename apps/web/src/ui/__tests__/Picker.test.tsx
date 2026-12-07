@@ -403,6 +403,27 @@ describe('Picker, S2 review fixes (REVIEW_PR2B_S2 F1, F2, F6, F7)', () => {
     expect(document.activeElement).toBe(trigger());
   });
 
+  it('F2: a scrim press closes the panel only; the click after it never reaches the sheet', () => {
+    const sheetSaw = vi.fn();
+    render(
+      <dialog open onPointerDown={sheetSaw} onClick={sheetSaw}>
+        <Harness {...base} />
+      </dialog>,
+    );
+    open();
+    sheetSaw.mockClear();
+    const panel = document.querySelector('.pickpanel') as HTMLElement;
+    panel.getBoundingClientRect = () =>
+      ({ left: 0, right: 390, top: 300, bottom: 844, width: 390, height: 544 }) as DOMRect;
+    fireEvent.pointerDown(panel, { clientX: 195, clientY: 80 });
+    expect(screen.queryByRole('combobox')).toBeNull();
+    fireEvent.click(document.querySelector('dialog') as HTMLElement);
+    expect(sheetSaw).not.toHaveBeenCalled();
+    // a later, ordinary click is not swallowed
+    fireEvent.click(document.querySelector('dialog') as HTMLElement);
+    expect(sheetSaw).toHaveBeenCalledTimes(1);
+  });
+
   it('F6: the same result count is announced again, and the region is cleared on close', () => {
     render(<Harness {...base} />);
     open();

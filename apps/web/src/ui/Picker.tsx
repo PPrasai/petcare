@@ -114,6 +114,8 @@ export function Picker({
   const searchRef = useRef<HTMLInputElement>(null);
   const chipButtons = useRef(new Map<string, HTMLButtonElement>());
   const limitAnnounced = useRef(false);
+  const stopSwallow = useRef<(() => void) | null>(null);
+  useEffect(() => () => stopSwallow.current?.(), []);
 
   const selected = useMemo(
     () => new Set(Array.isArray(value) ? value : value ? [value] : []),
@@ -287,6 +289,22 @@ export function Picker({
       // On the phone the scrim is the panel's ::backdrop: a press there targets the panel itself.
       const onScrim = n === panel && panel !== null && outside(panel, e.clientX, e.clientY);
       if (!onScrim && n && (panel?.contains(n) || triggerRef.current?.contains(n))) return;
+      if (onScrim) {
+        // The press closes the panel only: it must not reach the sheet's backdrop handler, nor may the
+        // click that follows it, which lands on the sheet's own <dialog> once the panel is gone.
+        e.stopPropagation();
+        const swallow = (ev: Event) => {
+          ev.stopPropagation();
+          ev.preventDefault();
+        };
+        document.addEventListener('click', swallow, { capture: true, once: true });
+        const timer = window.setTimeout(() => stopSwallow.current?.(), 700);
+        stopSwallow.current = () => {
+          window.clearTimeout(timer);
+          document.removeEventListener('click', swallow, true);
+          stopSwallow.current = null;
+        };
+      }
       close();
     };
     document.addEventListener('pointerdown', onDown, true);
