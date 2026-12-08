@@ -1,6 +1,6 @@
 import { QueryClient } from '@tanstack/react-query';
 import { v7 as uuidv7 } from 'uuid';
-import { DEFAULT_PREFERENCES, preferencesSchema } from '@petcare/domain';
+import { DEFAULT_PREFERENCES, readPreferences } from '@petcare/domain';
 import type { Preferences } from '@petcare/domain';
 import { ConflictService } from '../application/conflict-service';
 import { AccountService } from '../application/account-service';
@@ -77,6 +77,15 @@ const PENDING_PREFERENCES_KEY = 'preferencesPending';
 /** Set once per account and device when the device time zone has been offered (a new account starts on UTC). */
 const ZONE_ADOPTED_PREFIX = 'petcare-zone-adopted:';
 
+/** The demo's own saved copy, read field by field; null when it is not JSON at all. */
+function readDemoCopy(saved: string): ReturnType<typeof readPreferences> | null {
+  try {
+    return readPreferences(JSON.parse(saved));
+  } catch {
+    return null;
+  }
+}
+
 export interface Runtime {
   queryClient: QueryClient;
   services: Services;
@@ -120,7 +129,9 @@ export function createRuntime(deps: RuntimeDeps = {}): Runtime {
     });
     data = opened;
     scheduler = createScheduler(opened.engine);
-    useSessionStore.getState().setSignedIn(me.user, me.households, me.preferences);
+    useSessionStore
+      .getState()
+      .setSignedIn(me.user, me.households, me.preferences, false, me.preferencesUnread);
     const onOnline = () => {
       scheduler?.nudge();
       void services.account.flush().catch(() => undefined);
@@ -179,11 +190,14 @@ export function createRuntime(deps: RuntimeDeps = {}): Runtime {
       onStatus: () => undefined,
     });
     const saved = await data.readSetting(DEMO_PREFERENCES_KEY);
-    const parsed = saved ? preferencesSchema.safeParse(JSON.parse(saved)) : null;
-    const preferences = parsed?.success
-      ? parsed.data
+    const copy = saved ? readDemoCopy(saved) : null;
+    const preferences = copy
+      ? copy.preferences
       : { ...DEFAULT_PREFERENCES, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone };
-    if (parsed?.success) useUiPreferences.getState().setTheme(preferences.theme);
+    // The demo's copy is never sent: a field it cannot read just takes its default; the device's
+    // mode moves only when the copy's theme was read.
+    if (copy && !copy.unread.includes('theme'))
+      useUiPreferences.getState().setTheme(preferences.theme);
     // A household renamed in the demo keeps its new name after a reload.
     const stored = await data.households();
     useSessionStore
@@ -304,7 +318,11 @@ export function createRuntime(deps: RuntimeDeps = {}): Runtime {
     if (!me) return;
     // The device's own preferences win over the server's while a save is still waiting.
     const state = useSessionStore.getState();
-    rememberSession(state.demo ? me : { ...me, preferences: state.preferences });
+    rememberSession(
+      state.demo
+        ? me
+        : { ...me, preferences: state.preferences, preferencesUnread: state.preferencesUnread },
+    );
     state.setHouseholds(me.households);
     scheduler?.request();
   }
@@ -317,7 +335,7 @@ export function createRuntime(deps: RuntimeDeps = {}): Runtime {
     // The demo's preferences stay in the demo database, never in the offline copy of a real session.
     if (state.demo) return;
     const last = recalledSession();
-    if (last) rememberSession({ ...last, preferences });
+    if (last) rememberSession({ ...last, preferences, preferencesUnread: state.preferencesUnread });
   }
 
   // The services read `data` lazily, so they keep working across sign-out and sign-in.
@@ -338,8 +356,9 @@ export function createRuntime(deps: RuntimeDeps = {}): Runtime {
     const raw = data ? await data.readSetting(key) : undefined;
     if (!raw) return null;
     try {
-      const parsed = preferencesSchema.safeParse(JSON.parse(raw));
-      return parsed.success ? parsed.data : null;
+      // A copy with any unread field is no copy: a save made from it would send a default.
+      const read = readPreferences(JSON.parse(raw));
+      return read.unread.length === 0 ? read.preferences : null;
     } catch {
       return null;
     }
@@ -347,6 +366,7 @@ export function createRuntime(deps: RuntimeDeps = {}): Runtime {
   /** Preferences are written to this device first; the server save follows when it can (offline first). */
   const preferenceDevice: PreferenceDevice = {
     localOnly: () => useSessionStore.getState().demo,
+    unread: () => useSessionStore.getState().preferencesUnread,
     async write(preferences, pending) {
       const json = JSON.stringify(preferences);
       if (useSessionStore.getState().demo) {
@@ -355,6 +375,8 @@ export function createRuntime(deps: RuntimeDeps = {}): Runtime {
       }
       await current().writeSetting(PREFERENCES_KEY, json);
       if (pending) await current().writeSetting(PENDING_PREFERENCES_KEY, json);
+      // A written save carries a value for every field, so nothing is unread any more.
+      useSessionStore.getState().setPreferencesUnread([]);
       useSessionStore.getState().setPreferencesPending(pending);
     },
     pending: () => readJson(PENDING_PREFERENCES_KEY),
@@ -368,9 +390,10 @@ export function createRuntime(deps: RuntimeDeps = {}): Runtime {
   };
 
   /**
-   * After sign-in: preferences still waiting from an earlier session come back (and win over the
-   * server's copy), a new account's untouched UTC default becomes this device's time zone (once),
-   * and anything waiting is sent.
+   * After sign-in and at every start: preferences still waiting from an earlier session come back
+   * (and win over the server's copy); otherwise the account's theme becomes this device's mode when
+   * it was read; a new account's untouched UTC default becomes this device's time zone (once, and
+   * never while a field is unread); and anything waiting is sent.
    */
   async function resumePreferences(): Promise<void> {
     const state = useSessionStore.getState();
@@ -378,18 +401,25 @@ export function createRuntime(deps: RuntimeDeps = {}): Runtime {
     const waiting = await readJson(PENDING_PREFERENCES_KEY);
     if (waiting) {
       applyPreferences(waiting);
+      // The waiting copy has a value for every field and replaces the server's whole object.
+      state.setPreferencesUnread([]);
       state.setPreferencesPending(true);
     } else {
-      const flag = ZONE_ADOPTED_PREFIX + state.user.id;
-      let adopted = false;
-      try {
-        adopted = localStorage.getItem(flag) === '1';
-        if (!adopted) localStorage.setItem(flag, '1');
-      } catch {
-        // Without storage the check repeats next time; it only ever changes an untouched default.
+      if (!state.preferencesUnread.includes('theme'))
+        useUiPreferences.getState().setTheme(state.preferences.theme);
+      // With a field unread the offer is neither made nor spent: an updated app can still make it.
+      if (state.preferencesUnread.length === 0) {
+        const flag = ZONE_ADOPTED_PREFIX + state.user.id;
+        let adopted = false;
+        try {
+          adopted = localStorage.getItem(flag) === '1';
+          if (!adopted) localStorage.setItem(flag, '1');
+        } catch {
+          // Without storage the check repeats next time; it only ever changes an untouched default.
+        }
+        const next = adopted ? null : adoptDeviceTimeZone(state.preferences, []);
+        if (next) await services.account.savePreferences(next);
       }
-      const next = adopted ? null : adoptDeviceTimeZone(state.preferences);
-      if (next) await services.account.savePreferences(next);
     }
     await services.account.flush();
   }

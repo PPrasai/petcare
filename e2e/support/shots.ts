@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { test } from '@playwright/test';
 import type { Browser } from '@playwright/test';
-import { THEMES, forEachCell, walkScreens } from './matrix';
+import { A11Y_THEMES, forEachCell, walkScreens } from './matrix';
 import type { Cell } from './matrix';
 
 /**
@@ -47,7 +47,7 @@ const shoot = (cell: Cell, browser: Browser) =>
 
 // 390, 900 x 720 and 1280 x 720 come from the matrix; 1920 x 1080 is added for the desktop review.
 forEachCell('shots', shoot);
-for (const theme of THEMES) {
+for (const theme of A11Y_THEMES) {
   const cell: Cell = { width: { w: 1920, h: 1080, touch: false }, theme, label: `1920/${theme}` };
   test(`shots @${cell.label}`, async ({ browser }) => {
     test.setTimeout(900_000);

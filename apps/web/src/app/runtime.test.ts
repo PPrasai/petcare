@@ -8,18 +8,29 @@ import { NetworkError } from '../application/ports/remote-api';
 import type { RemoteApi } from '../application/ports/remote-api';
 import { useConnectivityStore } from '../state/connectivity';
 import { useSessionStore } from '../state/session';
+import { useUiPreferences } from '../state/ui-preferences';
+import { createFilesRemote } from '../data/remote/files-remote';
+import { openUserData } from '../data/local/user-data';
+import { DEMO_USER_ID } from '../data/local/demo-data';
 import { createRuntime } from './runtime';
 
-// The demo database cannot be opened in this test (a broken or blocked browser store).
-vi.mock('../data/local/demo-data', async (original) => ({
-  ...(await original<typeof import('../data/local/demo-data')>()),
-  seedDemo: () => Promise.reject(new Error('storage broken')),
-}));
+// The demo database cannot be opened in this test (a broken or blocked browser store), except in
+// the tests that set `realDemo`.
+const demoSwitch = vi.hoisted(() => ({ real: false }));
+vi.mock('../data/local/demo-data', async (original) => {
+  const actual = await original<typeof import('../data/local/demo-data')>();
+  return {
+    ...actual,
+    seedDemo: () =>
+      demoSwitch.real ? actual.seedDemo() : Promise.reject(new Error('storage broken')),
+  };
+});
 
 const ME: MeSnapshot = {
   user: { id: 'u-runtime', name: 'Pat', email: 'pat@example.com' },
   households: [{ id: 'h1', name: 'Pat pets', role: 'owner' }],
   preferences: DEFAULT_PREFERENCES,
+  preferencesUnread: [],
 };
 
 const memoryStorage = () => {
@@ -78,6 +89,8 @@ beforeEach(async () => {
       return Promise.resolve(new Response('{}', { status: 200 }));
     }),
   );
+  demoSwitch.real = false;
+  useUiPreferences.getState().setTheme('time');
   useSessionStore.getState().setSignedOut();
   useConnectivityStore.getState().reset();
 });
@@ -202,11 +215,130 @@ describe('time zone of a new account', () => {
   it('leaves an account that already changed something alone', async () => {
     pretendZone('Europe/Paris');
     online = true;
-    const changed = { ...ME, preferences: { ...DEFAULT_PREFERENCES, theme: 'dark' as const } };
+    const changed = { ...ME, preferences: { ...DEFAULT_PREFERENCES, weightUnit: 'lb' as const } };
     const runtime = await signedIn(() => Promise.resolve(changed));
     await new Promise((r) => setTimeout(r, 50));
     expect(useSessionStore.getState().preferences.timeZone).toBe('UTC');
     expect(puts).toHaveLength(0);
     await runtime.services.session.signOut();
+  });
+});
+
+/** Puts a copy straight into this user's device database, as an earlier session would have left it. */
+async function seedSetting(userId: string, key: string, value: unknown) {
+  const seed = openUserData(userId, offlineRemote, createFilesRemote(), {
+    onChanged: () => undefined,
+    onStatus: () => undefined,
+  });
+  await seed.writeSetting(key, JSON.stringify(value));
+  seed.close();
+}
+
+describe('tolerant reads of the account preferences', () => {
+  const pretendZone = (zone: string) => {
+    const real = Intl.DateTimeFormat.prototype.resolvedOptions;
+    vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockImplementation(function (
+      this: Intl.DateTimeFormat,
+    ) {
+      return { ...real.call(this), timeZone: zone };
+    });
+  };
+
+  it("T1-4: a signed-in start with unread fields sends no PUT and leaves the device's theme mode alone", async () => {
+    pretendZone('Asia/Kathmandu');
+    online = true;
+    useUiPreferences.getState().setTheme('light');
+    const unread = ['dateFormat', 'pushTypes', 'theme'];
+    const partial = {
+      ...ME,
+      preferences: { ...DEFAULT_PREFERENCES, weightUnit: 'lb' as const },
+      preferencesUnread: unread,
+    };
+    const runtime = await signedIn(() => Promise.resolve(partial));
+    await new Promise((r) => setTimeout(r, 80));
+    expect(puts).toHaveLength(0);
+    expect(useUiPreferences.getState().theme).toBe('light');
+    expect(storage.getItem('petcare-theme')).toBe('light');
+    expect(useSessionStore.getState().preferencesUnread).toEqual(unread);
+    expect(useSessionStore.getState().preferences.timeZone).toBe('UTC');
+    // The offer of the device zone is not spent: an updated app can still make it.
+    expect(storage.getItem('petcare-zone-adopted:u-runtime')).toBeNull();
+    await runtime.services.session.signOut();
+  });
+
+  it('T1-4: readJson reads a demo copy with an unread field as null', async () => {
+    // The waiting copy and the device copy go through readJson: with an unread field they read as null.
+    pretendZone('UTC');
+    online = true;
+    await seedSetting('u-runtime', 'preferencesPending', {
+      ...DEFAULT_PREFERENCES,
+      weightUnit: 'lb',
+      dateFormat: 'ymd',
+    });
+    const runtime = await signedIn();
+    await new Promise((r) => setTimeout(r, 80));
+    expect(puts).toHaveLength(0);
+    expect(useSessionStore.getState().preferences.weightUnit).toBe('kg');
+    expect(useSessionStore.getState().preferencesPending).toBe(false);
+    await runtime.services.session.signOut();
+
+    // The demo's own copy: every readable field is kept, and the mode moves only when it was read.
+    demoSwitch.real = true;
+    storage.setItem('petcare-demo', '1');
+    useUiPreferences.getState().setTheme('light');
+    await seedSetting(DEMO_USER_ID, 'demoPreferences', {
+      ...DEFAULT_PREFERENCES,
+      weightUnit: 'lb',
+      theme: 'sepia',
+    });
+    const demo = createRuntime({ auth: auth(() => Promise.resolve(ME)), remote: offlineRemote });
+    await demo.bootstrap();
+    expect(useSessionStore.getState().demo).toBe(true);
+    expect(useSessionStore.getState().preferences.weightUnit).toBe('lb');
+    expect(useUiPreferences.getState().theme).toBe('light');
+    await demo.services.session.exitDemo();
+
+    storage.setItem('petcare-demo', '1');
+    await seedSetting(DEMO_USER_ID, 'demoPreferences', { ...DEFAULT_PREFERENCES, theme: 'dusk' });
+    const again = createRuntime({ auth: auth(() => Promise.resolve(ME)), remote: offlineRemote });
+    await again.bootstrap();
+    expect(useUiPreferences.getState().theme).toBe('dusk');
+    await again.services.session.exitDemo();
+  });
+
+  it("T1-5: at sign-in and start the account's theme becomes the device's, unless a save is waiting", async () => {
+    const dusk = { ...ME, preferences: { ...DEFAULT_PREFERENCES, theme: 'dusk' as const } };
+
+    // At sign-in.
+    useUiPreferences.getState().setTheme('light');
+    const first = createRuntime({ auth: auth(() => Promise.resolve(dusk)), remote: offlineRemote });
+    await first.services.session.signInEmail('pat@example.com', 'password-1');
+    await vi.waitFor(() => expect(useUiPreferences.getState().theme).toBe('dusk'));
+    expect(storage.getItem('petcare-theme')).toBe('dusk');
+    await first.services.session.signOut();
+
+    // At start, offline, from the recalled session.
+    useUiPreferences.getState().setTheme('light');
+    storage.setItem('petcare-last-session', JSON.stringify(dusk));
+    const second = createRuntime({
+      auth: auth(() => Promise.reject(new NetworkError())),
+      remote: offlineRemote,
+    });
+    await second.bootstrap();
+    await vi.waitFor(() => expect(useUiPreferences.getState().theme).toBe('dusk'));
+    await second.services.session.signOut();
+
+    // With a save waiting, the waiting theme wins.
+    useUiPreferences.getState().setTheme('light');
+    await seedSetting('u-runtime', 'preferencesPending', {
+      ...DEFAULT_PREFERENCES,
+      theme: 'dark',
+    });
+    const third = createRuntime({ auth: auth(() => Promise.resolve(dusk)), remote: offlineRemote });
+    await third.bootstrap();
+    await vi.waitFor(() => expect(useUiPreferences.getState().theme).toBe('dark'));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(useUiPreferences.getState().theme).toBe('dark');
+    await third.services.session.signOut();
   });
 });

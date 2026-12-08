@@ -1,4 +1,4 @@
-import { PUSH_TYPES, isKnownTimeZone, preferencesSchema } from '@petcare/domain';
+import { PUSH_TYPES, THEME_MODES, isKnownTimeZone, preferencesSchema } from '@petcare/domain';
 import type { Preferences } from '@petcare/domain';
 import { useId, useState } from 'react';
 import type { FormEvent } from 'react';
@@ -62,11 +62,17 @@ export function PreferencesPanel() {
     }
     setBusy(true);
     try {
-      await account.savePreferences(draft);
+      await account.savePreferences(draft, []);
       setNote({ tone: 'info', text: t('settings.prefs.saved') });
     } catch (error) {
-      const offline = error instanceof AccountError && error.kind === 'offline';
-      setNote({ tone: 'warn', text: t(offline ? 'settings.offline' : 'settings.prefs.failed') });
+      const kind = error instanceof AccountError ? error.kind : null;
+      const key =
+        kind === 'offline'
+          ? 'settings.offline'
+          : kind === 'outdated'
+            ? 'settings.prefs.outdated'
+            : 'settings.prefs.failed';
+      setNote({ tone: 'warn', text: t(key) });
     } finally {
       setBusy(false);
     }
@@ -140,13 +146,16 @@ export function PreferencesPanel() {
           label={t('settings.prefs.theme')}
           value={draft.theme}
           options={opts([
+            ['time', t('theme.time')],
             ['system', t('theme.system')],
             ['light', t('theme.light')],
+            ['dawn', t('theme.dawn')],
+            ['dusk', t('theme.dusk')],
             ['dark', t('theme.dark')],
           ])}
           onChange={(e) => {
             const v = e.target.value;
-            set({ theme: v === 'light' || v === 'dark' ? v : 'system' });
+            set({ theme: THEME_MODES.find((mode) => mode === v) ?? draft.theme });
           }}
         />
         <Disclosure title={t('settings.prefs.timing')} hint={t('settings.prefs.timingHint')}>
