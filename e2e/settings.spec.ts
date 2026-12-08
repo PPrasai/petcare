@@ -1,6 +1,7 @@
 import { expect, test } from './support/test';
 import { addPet, signUp, waitSynced } from './support/app';
 import { segment, segmentGroup } from './support/controls';
+import { setAccountTheme } from './support/matrix';
 
 // CAP-19 / CAP-20 / CAP-08 / CAP-02: preferences, calendar link, sign-in methods, export, delete.
 test('a user changes preferences, links a calendar, exports data and deletes the account', async ({
@@ -73,13 +74,15 @@ test('a user changes preferences, links a calendar, exports data and deletes the
   expect(again.status()).toBe(401);
 });
 
-// AC-039 (RACC-10): the theme follows the device until a manual choice is made, and the choice holds.
-test('the theme follows the device until a choice is made in Settings, and the choice holds after a reload', async ({
+// AC-039 (RACC-10, amended PF-2): Match my device follows the device until a look is chosen, and the choice holds.
+// The default is Time of day, so the test pins the mode `system` first (SPEC-petcare-003 §5.11 rule 3).
+test('Match my device follows the device until a look is chosen in Settings, and the choice holds after a reload', async ({
   page,
 }) => {
   const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
   await page.emulateMedia({ colorScheme: 'light' });
   await signUp(page, 'theme');
+  await setAccountTheme(page, 'system', 'light');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   const lightBackground = await background();
 

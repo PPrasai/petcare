@@ -7,14 +7,28 @@ const css = readFileSync(new URL('./tokens.css', import.meta.url), 'utf8');
 
 type Tokens = Record<string, string>;
 
-/** The custom properties declared in the first rule whose selector contains `selector`. */
-function declared(selector: string): Tokens {
+/** The body of the first rule whose selector contains `selector`. */
+function body(selector: string): string {
   const start = css.indexOf(selector);
   if (start < 0) throw new Error(`no ${selector} rule`);
   const open = css.indexOf('{', start);
   const close = css.indexOf('}', open);
+  return css.slice(open + 1, close);
+}
+
+/** Every declaration in a rule: custom properties and `color-scheme`, as written. */
+function rawDeclared(selector: string): Tokens {
   const out: Tokens = {};
-  for (const m of css.slice(open + 1, close).matchAll(/--([\w-]+):\s*(#[0-9a-fA-F]{6})\s*;/g)) {
+  for (const m of body(selector).matchAll(/(--[\w-]+|color-scheme)\s*:\s*([^;]+);/g)) {
+    out[m[1] ?? ''] = (m[2] ?? '').trim();
+  }
+  return out;
+}
+
+/** The custom properties declared in the first rule whose selector contains `selector`, hex values only. */
+function declared(selector: string): Tokens {
+  const out: Tokens = {};
+  for (const m of body(selector).matchAll(/--([\w-]+):\s*(#[0-9a-fA-F]{6})\s*;/g)) {
     out[m[1] ?? ''] = (m[2] ?? '').toLowerCase();
   }
   return out;
@@ -22,7 +36,9 @@ function declared(selector: string): Tokens {
 
 const light = declared(':root {');
 const dark = declared(":root[data-theme='dark']");
-const darkAuto = declared(":root:not([data-theme='light'])");
+const dawn = declared(":root[data-theme='dawn']");
+const dusk = declared(":root[data-theme='dusk']");
+const darkAuto = declared(':root:not([data-theme])');
 
 type Rgb = [number, number, number];
 const rgb = (hex: string): Rgb => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as Rgb;
@@ -36,14 +52,41 @@ const ratio = (a: Rgb, b: Rgb) => {
   const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
   return ((hi ?? 0) + 0.05) / ((lo ?? 0) + 0.05);
 };
+/** HLS hue in degrees. */
+function hue(hex: string): number {
+  const [r, g, b] = rgb(hex).map((v) => v / 255) as Rgb;
+  const max = Math.max(r, g, b);
+  const d = max - Math.min(r, g, b);
+  if (d === 0) return 0;
+  const h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return (h * 60 + 360) % 360;
+}
+const hueGap = (a: number, b: number) => Math.min(Math.abs(a - b), 360 - Math.abs(a - b));
 /** color-mix(in srgb, fg pct%, bg), as the pills and tags use it. */
 const mix = (fg: Rgb, bg: Rgb, pct: number): Rgb =>
   fg.map((v, i) => v * pct + (bg[i] ?? 0) * (1 - pct)) as Rgb;
 
-for (const [name, tokens] of [
+const THEMES = [
   ['light', light],
   ['dark', dark],
-] as const) {
+  ['dawn', dawn],
+  ['dusk', dusk],
+] as const;
+
+// QA-24 (amended, SPEC-petcare-004 5.3.1): the same pair list runs in all four themes.
+describe('QA-24 theme list', () => {
+  it('QA-24: every listed pair meets its contrast minimum in light, dark, dawn and dusk', () => {
+    expect(THEMES.map(([name]) => name)).toEqual(['light', 'dark', 'dawn', 'dusk']);
+    for (const [name, tokens] of THEMES) {
+      expect(
+        Object.keys(tokens).length,
+        `${name} declares its hex colour tokens (scrim is rgba)`,
+      ).toBe(12);
+    }
+  });
+});
+
+for (const [name, tokens] of THEMES) {
   describe(`${name} theme`, () => {
     const c = (key: string): Rgb => {
       const hex = tokens[key];
@@ -116,7 +159,80 @@ for (const [name, tokens] of [
   });
 }
 
+const LAYOUT_KEYS = ['--r', '--sbw', '--fd', '--fb'];
+const GLOW = (colour: string, pct: number) =>
+  `0 0 3px 1px color-mix(in srgb, ${colour} ${pct}%, transparent)`;
+
 describe('theme blocks', () => {
+  const darkRaw = rawDeclared(":root[data-theme='dark']");
+  it("T1-1: dawn and dusk declare exactly the dark block's keys and no layout key, keep the status hues within 10 degrees of light, and set the halo glow", () => {
+    for (const sel of [":root[data-theme='dawn']", ":root[data-theme='dusk']"]) {
+      const raw = rawDeclared(sel);
+      expect(Object.keys(raw).sort(), sel).toEqual(Object.keys(darkRaw).sort());
+      expect(Object.keys(raw)).toHaveLength(15);
+      for (const key of LAYOUT_KEYS) expect(raw, sel).not.toHaveProperty(key);
+    }
+    for (const [name, tokens] of [
+      ['dark', dark],
+      ['dawn', dawn],
+      ['dusk', dusk],
+    ] as const) {
+      for (const key of ['bad', 'ok', 'warn', 'accent']) {
+        const diff = hueGap(hue(tokens[key] ?? ''), hue(light[key] ?? ''));
+        expect(
+          diff,
+          `--${key} in ${name} is ${diff.toFixed(1)} degrees from light`,
+        ).toBeLessThanOrEqual(10);
+      }
+    }
+    expect(rawDeclared(":root[data-theme='dawn']")['--halo-glow']).toBe(GLOW('#b86f0a', 40));
+    expect(rawDeclared(":root[data-theme='dusk']")['--halo-glow']).toBe(GLOW('#f5c870', 75));
+    expect(rawDeclared(":root[data-theme='dawn']")['color-scheme']).toBe('light');
+    expect(rawDeclared(":root[data-theme='dusk']")['color-scheme']).toBe('dark');
+  });
+  it('the prefers-dark block is scoped to a page with no data-theme and sits in a media query', () => {
+    expect(css).toMatch(
+      /@media \(prefers-color-scheme: dark\) \{\s*:root:not\(\[data-theme\]\) \{/,
+    );
+    expect(rawDeclared(':root:not([data-theme])')).toEqual(darkRaw);
+  });
+  it('the dawn and dusk blocks follow the dark block, in that order', () => {
+    const at = (s: string) => css.indexOf(s);
+    expect(at(":root[data-theme='dawn']")).toBeGreaterThan(at(":root[data-theme='dark']"));
+    expect(at(":root[data-theme='dusk']")).toBeGreaterThan(at(":root[data-theme='dawn']"));
+  });
+  it('dawn and dusk carry the 5.3.1 table colours', () => {
+    expect(dawn).toMatchObject({
+      bg: '#f7e6cc',
+      surface: '#fdf5e9',
+      sunk: '#f0dcbe',
+      line: '#ead6b8',
+      'line-strong': '#8a7860',
+      ink: '#2a2017',
+      muted: '#685a49',
+      accent: '#3a55a3',
+      'on-accent': '#ffffff',
+      ok: '#26683f',
+      warn: '#85520c',
+      bad: '#ab302a',
+    });
+    expect(dusk).toMatchObject({
+      bg: '#152039',
+      surface: '#1c2949',
+      sunk: '#111a30',
+      line: '#2c3a63',
+      'line-strong': '#7284b0',
+      ink: '#e9edf7',
+      muted: '#a3adc8',
+      accent: '#9cb4f7',
+      'on-accent': '#0e1426',
+      ok: '#6cc895',
+      warn: '#e8b25e',
+      bad: '#f48b82',
+    });
+    expect(rawDeclared(":root[data-theme='dawn']")['--scrim']).toBe('rgba(42, 32, 23, 0.36)');
+    expect(rawDeclared(":root[data-theme='dusk']")['--scrim']).toBe('rgba(4, 8, 20, 0.55)');
+  });
   it('the prefers-color-scheme dark block matches the explicit dark theme', () => {
     expect(darkAuto).toEqual(dark);
   });
@@ -139,7 +255,7 @@ describe('--halo-glow', () => {
   }
   const lightGlow = glow(':root {');
   const darkGlow = glow(":root[data-theme='dark']");
-  const autoGlow = glow(":root:not([data-theme='light'])");
+  const autoGlow = glow(':root:not([data-theme])');
   it('is declared in :root, the prefers-dark block and the dark theme', () => {
     expect(lightGlow).toMatch(/^0 0 3px 1px color-mix\(in srgb, var\(--warn\) 40%, transparent\)$/);
     expect(darkGlow).toMatch(/^0 0 3px 1px color-mix\(in srgb, var\(--warn\) 75%, transparent\)$/);

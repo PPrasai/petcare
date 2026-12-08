@@ -61,6 +61,14 @@ async function finderContext(browser: Browser, deny = false) {
         }),
   });
   await context.addInitScript(countGeolocation, deny);
+  // The finder's light and dark cells follow the device: pinned to Match my device, not to the clock (SPEC-petcare-003 §5.11.1).
+  await context.addInitScript(() => {
+    try {
+      localStorage.setItem('petcare-theme', 'system');
+    } catch {
+      // No storage: the default applies.
+    }
+  });
   return context;
 }
 

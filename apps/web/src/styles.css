@@ -5,7 +5,7 @@
 @import './ui/tokens.css';
 @import './ui/pebble.css';
 
-@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *, [data-theme='dusk'], [data-theme='dusk'] *));
 
 /* Pebble tokens as Tailwind colours: bg-surface, text-muted, border-line-strong ... */
 @theme inline {
