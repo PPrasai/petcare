@@ -72,6 +72,8 @@ export function useThemeRuntime(theme: Theme): void {
     };
 
     resolve();
+    // A skip is for this mode change only, also when it showed no new look (IF-081).
+    skipFade = false;
     dark?.addEventListener('change', resolve);
     if (theme === 'time') {
       document.addEventListener('visibilitychange', onVisible);

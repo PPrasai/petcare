@@ -48,7 +48,8 @@ import { createScheduler } from '../data/sync/scheduler';
 import type { Scheduler } from '../data/sync/scheduler';
 import { useConnectivityStore } from '../state/connectivity';
 import { STORAGE_PREFIX as FORM_STACK_PREFIX, useFormStackStore } from '../state/form-stack';
-import { useUiPreferences } from '../state/ui-preferences';
+import { useUiPreferences, type Theme } from '../state/ui-preferences';
+import { skipNextThemeFade } from './theme-runtime';
 import { useSessionStore } from '../state/session';
 import { createAccountRemote } from '../data/remote/account-remote';
 import type { PreferenceDevice } from '../application/ports/preference-device';
@@ -70,6 +71,16 @@ function forgetFormStacks(): void {
 }
 
 /** Where the demo keeps its preferences: in the demo database, not on the server. */
+/**
+ * The account's mode applied at sign-in or start shows at once, without the 450 ms fade
+ * (SPEC-petcare-003 5.11.3, IF-081). An unchanged mode leaves the skip unset for a later tap.
+ */
+function applyThemeAtStart(theme: Theme): void {
+  const ui = useUiPreferences.getState();
+  if (ui.theme !== theme) skipNextThemeFade();
+  ui.setTheme(theme);
+}
+
 const DEMO_PREFERENCES_KEY = 'demoPreferences';
 /** A real account's preferences on this device, and the copy the server has not received yet. */
 const PREFERENCES_KEY = 'preferences';
@@ -196,8 +207,7 @@ export function createRuntime(deps: RuntimeDeps = {}): Runtime {
       : { ...DEFAULT_PREFERENCES, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone };
     // The demo's copy is never sent: a field it cannot read just takes its default; the device's
     // mode moves only when the copy's theme was read.
-    if (copy && !copy.unread.includes('theme'))
-      useUiPreferences.getState().setTheme(preferences.theme);
+    if (copy && !copy.unread.includes('theme')) applyThemeAtStart(preferences.theme);
     // A household renamed in the demo keeps its new name after a reload.
     const stored = await data.households();
     useSessionStore
@@ -400,13 +410,13 @@ export function createRuntime(deps: RuntimeDeps = {}): Runtime {
     if (state.demo || !data || !state.user) return;
     const waiting = await readJson(PENDING_PREFERENCES_KEY);
     if (waiting) {
+      if (useUiPreferences.getState().theme !== waiting.theme) skipNextThemeFade();
       applyPreferences(waiting);
       // The waiting copy has a value for every field and replaces the server's whole object.
       state.setPreferencesUnread([]);
       state.setPreferencesPending(true);
     } else {
-      if (!state.preferencesUnread.includes('theme'))
-        useUiPreferences.getState().setTheme(state.preferences.theme);
+      if (!state.preferencesUnread.includes('theme')) applyThemeAtStart(state.preferences.theme);
       // With a field unread the offer is neither made nor spent: an updated app can still make it.
       if (state.preferencesUnread.length === 0) {
         const flag = ZONE_ADOPTED_PREFIX + state.user.id;
