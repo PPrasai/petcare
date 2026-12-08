@@ -2131,6 +2131,10 @@
     bottom: -8px;
     z-index: 1;
   }
+  /* DEF-046: z-index above makes .camslot a stacking context, so the open menu must lift the whole slot above later panel content. */
+  .camslot:has(.moremenu[open]) {
+    z-index: 7;
+  }
   .camslot .camb {
     position: relative;
     width: 36px;
