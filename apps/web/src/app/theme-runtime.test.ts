@@ -284,5 +284,17 @@ describe('useThemeRuntime: the clock, wake events and the fade (T2)', () => {
       expect(root.dataset.theme).toBe('dusk');
       expect(root.classList.contains('theme-fade')).toBe(false);
     });
+
+    it('a skip whose mode change shows no new look is not kept for a later tap (IF-081)', () => {
+      flip(false);
+      const { rerender } = renderHook(({ t }) => useThemeRuntime(t), {
+        initialProps: { t: 'light' as 'light' | 'system' | 'dusk' },
+      });
+      skipNextThemeFade();
+      rerender({ t: 'system' }); // the device is light: same look, nothing to skip
+      expect(root.dataset.theme).toBe('light');
+      rerender({ t: 'dusk' }); // the user's own change fades
+      expect(root.classList.contains('theme-fade')).toBe(true);
+    });
   });
 });
