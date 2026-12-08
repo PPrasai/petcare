@@ -49,6 +49,8 @@ test('a wrong password shows a message, keeps the email and moves focus to the m
   page.on('console', (m) => {
     if (m.type() === 'error') errors.push(m.text());
   });
+  // DEF-043: an uncaught exception reaches Playwright only as a pageerror; keep its stack.
+  page.on('pageerror', (e) => errors.push(`pageerror: ${e.stack ?? e.message}`));
   const email = await signUp(page, 'wrongpw');
   await page.getByRole('link', { name: 'Settings', exact: true }).click();
   await page.getByRole('button', { name: 'Sign out' }).click();

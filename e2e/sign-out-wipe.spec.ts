@@ -8,6 +8,9 @@ const databases = (page: Page) =>
   page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name));
 
 test('sign-out wipes the local database and file cache', async ({ page }) => {
+  // DEF-043: no uncaught exception across sign-up, Settings, sign-out and the next sign-up.
+  const pageErrors: string[] = [];
+  page.on('pageerror', (e) => pageErrors.push(e.stack ?? e.message));
   await signUp(page, 'wipea');
   const a = await userId(page);
   await addPet(page, 'SecretPet');
@@ -31,6 +34,7 @@ test('sign-out wipes the local database and file cache', async ({ page }) => {
   await expect(page.getByText(/^Add your first pet/)).toBeVisible();
   await expect(page.getByText('SecretPet')).toHaveCount(0);
   expect(await databases(page)).not.toContain(`petcare-u-${a}`);
+  expect(pageErrors).toEqual([]);
 });
 
 // SPEC-petcare-003 5.10.3 S2-9 (e2e half), SPEC-petcare-004 5.7.5 (Persistence: the sign-out wipe removes the key).
