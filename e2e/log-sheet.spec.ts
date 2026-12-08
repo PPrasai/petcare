@@ -350,6 +350,10 @@ test('the profile opens the sheet on the weight form for that pet', async ({ pag
 test('Undo after each Log kind removes the record from the lists, after a reload and on the server', async ({
   page,
 }) => {
+  // Long by design (DEF-052): nine kinds, each a sheet, a toast and an Undo, then two list passes
+  // around a reload and a server check. Every step waits on its own proof; under CPU throttle 4
+  // the journey needs more than the default 30 s.
+  test.setTimeout(180_000);
   await signUp(page, 'log-undo');
   await addPet(page, 'Momo');
   await waitSynced(page);
