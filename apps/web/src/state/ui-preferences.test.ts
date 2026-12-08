@@ -1,8 +1,12 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // SPEC-petcare-003 5.11.2 T1-4: the device's mode is read once, when the module loads.
 const MODES = ['time', 'system', 'light', 'dawn', 'dusk', 'dark'] as const;
+
+// DEF-048: keep the real domain package across resetModules (a mocked module's factory result stays
+// cached), so each load re-evaluates ui-preferences only.
+vi.mock('@petcare/domain', async (actual) => await actual());
 
 async function load() {
   vi.resetModules();
@@ -10,6 +14,10 @@ async function load() {
 }
 
 describe('ui-preferences', () => {
+  // DEF-048: the first import is cold (~0.7 s alone, seconds under a full run): warm it once here.
+  beforeAll(async () => {
+    await import('./ui-preferences');
+  });
   beforeEach(() => {
     localStorage.clear();
   });
