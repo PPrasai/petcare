@@ -1083,7 +1083,7 @@ components:
         timeZone: { type: string, maxLength: 64, description: IANA zone }
         dateFormat: { enum: [iso, dmy, mdy] }
         currency: { type: string, pattern: '^[A-Z]{3}$' }
-        theme: { enum: [system, light, dark] }
+        theme: { enum: [time, system, light, dawn, dusk, dark], description: 'New accounts get time (v0.5.0). A client reads a value it does not know as time' }
         leadMinutes:
           type: object
           additionalProperties: false
