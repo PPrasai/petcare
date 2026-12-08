@@ -1,21 +1,22 @@
 import { useEffect } from 'react';
+import { resolveTheme, THEME_BG } from '../lib/theme-schedule';
 import type { Theme } from '../state/ui-preferences';
 
 const DARK_QUERY = '(prefers-color-scheme: dark)';
 
-/** Sets the theme attribute on <html>; with "system" it follows a live device light/dark switch. */
+/**
+ * Sets the resolved look on <html> and the browser bar to its background. With "system" it follows a live
+ * device light/dark switch (DEF-023). It re-runs only when the mode changes; the clock boundary is T2.
+ */
 export function useThemeAttribute(theme: Theme): void {
   useEffect(() => {
     const root = document.documentElement;
     const query = theme === 'system' ? window.matchMedia(DARK_QUERY) : null;
     const apply = () => {
-      const dark = theme === 'dark' || (query?.matches ?? false);
-      root.dataset.theme = dark ? 'dark' : 'light';
-      // The browser bar follows the theme: the page's own choice, or the system's when there is none.
-      const bars = document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]');
-      bars.forEach((bar) => {
-        bar.dataset.original ??= bar.content;
-        bar.content = theme === 'system' ? bar.dataset.original : dark ? '#14161c' : '#f2f1ef';
+      const look = resolveTheme(theme, new Date(), query?.matches ?? false);
+      root.dataset.theme = look;
+      document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]').forEach((bar) => {
+        bar.content = THEME_BG[look];
       });
     };
     apply();
