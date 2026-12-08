@@ -125,8 +125,13 @@ describe('useThemeRuntime: the clock, wake events and the fade (T2)', () => {
   const at = (h: number, m = 0, s = 0, ms = 0) => new Date(2026, 5, 15, h, m, s, ms);
   /** Every setTimeout the runtime made (the 450 ms fade timer excluded), as [delay, callback]. */
   let timers: Array<[number, () => void]>;
+  const lastTimer = () => {
+    const t = timers.at(-1);
+    if (!t) throw new Error('no timer was set');
+    return t;
+  };
   /** Fires the newest clock timer by hand, the way a browser would at a time we choose. */
-  const fire = () => act(() => timers[timers.length - 1]![1]());
+  const fire = () => act(() => lastTimer()[1]());
 
   beforeEach(() => {
     motion = true;
@@ -164,14 +169,14 @@ describe('useThemeRuntime: the clock, wake events and the fade (T2)', () => {
   it('T2-5: the timer fires 1 s after the boundary, is capped at 60 min, and a fire 5 ms early keeps the old look and reschedules', () => {
     const { unmount } = renderHook(() => useThemeRuntime('time'));
     expect(root.dataset.theme).toBe('light');
-    expect(timers.at(-1)![0]).toBe(30_000 + 1000);
+    expect(lastTimer()[0]).toBe(30_000 + 1000);
     // The clock reads 5 ms before 17:00 when the timer fires: keep light, schedule again.
     const before = timers.length;
     vi.setSystemTime(at(16, 59, 59, 995));
     fire();
     expect(root.dataset.theme).toBe('light');
     expect(timers.length).toBe(before + 1);
-    expect(timers.at(-1)![0]).toBe(5 + 1000);
+    expect(lastTimer()[0]).toBe(5 + 1000);
     vi.setSystemTime(at(17, 0, 1));
     fire();
     expect(root.dataset.theme).toBe('dusk');
@@ -181,13 +186,13 @@ describe('useThemeRuntime: the clock, wake events and the fade (T2)', () => {
     timers.length = 0;
     vi.setSystemTime(at(12, 0, 0));
     renderHook(() => useThemeRuntime('time'));
-    expect(timers.at(-1)![0]).toBe(60 * 60 * 1000);
+    expect(lastTimer()[0]).toBe(60 * 60 * 1000);
     // After dark, the next boundary is dawn tomorrow: still capped, never negative.
     timers.length = 0;
     cleanup();
     vi.setSystemTime(at(23, 59, 59, 500));
     renderHook(() => useThemeRuntime('time'));
-    expect(timers.at(-1)![0]).toBe(60 * 60 * 1000);
+    expect(lastTimer()[0]).toBe(60 * 60 * 1000);
   });
 
   it.each([

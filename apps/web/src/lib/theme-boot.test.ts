@@ -16,7 +16,7 @@ interface Run {
 
 /** Runs the boot script with the page's globals stubbed. `storage` undefined = absent, 'throw' = unreadable. */
 function boot(opts: {
-  storage?: string | 'throw';
+  storage?: string | undefined;
   hour: number;
   minute?: number;
   dark?: boolean;
@@ -111,7 +111,8 @@ describe('theme-boot.js', () => {
     // No type, async or defer on it; no inline script touches the theme.
     expect(/<script[^>]*(type|async|defer)[^>]*theme-boot/i.test(html)).toBe(false);
     const inline = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)];
-    for (const [, body] of inline) expect(body).not.toMatch(/data-theme|dataset\.theme|petcare-theme|theme-color/);
+    for (const [, body] of inline)
+      expect(body).not.toMatch(/data-theme|dataset\.theme|petcare-theme|theme-color/);
     expect(Buffer.byteLength(bootSource)).toBeLessThan(1024);
   });
 });

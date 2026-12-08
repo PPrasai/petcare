@@ -2340,6 +2340,19 @@
   }
 }
 
+/* Theme fade (SPEC-petcare-004 5.3.1): the runtime adds html.theme-fade for 450 ms, only under no-preference. */
+@media (prefers-reduced-motion: no-preference) {
+  html.theme-fade,
+  html.theme-fade * {
+    transition:
+      background-color var(--dur-theme),
+      color var(--dur-theme),
+      border-color var(--dur-theme),
+      fill var(--dur-theme),
+      box-shadow var(--dur-theme);
+  }
+}
+
 /* add-pet wizard (SPEC-petcare-002 P3), from the mock's .wiz blocks */
 @layer components {
   .wiz {
