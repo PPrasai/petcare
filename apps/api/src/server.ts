@@ -92,7 +92,7 @@ declare module 'fastify' {
  */
 export async function buildServer(options: BuildServerOptions): Promise<FastifyInstance> {
   const { config } = options;
-  const logger = createLogger(config.logLevel, options.logStream);
+  const logger = createLogger(config.logLevel, options.logStream, !config.otel.disabled);
   const { db, pool } = createDb(config.databaseUrl);
   const redis = createRedisClient(config.redisUrl, logger);
   const cache = createCache(redis, config.redisKeyPrefix);
