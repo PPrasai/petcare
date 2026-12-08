@@ -45,12 +45,18 @@ test.describe('T1 theme modes', () => {
     try {
       const zoned = await kathmandu.newPage();
       await signUp(zoned, 'modes-ktm');
+      // The account adopts the zone the device reports. Chromium's ICU names Kathmandu by its legacy
+      // alias Asia/Katmandu, so compare with what this page reports, and check that is Kathmandu.
+      const deviceZone = await zoned.evaluate(
+        () => Intl.DateTimeFormat().resolvedOptions().timeZone,
+      );
+      expect(['Asia/Kathmandu', 'Asia/Katmandu']).toContain(deviceZone);
       await expect
         .poll(async () => (await (await zoned.request.get('/api/me')).json()).preferences.timeZone)
-        .toBe('Asia/Kathmandu');
+        .toBe(deviceZone);
       await setAccountTheme(zoned, 'dusk', 'dusk');
       const me = await (await zoned.request.get('/api/me')).json();
-      expect(me.preferences).toMatchObject({ timeZone: 'Asia/Kathmandu', theme: 'dusk' });
+      expect(me.preferences).toMatchObject({ timeZone: deviceZone, theme: 'dusk' });
       await expect(zoned.locator('html')).toHaveAttribute('data-theme', 'dusk');
     } finally {
       await kathmandu.close();
