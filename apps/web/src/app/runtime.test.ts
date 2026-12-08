@@ -244,7 +244,7 @@ describe('tolerant reads of the account preferences', () => {
     });
   };
 
-  it('T1-4: a signed-in start with unread fields sends no PUT and leaves the device\'s theme mode alone', async () => {
+  it("T1-4: a signed-in start with unread fields sends no PUT and leaves the device's theme mode alone", async () => {
     pretendZone('Asia/Kathmandu');
     online = true;
     useUiPreferences.getState().setTheme('light');
@@ -268,7 +268,7 @@ describe('tolerant reads of the account preferences', () => {
 
   it('T1-4: readJson reads a demo copy with an unread field as null', async () => {
     // The waiting copy and the device copy go through readJson: with an unread field they read as null.
-    pretendZone('Europe/Paris');
+    pretendZone('UTC');
     online = true;
     await seedSetting('u-runtime', 'preferencesPending', {
       ...DEFAULT_PREFERENCES,
@@ -306,7 +306,7 @@ describe('tolerant reads of the account preferences', () => {
     await again.services.session.exitDemo();
   });
 
-  it('T1-5: at sign-in and start the account\'s theme becomes the device\'s, unless a save is waiting', async () => {
+  it("T1-5: at sign-in and start the account's theme becomes the device's, unless a save is waiting", async () => {
     const dusk = { ...ME, preferences: { ...DEFAULT_PREFERENCES, theme: 'dusk' as const } };
 
     // At sign-in.
