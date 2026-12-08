@@ -42,7 +42,8 @@ describe('session cache', () => {
   it('keeps an empty list empty, and reads a copy stored before the list existed', () => {
     rememberSession(ME);
     expect(recalledSession()?.preferencesUnread).toEqual([]);
-    const { preferencesUnread: _omit, ...older } = ME;
+    const older: Partial<MeSnapshot> = { ...ME };
+    delete older.preferencesUnread;
     map.set('petcare-last-session', JSON.stringify(older));
     expect(recalledSession()?.preferencesUnread).toEqual([]);
   });
