@@ -39,6 +39,8 @@ async function setFeed(page: Page, on: boolean) {
   await page.goto('/settings');
   await feed.ready(page);
   const sw = feed.opener(page);
+  // The switch is enabled once the feed state has loaded (DEF-051); before that its "off" means nothing.
+  await expect(sw).toBeEnabled();
   if ((await sw.getAttribute('aria-checked')) === String(on)) return;
   await sw.click();
   if (on) {
