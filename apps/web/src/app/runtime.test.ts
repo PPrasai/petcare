@@ -290,7 +290,7 @@ describe('tolerant reads of the account preferences', () => {
     await runtime.services.session.signOut();
   });
 
-  it('T1-4: readJson reads a demo copy with an unread field as null', async () => {
+  it('T1-4: readJson reads a device or waiting copy with an unread field as null, and the demo keeps what it can read', async () => {
     // The waiting copy and the device copy go through readJson: with an unread field they read as null.
     const flush = watchFlush();
     pretendZone('UTC');
