@@ -233,6 +233,19 @@ describe('useThemeRuntime: the clock, wake events and the fade (T2)', () => {
     watch.disconnect();
   });
 
+  it('T2-4: the first resolve writes nothing when the boot script already set the look and both metas', () => {
+    root.dataset.theme = 'light';
+    document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]').forEach((m) => {
+      m.content = THEME_BG.light;
+    });
+    const watch = new MutationObserver(() => undefined);
+    watch.observe(document, { attributes: true, subtree: true });
+    renderHook(() => useThemeRuntime('time'));
+    expect(watch.takeRecords()).toHaveLength(0);
+    expect(useUiPreferences.getState().resolved).toBe('light');
+    watch.disconnect();
+  });
+
   it('useUiPreferences.resolved follows the look now showing', () => {
     const { rerender } = renderHook(({ t }) => useThemeRuntime(t), {
       initialProps: { t: 'time' as 'time' | 'dawn' },
