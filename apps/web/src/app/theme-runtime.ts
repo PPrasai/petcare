@@ -52,9 +52,10 @@ export function useThemeRuntime(theme: Theme): void {
         const instant = first || skipFade;
         skipFade = false;
         if (!instant) fade();
-        root.dataset.theme = look;
+        // The boot script may have set this look already: write only what differs (T2-4).
+        if (root.dataset.theme !== look) root.dataset.theme = look;
         document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]').forEach((bar) => {
-          bar.content = THEME_BG[look];
+          if (bar.content !== THEME_BG[look]) bar.content = THEME_BG[look];
         });
         shown.current = look;
       }
