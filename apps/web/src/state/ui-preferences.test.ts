@@ -1,5 +1,9 @@
 // @vitest-environment jsdom
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+// DEF-048/060: load the module once while the file is collected, as every other test file loads its
+// imports. Its first load is cold (~0.7 s alone, over 10 s under a full parallel run); each test still
+// loads a fresh copy through load().
+import './ui-preferences';
 
 // SPEC-petcare-003 5.11.2 T1-4: the device's mode is read once, when the module loads.
 const MODES = ['time', 'system', 'light', 'dawn', 'dusk', 'dark'] as const;
@@ -14,10 +18,6 @@ async function load() {
 }
 
 describe('ui-preferences', () => {
-  // DEF-048: the first import is cold (~0.7 s alone, seconds under a full run): warm it once here.
-  beforeAll(async () => {
-    await import('./ui-preferences');
-  });
   beforeEach(() => {
     localStorage.clear();
   });
