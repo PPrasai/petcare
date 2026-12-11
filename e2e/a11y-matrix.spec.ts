@@ -110,7 +110,10 @@ test.describe('T1-7: a cell named for each of the four looks shows that look on 
       const { context, page, net } = await open(browser, cell, {
         fixedTime: `2026-12-08T${hour}:00:00Z`,
       });
-      // open() starts a trace on the context; keep it, with the network log, when this test fails (DEF-059).
+      // open() starts a trace on the context; keep it, with the network log and Chromium's own
+      // performance trace (what the page's main thread ran), when this test fails (DEF-059).
+      const chromium = browser.browserType().name() === 'chromium';
+      if (chromium) await browser.startTracing(page, { screenshots: true });
       let failed = true;
       try {
         await page.goto('/sign-in');
@@ -133,10 +136,13 @@ test.describe('T1-7: a cell named for each of the four looks shows that look on 
         }
         failed = false;
       } finally {
-        const base = `test-results/T1-7-${cell.label.replace('/', '-')}`;
+        const base = `test-results/T1-7-${cell.label.replace('/', '-')}-${test.info().repeatEachIndex}`;
+        const performance = chromium ? await browser.stopTracing().catch(() => null) : null;
         if (failed) {
           await mkdir('test-results', { recursive: true });
           await writeFile(`${base}-net.txt`, `${net.lines.join('\n')}\n`).catch(() => undefined);
+          if (performance)
+            await writeFile(`${base}-performance.json`, performance).catch(() => undefined);
         }
         await context.tracing
           .stop(failed ? { path: `${base}-trace.zip` } : undefined)
