@@ -127,8 +127,18 @@ export async function open(
 export async function setAccountTheme(page: Page, mode: string, look: string) {
   // 1. The time-zone adoption has settled (at once on a UTC host).
   const zone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+  // Each read reports what it got, so a failure names the status, error or delay it saw (DEF-057).
   await expect
-    .poll(async () => (await (await page.request.get('/api/me')).json()).preferences.timeZone)
+    .poll(async () => {
+      const started = Date.now();
+      try {
+        const response = await page.request.get('/api/me', { timeout: 4_000 });
+        if (!response.ok()) return `HTTP ${response.status()} after ${Date.now() - started} ms`;
+        return (await response.json()).preferences.timeZone;
+      } catch (error) {
+        return `${String(error).split('\n')[0]} after ${Date.now() - started} ms`;
+      }
+    })
     .toBe(zone);
   // 2. The device holds no waiting copy that a later start would send again.
   await page.goto('/settings');
