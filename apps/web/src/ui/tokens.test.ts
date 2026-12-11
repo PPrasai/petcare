@@ -159,6 +159,17 @@ const PAIRS: Pair[] = [
     min: 3,
     measure: (c) => ratio(c('accent'), c('bg')),
   },
+  // SPEC-petcare-004 5.3.1 (DEF-061): the halo stroke, warn on bg and warn at 90% over surface.
+  {
+    name: 'the halo stroke (warn) on bg is at least 3:1',
+    min: 3,
+    measure: (c) => ratio(c('warn'), c('bg')),
+  },
+  {
+    name: 'the halo stroke (warn at 90% over surface) is at least 3:1',
+    min: 3,
+    measure: (c) => ratio(mix(c('warn'), c('surface'), 0.9), c('surface')),
+  },
 ];
 
 const colourOf =
