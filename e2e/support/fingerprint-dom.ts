@@ -5,7 +5,9 @@ import type { Page } from '@playwright/test';
  * for each visible element under `main`, the phone chrome (`.chrome`, with the bottom bar) and
  * `dialog[open]`. Text, `data-*`, `style`, `id` and `aria-*` are ignored. A run of identical
  * sibling signatures is collapsed to its first entry followed by `+`, so a list that has one pet
- * more or fewer fingerprints the same.
+ * more or fewer fingerprints the same. Siblings join a run only when they also carry the same
+ * `data-area` value (or both have none): two cards of one signature that are different panels
+ * (INC-petcare-001, ESC-011) each keep their own entry and body. `data-area` is never printed.
  */
 export async function fingerprint(page: Page): Promise<string[]> {
   // Data arrives after the first paint (a link or a button, a longer or shorter list), so the
@@ -36,6 +38,7 @@ async function read(page: Page): Promise<string[]> {
         ...[...el.classList].filter((c) => c !== 'active').sort(),
       ].join('.');
     };
+    const area = (el: Element) => el.getAttribute('data-area');
     // Elements without a box of their own (`display: contents`) are walked through, not listed.
     const walk = (el: Element, depth: number) => {
       const shown = visible(el);
@@ -55,7 +58,8 @@ async function read(page: Page): Promise<string[]> {
         while (
           last + 1 < kids.length &&
           visible(kids[last + 1] as Element) &&
-          sig(kids[last + 1] as Element) === own
+          sig(kids[last + 1] as Element) === own &&
+          area(kids[last + 1] as Element) === area(child)
         ) {
           last++;
         }
