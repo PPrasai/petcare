@@ -418,7 +418,7 @@ export function createRuntime(deps: RuntimeDeps = {}): Runtime {
         } catch {
           // Without storage the check repeats next time; it only ever changes an untouched default.
         }
-        const next = adopted ? null : adoptDeviceTimeZone(state.preferences, []);
+        const next = adopted ? null : adoptDeviceTimeZone(state.preferences, state.preferencesUnread);
         if (next) await services.account.savePreferences(next);
       }
     }
