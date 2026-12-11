@@ -73,29 +73,18 @@ const THEMES = [
   ['dusk', dusk],
 ] as const;
 
-// QA-24 (amended, SPEC-petcare-004 5.3.1): the same pair list runs in all four themes.
-describe('QA-24 theme list', () => {
-  it('QA-24: every listed pair meets its contrast minimum in light, dark, dawn and dusk', () => {
-    expect(THEMES.map(([name]) => name)).toEqual(['light', 'dark', 'dawn', 'dusk']);
-    for (const [name, tokens] of THEMES) {
-      expect(
-        Object.keys(tokens).length,
-        `${name} declares its hex colour tokens (scrim is rgba)`,
-      ).toBe(12);
-    }
-  });
+type Colour = (key: string) => Rgb;
+type Pair = { name: string; min: number; measure: (c: Colour) => number };
+const plain = (fg: string, bg: string, min: number): Pair => ({
+  name: `${fg} on ${bg} is at least ${min}:1`,
+  min,
+  measure: (c) => ratio(c(fg), c(bg)),
 });
 
-for (const [name, tokens] of THEMES) {
-  describe(`${name} theme`, () => {
-    const c = (key: string): Rgb => {
-      const hex = tokens[key];
-      if (!hex) throw new Error(`token --${key} missing in ${name}`);
-      return rgb(hex);
-    };
-
-    // [foreground, background, minimum ratio]
-    const text: [string, string, number][] = [
+// The one list of pairs: [foreground, background, minimum ratio] and the tints and pills below.
+const PAIRS: Pair[] = [
+  ...(
+    [
       ['ink', 'bg', 4.5],
       ['ink', 'surface', 4.5],
       ['muted', 'bg', 4.5],
@@ -112,50 +101,99 @@ for (const [name, tokens] of THEMES) {
       // DIS-petcare-015 (SPEC-petcare-004 5.7.1): the LOST tag (surface on bad, measured against the
       // solid token although the tag is 88% over the photo) and p.news (accent on surface, above).
       ['surface', 'bad', 4.5],
-    ];
-    for (const [fg, bg, min] of text) {
-      it(`${fg} on ${bg} is at least ${min}:1`, () => {
-        expect(ratio(c(fg), c(bg))).toBeGreaterThanOrEqual(min);
-      });
-    }
+    ] as [string, string, number][]
+  ).map(([fg, bg, min]) => plain(fg, bg, min)),
+  // P1-4.5: .pill.new (accent on its 14% tint) is the 'accent' case of the loop below.
+  ...['ok', 'warn', 'bad', 'accent'].map((tone): Pair => ({
+    name: `${tone} text on its 14% pill tint is at least 4.5:1`,
+    min: 4.5,
+    measure: (c) => ratio(c(tone), mix(c(tone), c('surface'), 0.14)),
+  })),
+  {
+    name: 'ink on the accent tags and active nav tint is at least 4.5:1 (ink)',
+    min: 4.5,
+    measure: (c) => ratio(c('ink'), mix(c('accent'), c('surface'), 0.12)),
+  },
+  {
+    name: 'ink on the accent tags and active nav tint is at least 4.5:1 (accent)',
+    min: 4.5,
+    measure: (c) => ratio(c('accent'), mix(c('accent'), c('surface'), 0.12)),
+  },
+  {
+    name: 'muted on the sunk surface (hover rows, segmented track, viewer ground) is at least 4.5:1',
+    min: 4.5,
+    measure: (c) => ratio(c('muted'), c('sunk')),
+  },
+  {
+    name: 'the overdue count badge (warn on a 12% warn tint) is at least 4.5:1',
+    min: 4.5,
+    measure: (c) => ratio(c('warn'), mix(c('warn'), c('surface'), 0.12)),
+  },
+  {
+    name: 'the sign-in side panel (muted on a 5% accent tint over bg) is at least 4.5:1',
+    min: 4.5,
+    measure: (c) => ratio(c('muted'), mix(c('accent'), c('bg'), 0.05)),
+  },
+  {
+    name: 'the Lost pill (bad on its 14% bad tint, as .pill.overdue) is at least 4.5:1',
+    min: 4.5,
+    measure: (c) => ratio(c('bad'), mix(c('bad'), c('surface'), 0.14)),
+  },
+  {
+    name: 'ink on the alert tint is at least 4.5:1',
+    min: 4.5,
+    measure: (c) => ratio(c('ink'), mix(c('bad'), c('surface'), 0.12)),
+  },
+  ...['bg', 'surface'].map((bg): Pair => ({
+    name: `control borders (line-strong) on ${bg} are at least 3:1`,
+    min: 3,
+    measure: (c) => ratio(c('line-strong'), c(bg)),
+  })),
+  {
+    name: 'the switch track (line-strong) against its knob (surface) is at least 3:1',
+    min: 3,
+    measure: (c) => ratio(c('line-strong'), c('surface')),
+  },
+  {
+    name: 'the focus ring (accent) on bg is at least 3:1',
+    min: 3,
+    measure: (c) => ratio(c('accent'), c('bg')),
+  },
+];
 
-    // P1-4.5: .pill.new (accent on its 14% tint) is the 'accent' case of the loop below.
-    for (const tone of ['ok', 'warn', 'bad', 'accent']) {
-      it(`${tone} text on its 14% pill tint is at least 4.5:1`, () => {
-        expect(ratio(c(tone), mix(c(tone), c('surface'), 0.14))).toBeGreaterThanOrEqual(4.5);
-      });
-    }
-    it('ink on the accent tags and active nav tint is at least 4.5:1', () => {
-      expect(ratio(c('ink'), mix(c('accent'), c('surface'), 0.12))).toBeGreaterThanOrEqual(4.5);
-      expect(ratio(c('accent'), mix(c('accent'), c('surface'), 0.12))).toBeGreaterThanOrEqual(4.5);
-    });
-    it('muted on the sunk surface (hover rows, segmented track, viewer ground) is at least 4.5:1', () => {
-      expect(ratio(c('muted'), c('sunk'))).toBeGreaterThanOrEqual(4.5);
-    });
-    it('the overdue count badge (warn on a 12% warn tint) is at least 4.5:1', () => {
-      expect(ratio(c('warn'), mix(c('warn'), c('surface'), 0.12))).toBeGreaterThanOrEqual(4.5);
-    });
-    it('the sign-in side panel (muted on a 5% accent tint over bg) is at least 4.5:1', () => {
-      expect(ratio(c('muted'), mix(c('accent'), c('bg'), 0.05))).toBeGreaterThanOrEqual(4.5);
-    });
-    it('the Lost pill (bad on its 14% bad tint, as .pill.overdue) is at least 4.5:1', () => {
-      expect(ratio(c('bad'), mix(c('bad'), c('surface'), 0.14))).toBeGreaterThanOrEqual(4.5);
-    });
-    it('ink on the alert tint is at least 4.5:1', () => {
-      expect(ratio(c('ink'), mix(c('bad'), c('surface'), 0.12))).toBeGreaterThanOrEqual(4.5);
-    });
+const colourOf =
+  (name: string, tokens: Tokens): Colour =>
+  (key) => {
+    const hex = tokens[key];
+    if (!hex) throw new Error(`token --${key} missing in ${name}`);
+    return rgb(hex);
+  };
 
-    for (const bg of ['bg', 'surface']) {
-      it(`control borders (line-strong) on ${bg} are at least 3:1`, () => {
-        expect(ratio(c('line-strong'), c(bg))).toBeGreaterThanOrEqual(3);
+// QA-24 (amended, SPEC-petcare-004 5.3.1): the same pair list runs in all four themes.
+describe('QA-24 theme list', () => {
+  it('QA-24: every listed pair meets its contrast minimum in light, dark, dawn and dusk', () => {
+    expect(THEMES.map(([name]) => name)).toEqual(['light', 'dark', 'dawn', 'dusk']);
+    for (const [name, tokens] of THEMES) {
+      expect(
+        Object.keys(tokens).length,
+        `${name} declares its hex colour tokens (scrim is rgba)`,
+      ).toBe(12);
+      const c = colourOf(name, tokens);
+      for (const pair of PAIRS) {
+        expect(pair.measure(c), `${name}: ${pair.name}`).toBeGreaterThanOrEqual(pair.min);
+      }
+    }
+  });
+});
+
+for (const [name, tokens] of THEMES) {
+  describe(`${name} theme`, () => {
+    const c = colourOf(name, tokens);
+    for (const pair of PAIRS) {
+      it(pair.name, () => {
+        expect(pair.measure(c)).toBeGreaterThanOrEqual(pair.min);
       });
     }
-    it('the switch track (line-strong) against its knob (surface) is at least 3:1', () => {
-      expect(ratio(c('line-strong'), c('surface'))).toBeGreaterThanOrEqual(3);
-    });
-    it('the focus ring (accent) on bg is at least 3:1', () => {
-      expect(ratio(c('accent'), c('bg'))).toBeGreaterThanOrEqual(3);
-    });
   });
 }
 
