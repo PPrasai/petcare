@@ -331,6 +331,22 @@ describe('tolerant reads of the account preferences', () => {
     await again.services.session.exitDemo();
   });
 
+  it('F5: a restored waiting save empties the unread list in the offline copy of the session', async () => {
+    const flush = watchFlush();
+    await seedSetting('u-runtime', 'preferencesPending', {
+      ...DEFAULT_PREFERENCES,
+      currency: 'EUR',
+    });
+    const stale = { ...ME, preferences: DEFAULT_PREFERENCES, preferencesUnread: ['theme'] };
+    const runtime = await signedIn(() => Promise.resolve(stale));
+    await settled(flush);
+    expect(useSessionStore.getState().preferencesUnread).toEqual([]);
+    const remembered = JSON.parse(storage.getItem('petcare-last-session') ?? '{}') as MeSnapshot;
+    expect(remembered.preferences.currency).toBe('EUR');
+    expect(remembered.preferencesUnread).toEqual([]);
+    await runtime.services.session.signOut();
+  });
+
   it("T1-5: at sign-in and start the account's theme becomes the device's, unless a save is waiting", async () => {
     const dusk = { ...ME, preferences: { ...DEFAULT_PREFERENCES, theme: 'dusk' as const } };
 
