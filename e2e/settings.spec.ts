@@ -178,11 +178,21 @@ test('T3-2: Choose then Dusk applies at once without Save, survives a reload and
   await expect.poll(async () => (await serverPreferences(page)).theme).toBe('dark');
   expect((await serverPreferences(page)).weightUnit).toBe('kg');
 
+  // The same for a tap in the Theme group, with the weight change still unsaved on the form.
+  const themeRequest = page.waitForRequest(
+    (r) => r.method() === 'PUT' && new URL(r.url()).pathname === '/api/me/preferences',
+  );
+  await segment(page, 'Theme', 'Match my device');
+  const themeSent = (await themeRequest).postDataJSON();
+  expect(themeSent).toMatchObject({ theme: 'system', weightUnit: 'kg' });
+  await expect.poll(async () => (await serverPreferences(page)).theme).toBe('system');
+  expect((await serverPreferences(page)).weightUnit).toBe('kg');
+
   // The form's own Save then sends the edit, with the theme the account holds now.
   await page.getByRole('button', { name: 'Save preferences' }).click();
   await expect(page.getByText('Preferences saved.')).toBeVisible();
   const saved = await serverPreferences(page);
-  expect([saved.weightUnit, saved.theme]).toEqual(['lb', 'dark']);
+  expect([saved.weightUnit, saved.theme]).toEqual(['lb', 'system']);
 });
 
 // AC-182
