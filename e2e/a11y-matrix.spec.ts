@@ -1,3 +1,4 @@
+import { mkdir, writeFile } from 'node:fs/promises';
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from './support/test';
 import { expect, test } from './support/test';
@@ -106,9 +107,11 @@ test.describe('T1-7: a cell named for each of the four looks shows that look on 
       const cell: Cell = { width: WIDTHS[0], theme, label: `390/${theme}` };
       // 23:00 for the light looks, 12:00 for the dark ones: never the look the clock would pick.
       const hour = cellScheme(theme) === 'light' ? '23' : '12';
-      const { context, page } = await open(browser, cell, {
+      const { context, page, net } = await open(browser, cell, {
         fixedTime: `2026-12-08T${hour}:00:00Z`,
       });
+      // open() starts a trace on the context; keep it, with the network log, when this test fails (DEF-059).
+      let failed = true;
       try {
         await page.goto('/sign-in');
         await expect(page.getByRole('button', { name: 'Try the demo' })).toBeVisible();
@@ -128,7 +131,16 @@ test.describe('T1-7: a cell named for each of the four looks shows that look on 
             cellScheme(theme),
           );
         }
+        failed = false;
       } finally {
+        const base = `test-results/T1-7-${cell.label.replace('/', '-')}`;
+        if (failed) {
+          await mkdir('test-results', { recursive: true });
+          await writeFile(`${base}-net.txt`, `${net.lines.join('\n')}\n`).catch(() => undefined);
+        }
+        await context.tracing
+          .stop(failed ? { path: `${base}-trace.zip` } : undefined)
+          .catch(() => undefined);
         await context.close();
       }
     });
