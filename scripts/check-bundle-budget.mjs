@@ -7,7 +7,7 @@
 //   - per-slice ratchet over the `readings` list in the baseline: the build matches the last
 //     reading within 4 KB precache and 2 KB entry gzip, and the last reading is at most
 //     24 KB precache and 8 KB entry gzip above the one before it.
-// A breach is a Discovery, never a threshold edit. (4a, AS-petcare-002 v0.16.0) A reading that
+// A breach is a Discovery, never a threshold edit. (4a, AS-petcare-002 v0.17.0) A reading that
 // carries `exception: "<Discovery id>"` is an owner exception for its own step only: that step is
 // reported, not failed. AS-002 QA-36 lists every exception the owner granted.
 // It reads apps/web/dist, so run it after `pnpm --filter @petcare/web build` (the e2e step builds it).
