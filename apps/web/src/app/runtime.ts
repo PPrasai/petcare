@@ -400,9 +400,10 @@ export function createRuntime(deps: RuntimeDeps = {}): Runtime {
     if (state.demo || !data || !state.user) return;
     const waiting = await readJson(PENDING_PREFERENCES_KEY);
     if (waiting) {
-      applyPreferences(waiting);
-      // The waiting copy has a value for every field and replaces the server's whole object.
+      // The waiting copy has a value for every field and replaces the server's whole object; the
+      // list is emptied first so the offline copy applyPreferences stores does not keep it.
       state.setPreferencesUnread([]);
+      applyPreferences(waiting);
       state.setPreferencesPending(true);
     } else {
       if (!state.preferencesUnread.includes('theme'))
