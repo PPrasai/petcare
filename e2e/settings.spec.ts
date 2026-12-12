@@ -296,6 +296,11 @@ test.describe('T3-4: offline, Time of day applies and shows the pending line, th
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dusk');
     await segment(page, 'Theme', 'Match my device');
     await expect(page.getByRole('group', { name: 'Look', exact: true })).toHaveCount(0);
+    // The demo copy is the proof the save finished: put the device back to Dark and reload. The demo applies its
+    // copy's theme at start, so Match my device comes back pressed only if the first tap wrote it there.
+    await page.evaluate(() => localStorage.setItem('petcare-theme', 'dark'));
+    await page.reload();
+    await expect(pressed(page, 'Theme', 'Match my device')).toHaveAttribute('aria-pressed', 'true');
     expect(preferenceRequests).toEqual([]);
   });
 });

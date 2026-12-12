@@ -55,7 +55,7 @@ for (const theme of A11Y_THEMES) {
   });
 }
 
-// PR 3 evidence (SPEC-petcare-003 5.11.7): with PR3_SHOTS_OUT set, only the four review screens are taken, at
+// PR 3 evidence (SPEC-petcare-003 5.11.7): with PR3_SHOTS_OUT set, every state is walked (later ones depend on earlier ones), only the four review screens are shot, at
 // 390, 820 and 1280, in the four looks, as viewport shots named pr3-<name>-<width>-<look>.png in that folder.
 const PR3_OUT = process.env.PR3_SHOTS_OUT;
 const PR3_SCREENS: Record<string, string> = {
@@ -76,21 +76,15 @@ if (PR3_OUT) {
       test(`pr3 shots @${cell.label}`, async ({ browser }) => {
         test.setTimeout(900_000);
         mkdirSync(PR3_OUT, { recursive: true });
-        await walkScreens(
-          cell,
-          browser,
-          async (page, screen) => {
-            const name = PR3_SCREENS[screen.id];
-            if (!name) return [];
-            await page.evaluate(() => document.fonts.ready);
-            await page.screenshot({
-              path: `${PR3_OUT}/pr3-${name}-${width.w}-${theme}.png`,
-            });
-            return [];
-          },
-          // `S-11 lost` is walked, not shot: its ready step makes the pet that the next states need.
-          { include: (s) => s.id in PR3_SCREENS || s.id === 'S-11 lost' },
-        );
+        await walkScreens(cell, browser, async (page, screen) => {
+          const name = PR3_SCREENS[screen.id];
+          if (!name) return [];
+          await page.evaluate(() => document.fonts.ready);
+          await page.screenshot({
+            path: `${PR3_OUT}/pr3-${name}-${width.w}-${theme}.png`,
+          });
+          return [];
+        });
       });
     }
   }

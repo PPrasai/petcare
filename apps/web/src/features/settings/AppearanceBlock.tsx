@@ -13,7 +13,13 @@ import { useServices } from '../shared/services-context';
 
 const LOOKS: Look[] = ['light', 'dawn', 'dusk', 'dark'];
 const isLook = (mode: Preferences['theme']): mode is Look => mode !== 'time' && mode !== 'system';
-const lookName = (look: Look) => t(`theme.${look}` as MessageKey);
+const LOOK_KEY = {
+  light: 'theme.light',
+  dawn: 'theme.dawn',
+  dusk: 'theme.dusk',
+  dark: 'theme.dark',
+} as const satisfies Record<Look, MessageKey>;
+const lookName = (look: Look) => t(LOOK_KEY[look]);
 
 /**
  * The "Appearance" block at the top of the Preferences card (SPEC-petcare-003 5.11.4). A tap applies and

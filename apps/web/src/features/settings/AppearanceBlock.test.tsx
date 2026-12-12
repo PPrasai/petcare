@@ -160,13 +160,29 @@ describe('T3-4', () => {
         true,
       );
     useUiPreferences.setState({ theme: 'dark', resolved: 'dark' });
-    const fetchSpy = vi.spyOn(globalThis, 'fetch');
     mount();
     fireEvent.click(btn('Theme', 'Match my device'));
     await waitFor(() => expect(savePreferences).toHaveBeenCalledTimes(1));
     // The demo copy gets the device's new mode; the account service keeps it off the network.
+    // That no request leaves the device is proved where the network is: account-service.test.ts ("in the demo
+    // stays on the device and sends nothing") and the e2e "in the demo a theme tap sends no request".
     expect(savePreferences).toHaveBeenCalledWith({ ...saved, theme: 'system' }, ['theme']);
-    expect(fetchSpy).not.toHaveBeenCalled();
-    fetchSpy.mockRestore();
+  });
+
+  it('in the demo Save preferences sends the device mode, so only the Appearance block changes the look (IF-091)', async () => {
+    useSessionStore
+      .getState()
+      .setSignedIn(
+        { id: 'demo', name: 'Demo', email: 'demo@example.test' },
+        [],
+        { ...saved, theme: 'time' },
+        true,
+      );
+    useUiPreferences.setState({ theme: 'dark', resolved: 'dark' });
+    mount(<PreferencesPanel />);
+    fireEvent.click(screen.getByRole('button', { name: 'Kilograms (kg)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save preferences' }));
+    await waitFor(() => expect(savePreferences).toHaveBeenCalledTimes(1));
+    expect(savePreferences).toHaveBeenCalledWith({ ...saved, weightUnit: 'kg', theme: 'dark' }, []);
   });
 });

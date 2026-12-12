@@ -6,6 +6,7 @@ import { AccountError } from '../../application/ports/account-api';
 import { t } from '../../i18n/t';
 import type { MessageKey } from '../../i18n/en';
 import { useSessionStore } from '../../state/session';
+import { useUiPreferences } from '../../state/ui-preferences';
 import {
   Banner,
   Button,
@@ -61,7 +62,11 @@ export function PreferencesPanel() {
     }
     setBusy(true);
     try {
-      await account.savePreferences({ ...draft, theme: saved.theme }, []);
+      // The demo copy's theme can be older than the device's mode: send the device's own, so only the
+      // Appearance block changes the look (IF-091). An account's saved theme already follows the device.
+      const { demo } = useSessionStore.getState();
+      const theme = demo ? useUiPreferences.getState().theme : saved.theme;
+      await account.savePreferences({ ...draft, theme }, []);
       setNote({ tone: 'info', text: t('settings.prefs.saved') });
     } catch (error) {
       const kind = error instanceof AccountError ? error.kind : null;
