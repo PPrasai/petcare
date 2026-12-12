@@ -216,6 +216,9 @@ test.describe('T2', () => {
       await page.clock.install({ time: new Date('2026-12-08T16:59:30Z') });
       await page.goto('/sign-in');
       await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+      // DEF-056: the boot script sets light before the app mounts; the sign-in form proves the app,
+      // and with it the theme runtime and its 17:00 timer, is up before the clock moves.
+      await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
       await page.evaluate(() => {
         (window as unknown as { __kept: boolean }).__kept = true;
       });
@@ -253,6 +256,8 @@ test.describe('T2', () => {
         await page.clock.install({ time: new Date('2026-12-08T19:59:00Z') });
         await page.goto('/sign-in');
         await expect(page.locator('html')).toHaveAttribute('data-theme', 'dusk');
+        // DEF-056: a wake event before the app mounts would reach no listener.
+        await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
         // Setting the clock fires no timer: the look stays dusk until a wake event.
         await page.clock.setSystemTime(new Date('2026-12-08T20:00:30Z'));
         await expect(page.locator('html')).toHaveAttribute('data-theme', 'dusk');
