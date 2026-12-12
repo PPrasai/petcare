@@ -23,6 +23,7 @@ describe('ui-preferences', () => {
   });
   afterEach(() => {
     vi.unstubAllGlobals();
+    document.documentElement.removeAttribute('data-theme');
   });
 
   it('T1-4: stored() keeps each of the six modes and gives time for an unknown, absent or unreadable value', async () => {
@@ -63,5 +64,18 @@ describe('ui-preferences', () => {
     });
     useUiPreferences.getState().setTheme('dusk');
     expect(useUiPreferences.getState().theme).toBe('dusk');
+  });
+
+  it('resolved starts from the look the boot script set, and from light when it set none or an unknown value', async () => {
+    for (const look of ['light', 'dawn', 'dusk', 'dark'] as const) {
+      document.documentElement.dataset.theme = look;
+      expect((await load()).useUiPreferences.getState().resolved, look).toBe(look);
+    }
+    for (const bad of ['sepia', 'Dusk', '']) {
+      document.documentElement.dataset.theme = bad;
+      expect((await load()).useUiPreferences.getState().resolved, bad).toBe('light');
+    }
+    document.documentElement.removeAttribute('data-theme');
+    expect((await load()).useUiPreferences.getState().resolved).toBe('light');
   });
 });

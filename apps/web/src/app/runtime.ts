@@ -71,6 +71,13 @@ function forgetFormStacks(): void {
 }
 
 /** Where the demo keeps its preferences: in the demo database, not on the server. */
+const DEMO_PREFERENCES_KEY = 'demoPreferences';
+/** A real account's preferences on this device, and the copy the server has not received yet. */
+const PREFERENCES_KEY = 'preferences';
+const PENDING_PREFERENCES_KEY = 'preferencesPending';
+/** Set once per account and device when the device time zone has been offered (a new account starts on UTC). */
+const ZONE_ADOPTED_PREFIX = 'petcare-zone-adopted:';
+
 /**
  * The account's mode applied at sign-in or start shows at once, without the 450 ms fade
  * (SPEC-petcare-003 5.11.3, IF-081). An unchanged mode leaves the skip unset for a later tap.
@@ -80,13 +87,6 @@ function applyThemeAtStart(theme: Theme): void {
   if (ui.theme !== theme) skipNextThemeFade();
   ui.setTheme(theme);
 }
-
-const DEMO_PREFERENCES_KEY = 'demoPreferences';
-/** A real account's preferences on this device, and the copy the server has not received yet. */
-const PREFERENCES_KEY = 'preferences';
-const PENDING_PREFERENCES_KEY = 'preferencesPending';
-/** Set once per account and device when the device time zone has been offered (a new account starts on UTC). */
-const ZONE_ADOPTED_PREFIX = 'petcare-zone-adopted:';
 
 /** The demo's own saved copy, read field by field; null when it is not JSON at all. */
 function readDemoCopy(saved: string): ReturnType<typeof readPreferences> | null {
