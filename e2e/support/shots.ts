@@ -76,15 +76,24 @@ if (PR3_OUT) {
       test(`pr3 shots @${cell.label}`, async ({ browser }) => {
         test.setTimeout(900_000);
         mkdirSync(PR3_OUT, { recursive: true });
-        await walkScreens(cell, browser, async (page, screen) => {
-          const name = PR3_SCREENS[screen.id];
-          if (!name) return [];
-          await page.evaluate(() => document.fonts.ready);
-          await page.screenshot({
-            path: `${PR3_OUT}/pr3-${name}-${width.w}-${theme}.png`,
-          });
-          return [];
-        });
+        await walkScreens(
+          cell,
+          browser,
+          async (page, screen) => {
+            const name = PR3_SCREENS[screen.id];
+            if (!name) return [];
+            await page.evaluate(() => document.fonts.ready);
+            await page.screenshot({
+              path: `${PR3_OUT}/pr3-${name}-${width.w}-${theme}.png`,
+            });
+            return [];
+          },
+          // 820 is not a matrix width, so the default filter matched no state and the cell took no
+          // shots. Below 860 px the layout is the phone's: walk the states the 390 cell walks.
+          width.w === 820
+            ? { include: (s) => (s.widths ?? [390, 900, 1280]).includes(390) }
+            : {},
+        );
       });
     }
   }
