@@ -17,6 +17,7 @@ import { HealthService } from '../application/health-service';
 import { createFilesRemote } from '../data/remote/files-remote';
 import { createPushRemote } from '../data/remote/push-remote';
 import { RemovalService } from '../application/removal-service';
+import { CareListService } from '../application/care-list';
 import { TodayService } from '../application/today-service';
 import { LogService } from '../application/log-service';
 import { MeasurementService } from '../application/measurement-service';
@@ -406,6 +407,7 @@ export function createRuntime(deps: RuntimeDeps = {}): Runtime {
     measurements,
     health,
     today,
+    careList: new CareListService(records),
     push: createPushRemote(),
     files,
     documents,

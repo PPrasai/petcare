@@ -56,6 +56,8 @@ export const DESKTOP_SCOPE: string[] = [
   'S-38',
   'S-46',
   'S-47',
+  // INC-petcare-001: the care list
+  'S-50',
 ];
 
 /** The S-id of a state id such as `S-06 collapsed`. */

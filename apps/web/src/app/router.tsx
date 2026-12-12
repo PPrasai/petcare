@@ -49,6 +49,7 @@ const AddPetWizard = lazyRouteComponent(
   () => import('../features/pets/AddPetWizard'),
   'AddPetWizard',
 );
+const ListPage = lazyRouteComponent(() => import('../features/lists/ListPage'), 'ListPage');
 
 const screens = [
   EmergencyPage,
@@ -58,6 +59,7 @@ const screens = [
   SettingsPage,
   SyncPage,
   AddPetWizard,
+  ListPage,
 ];
 
 /**
@@ -174,6 +176,16 @@ const contacts = leaf('/contacts', ContactsPage);
 const household = leaf('/household', HouseholdPage);
 const settings = leaf('/settings', SettingsPage);
 const syncActivity = leaf('/sync', SyncPage);
+// The care list: every task and activity, in group cards (reached by "See all" links only).
+const lists = createRoute({
+  getParentRoute: () => app,
+  path: '/list',
+  validateSearch: (search: Record<string, unknown>) => ({
+    mode: search.mode === 'done' ? ('done' as const) : ('upcoming' as const),
+    pet: typeof search.pet === 'string' && search.pet !== '' ? search.pet : undefined,
+  }),
+  component: ListPage,
+});
 
 const publicRoute = (path: '/sign-in' | '/sign-up', mode: 'signIn' | 'signUp') =>
   createRoute({
@@ -206,6 +218,7 @@ const routeTree = root.addChildren([
     household,
     settings,
     syncActivity,
+    lists,
   ]),
   createRoute({ getParentRoute: () => root, path: '/join', component: JoinPage }),
   publicEmergency,

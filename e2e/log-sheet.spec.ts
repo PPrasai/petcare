@@ -247,15 +247,28 @@ test('each kind writes the right record and offers a way back', async ({ page })
   expect((await pulled(page, 'mealPreset')).map((p) => p.data.foodName)).toEqual(['Salmon kibble']);
   expect(await pulled(page, 'medicationDose')).toHaveLength(0);
 
-  // Recent activity on Health shows them, newest first, with who.
+  // Recent activity on Health shows them, newest first, with who. On a phone it shows the newest 3
+  // and "See all" opens the Done list, where all four are in the Today group.
   await page.getByRole('tab', { name: 'Health' }).click();
   const activity = page.getByTestId('activity-row');
   await expect(activity.first()).toContainText('Medication: Fish oil (Topical), 1 tablet');
   await expect(activity.first()).toContainText('You');
-  await expect(activity.filter({ hasText: 'Walk, 45 min' })).toBeVisible();
-  await expect(activity.filter({ hasText: 'Meal: Salmon kibble, 300 g' })).toBeVisible();
+  const phone = (page.viewportSize()?.width ?? 1280) < 860;
+  const rows = phone ? page.getByTestId('list-row') : activity;
+  if (phone) {
+    await expect(activity).toHaveCount(3);
+    await page.getByRole('link', { name: 'See all' }).click();
+    await expect(page.getByRole('button', { name: 'Done', pressed: true })).toBeVisible();
+    const today = page.locator('details.dcard').filter({
+      has: page.getByRole('heading', { level: 3, name: 'Today', exact: true }),
+    });
+    await expect(today).toHaveAttribute('open', '');
+    await expect(today.getByTestId('list-row').first()).toContainText('You');
+  }
+  await expect(rows.filter({ hasText: 'Walk, 45 min' })).toBeVisible();
+  await expect(rows.filter({ hasText: 'Meal: Salmon kibble, 300 g' })).toBeVisible();
   await expect(
-    activity.filter({ hasText: 'Grooming: Bath, Ears. Used the oatmeal shampoo' }),
+    rows.filter({ hasText: 'Grooming: Bath, Ears. Used the oatmeal shampoo' }),
   ).toBeVisible();
 });
 

@@ -113,7 +113,8 @@ describe('HomeDashboard', () => {
     expect(screen.getAllByTestId('pet-row')).toHaveLength(2);
     expect(screen.getByRole('region', { name: 'Overdue' })).toBeTruthy();
     expect(screen.getByRole('region', { name: 'Coming up' })).toBeTruthy();
-    expect(screen.getByRole('region', { name: 'Done today' })).toBeTruthy();
+    // Done today is one line that opens the Done list, not a group of rows.
+    expect(screen.getByRole('link', { name: '1 done today · See all' })).toBeTruthy();
     expect(screen.getByText('1 of 3 done')).toBeTruthy();
     // The week panel lists only what is ahead (not today's).
     expect(within(screen.getByTestId('week-row')).getByText('Thyroid tablet')).toBeTruthy();
