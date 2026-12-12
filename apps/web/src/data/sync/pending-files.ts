@@ -50,6 +50,10 @@ async function replaceFileId(db: LocalDb, from: string, to: string): Promise<str
  * Sends files that were chosen offline (or just now) before the changes that refer to them,
  * because the server checks that a referenced file exists. A network failure stops the sync
  * run; a refusal (too large, wrong type, quota) is noted as a sync problem and the file dropped.
+ *
+ * A file no queued change refers to yet is left for a later run (DEF-054): the file is stored
+ * before the record that names it, and swapping its id before that record exists would leave the
+ * record pointing at a placeholder the server rejects. Writing the record asks for that later run.
  */
 export async function uploadPendingFiles(
   db: LocalDb,
@@ -57,7 +61,9 @@ export async function uploadPendingFiles(
   userId: string,
   changed: (types: string[]) => void,
 ): Promise<void> {
+  const queued = (await db.outbox.toArray()).map((entry) => JSON.stringify(entry.fields));
   for (const file of await db.pendingFiles.toArray()) {
+    if (!queued.some((fields) => fields.includes(file.id))) continue;
     try {
       const stored = await api.upload(file.householdId, file.blob, file.name);
       await cacheFile(userId, stored.id, file.blob);

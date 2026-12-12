@@ -140,6 +140,26 @@ describe('batch cut', () => {
     }
     expect(await nextBatch(db, 10)).toHaveLength(4);
   });
+
+  it('stops before an entry that names a file still waiting to upload (DEF-054)', async () => {
+    // The record can land after this run's upload step; it goes out once its file is stored.
+    const fileId = '0197c8a0-0000-7000-8000-0000000000f1';
+    const other = '0197c8a0-0000-7000-8000-0000000000bb';
+    await db.pendingFiles.put({
+      id: fileId,
+      householdId: HID,
+      name: 'photo.jpg',
+      mimeType: 'image/jpeg',
+      blob: new Blob(['x'], { type: 'image/jpeg' }),
+    });
+    await enqueue(db, entry('create', { name: 'A', species: 'dog' }));
+    await enqueue(db, entry('update', { photoFileId: fileId }, { id: other }));
+    await enqueue(
+      db,
+      entry('create', { name: 'C' }, { id: '0197c8a0-0000-7000-8000-0000000000cc' }),
+    );
+    expect((await nextBatch(db, 10)).map((e) => e.fields.name)).toEqual(['A']);
+  });
 });
 
 // CON-003 2.5.2 "List references (v0.7.0)", I-30.

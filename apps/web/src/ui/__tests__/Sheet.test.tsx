@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from '@testing-library/react';
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import type { SyntheticEvent } from 'react';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Dialog } from '../Dialog';
 import { Sheet } from '../Sheet';
 
@@ -41,6 +42,22 @@ describe('Sheet and Dialog placement (SPEC-petcare-004 5.6)', () => {
       </Sheet>,
     );
     expect(screen.queryByText('body')).toBeNull();
+  });
+
+  it('calls onCancel for a dialog cancel event, and lets it keep the sheet open', () => {
+    const onClose = vi.fn();
+    const onCancel = vi.fn((event: SyntheticEvent<HTMLDialogElement>) => event.preventDefault());
+    render(
+      <Sheet open label="Stacked" onClose={onClose} onCancel={onCancel}>
+        <p>body</p>
+      </Sheet>,
+    );
+    const dialog = screen.getByRole('dialog', { name: 'Stacked' });
+    const event = new Event('cancel', { cancelable: true });
+    dialog.dispatchEvent(event);
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(event.defaultPrevented).toBe(true);
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it('gives a confirmation its title as its name, and `mid` as its size', () => {

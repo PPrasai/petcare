@@ -1,7 +1,7 @@
 import { instantToLocalDate, QUANTITY_UNITS } from '@petcare/domain';
 import type { QuantityUnit } from '@petcare/domain';
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import {
   AGAIN_DAYS,
@@ -14,11 +14,14 @@ import { addDays, courseEnded } from '../../application/health-logic';
 import { InvalidInput } from '../../application/pet-service';
 import type { StoredRecord } from '../../application/ports/record-store';
 import { t } from '../../i18n/t';
+import { useFormStackStore } from '../../state/form-stack';
 import { useSessionStore } from '../../state/session';
-import { Button, Chip, SelectField, TextField } from '../../ui';
+import { Button, Chip, fold, Picker, TextField } from '../../ui';
+import { newMedicationDraft } from '../health/drafts';
 import { useHealthList, useToday } from '../health/hooks';
 import { useHouseholdId } from '../shared/permissions';
 import { useSaveFailure } from '../shared/save-failure';
+import { useFocusInvalid } from '../shared/use-focus-invalid';
 import { undoAction } from '../shared/undo-action';
 import { useServices } from '../shared/services-context';
 import { amountText, rememberUnit, rememberedUnit, unitName } from './quantity';
@@ -32,14 +35,26 @@ export interface CareFormProps {
 }
 
 const NONE = 'none';
+/** No field is invalid (a stable value, so the focus hook runs only after a failed submit). */
+const NO_ERRORS = {};
+
+/** The Log sheet's name in the form stack's results channel, and the Medication picker's named focus target. */
+const LOG_PARENT = 'log';
+const MEDICATION_FOCUS = `${LOG_PARENT}:medication`;
+/** The picker's value while the name is typed, not picked. */
+const TYPED = 'typed';
 
 /** "Remind me again (optional)": nothing, or a once reminder N days on (AS-002 4.2). */
 function AgainField({ value, onChange }: { value: string; onChange: (next: string) => void }) {
   return (
-    <SelectField
+    <Picker
       label={t('log.again.label')}
+      focusKey="log-again"
       value={value}
-      onChange={(e) => onChange(e.target.value)}
+      onChange={(next) => {
+        if (typeof next === 'string') onChange(next);
+      }}
+      emptyText=""
       options={[
         { value: NONE, label: t('log.again.none') },
         ...AGAIN_DAYS.map((d) => ({ value: String(d), label: t(`log.again.${d}`) })),
@@ -74,6 +89,8 @@ export function MealForm({ petId, petName, done }: CareFormProps) {
   const [time, setTime] = useState('');
   const [savePreset, setSavePreset] = useState(true);
   const [error, setError] = useState<{ field: 'food' | 'quantity'; message: string } | null>(null);
+  const form = useRef<HTMLFormElement>(null);
+  useFocusInvalid(form, error ?? NO_ERRORS);
   const failure = useSaveFailure();
   const presets = useQuery({
     queryKey: ['mealPreset', householdId, { petId }],
@@ -128,7 +145,7 @@ export function MealForm({ petId, petName, done }: CareFormProps) {
   };
 
   return (
-    <form onSubmit={(e) => void save(e)} className="stack" style={{ gap: 14 }}>
+    <form ref={form} onSubmit={(e) => void save(e)} className="stack" style={{ gap: 14 }}>
       {shown.length > 0 ? (
         <>
           <div className="fld">
@@ -171,10 +188,14 @@ export function MealForm({ petId, petName, done }: CareFormProps) {
           onChange={(e) => setQuantity(e.target.value)}
           error={error?.field === 'quantity' ? error.message : undefined}
         />
-        <SelectField
+        <Picker
           label={t('log.meal.unit')}
+          focusKey="meal-unit"
           value={unit}
-          onChange={(e) => setUnit(e.target.value as QuantityUnit)}
+          onChange={(next) => {
+            if (typeof next === 'string') setUnit(next as QuantityUnit);
+          }}
+          emptyText=""
           options={QUANTITY_UNITS.map((u) => ({ value: u, label: unitName(u, 2) }))}
         />
       </div>
@@ -240,7 +261,10 @@ export function GroomingForm({ petId, petName, done }: CareFormProps) {
   const [tasks, setTasks] = useState<GroomingTask[]>([]);
   const [note, setNote] = useState('');
   const [again, setAgain] = useState(NONE);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<{ message: string } | null>(null);
+  const form = useRef<HTMLFormElement>(null);
+  useFocusInvalid(form, error ?? NO_ERRORS);
+  const errorId = useId();
 
   const toggle = (task: GroomingTask) =>
     setTasks((now) => (now.includes(task) ? now.filter((x) => x !== task) : [...now, task]));
@@ -275,19 +299,32 @@ export function GroomingForm({ petId, petName, done }: CareFormProps) {
         failure.fail(e);
         return;
       }
-      setError(t('log.groom.error'));
+      setError({ message: t('log.groom.error') });
     }
   };
 
   return (
-    <form onSubmit={(e) => void save(e)} className="stack" style={{ gap: 14 }}>
+    <form ref={form} onSubmit={(e) => void save(e)} className="stack" style={{ gap: 14 }}>
       <p className="muted">{t('log.groom.help')}</p>
-      <div className="tags" role="group" aria-label={t('log.groom.group')}>
-        {GROOMING_TASKS.map((task) => (
-          <Chip key={task} pressed={tasks.includes(task)} onClick={() => toggle(task)}>
-            {t(`log.groom.task.${task}`)}
-          </Chip>
-        ))}
+      <div className="fld">
+        <div className="tags" role="group" aria-label={t('log.groom.group')}>
+          {GROOMING_TASKS.map((task, i) => (
+            <Chip
+              key={task}
+              pressed={tasks.includes(task)}
+              onClick={() => toggle(task)}
+              // A group cannot take focus: the first chip carries the mark and the error (UQ-17).
+              {...(error && i === 0 ? { 'aria-invalid': true, 'aria-describedby': errorId } : {})}
+            >
+              {t(`log.groom.task.${task}`)}
+            </Chip>
+          ))}
+        </div>
+        {error ? (
+          <p id={errorId} className="err" role="alert">
+            {error.message}
+          </p>
+        ) : null}
       </div>
       <TextField
         label={t('log.groom.note')}
@@ -296,11 +333,6 @@ export function GroomingForm({ petId, petName, done }: CareFormProps) {
         onChange={(e) => setNote(e.target.value)}
       />
       <AgainField value={again} onChange={setAgain} />
-      {error ? (
-        <p className="err" role="alert">
-          {error}
-        </p>
-      ) : null}
       {failure.view}
       <Button type="submit">{t('log.groom.save')}</Button>
     </form>
@@ -318,10 +350,29 @@ export function MedicationForm({ petId, petName, done }: CareFormProps) {
   const [dose, setDose] = useState('');
   const [time, setTime] = useState('');
   const [again, setAgain] = useState(NONE);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<{ message: string } | null>(null);
+  const form = useRef<HTMLFormElement>(null);
+  useFocusInvalid(form, error ?? NO_ERRORS);
   const meds = useHealthList('medication', petId);
   const today = useToday();
   const current = (meds.data ?? []).filter((m) => !courseEnded(m, today));
+
+  // The Log sheet is not a stack entry (ADR-11): the medication form opened by "+ Add new medication"
+  // hands its result back through the stack's results channel, taken once.
+  useEffect(() => {
+    // Takes a result for this field once; one for another field is left where it is.
+    const take = () => {
+      const state = useFormStackStore.getState();
+      if (state.results?.to !== LOG_PARENT || state.results.field !== 'medication') return;
+      const taken = state.takeResult(LOG_PARENT);
+      if (!taken) return;
+      setName(taken.label);
+      setMedicationId(taken.id);
+      setError(null);
+    };
+    take(); // a result published while the form was not listening
+    return useFormStackStore.subscribe(take);
+  }, []);
 
   const failure = useSaveFailure();
   const save = async (event: FormEvent) => {
@@ -357,39 +408,55 @@ export function MedicationForm({ petId, petName, done }: CareFormProps) {
         failure.fail(e);
         return;
       }
-      setError(t('log.med.error'));
+      setError({ message: t('log.med.error') });
     }
   };
 
   return (
-    <form onSubmit={(e) => void save(e)} className="stack" style={{ gap: 14 }}>
-      <TextField
+    <form ref={form} onSubmit={(e) => void save(e)} className="stack" style={{ gap: 14 }}>
+      <Picker
         label={t('log.med.name')}
-        autoComplete="off"
-        placeholder={t('log.med.placeholder')}
-        value={name}
-        onChange={(e) => {
-          setName(e.target.value);
-          setMedicationId(undefined);
+        options={current.map((m) => ({ value: m.id, label: String(m.data.name) }))}
+        // A typed name is not an option: the trigger shows it through displayValue.
+        value={medicationId ?? (name.trim() ? TYPED : null)}
+        displayValue={name}
+        onChange={(next) => {
+          const picked = typeof next === 'string' ? current.find((m) => m.id === next) : undefined;
+          if (!picked) return;
+          setName(String(picked.data.name));
+          setMedicationId(picked.id);
         }}
-        error={error || undefined}
+        emptyText={t('log.med.pickEmpty')}
+        loading={meds.isPending}
+        {...(error ? { error: error.message } : {})}
+        focusKey={MEDICATION_FOCUS}
+        addNew={[
+          {
+            thing: t('picker.thing.medication'),
+            onAdd: (query) =>
+              useFormStackStore.getState().open(
+                'medication',
+                { petId },
+                {
+                  draft: newMedicationDraft(today, query),
+                  returnTo: { entryId: LOG_PARENT, field: 'medication', multiple: false },
+                },
+              ),
+          },
+        ]}
+        extraActions={[
+          {
+            label: (query) => t('log.med.useTyped', { query }),
+            when: (query) =>
+              query !== '' && !current.some((m) => fold(String(m.data.name)) === fold(query)),
+            run: (query) => {
+              setName(query);
+              setMedicationId(undefined);
+              setError(null);
+            },
+          },
+        ]}
       />
-      {current.length > 0 ? (
-        <div className="tags" role="group" aria-label={t('log.med.current')}>
-          {current.map((m) => (
-            <Chip
-              key={m.id}
-              pressed={medicationId === m.id}
-              onClick={() => {
-                setName(String(m.data.name));
-                setMedicationId(m.id);
-              }}
-            >
-              {String(m.data.name)}
-            </Chip>
-          ))}
-        </div>
-      ) : null}
       <div className="tags" role="group" aria-label={t('log.med.route')}>
         {(['oral', 'topical'] as const).map((r) => (
           <Chip key={r} pressed={route === r} onClick={() => setRoute(r)}>

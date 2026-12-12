@@ -16,7 +16,7 @@ import {
   Disclosure,
   EmptyState,
   SectionHeader,
-  SelectField,
+  Picker,
   Sheet,
   SheetHead,
   TextField,
@@ -118,10 +118,14 @@ function MeasurementForm({
     >
       <form.Field name="kind">
         {(field) => (
-          <SelectField
+          <Picker
             label={t('measure.kind')}
+            focusKey="measure-kind"
             value={field.state.value}
-            onChange={(e) => field.handleChange(e.target.value as Kind)}
+            emptyText=""
+            onChange={(next) => {
+              if (typeof next === 'string') field.handleChange(next as Kind);
+            }}
             options={MEASUREMENT_KINDS.map((k) => ({ value: k, label: kindLabel(k) }))}
           />
         )}

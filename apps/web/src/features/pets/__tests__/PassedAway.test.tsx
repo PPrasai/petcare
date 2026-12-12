@@ -135,8 +135,20 @@ const openDialog = async () => {
   return screen.findByRole('dialog', { hidden: true });
 };
 const dialog = () => document.querySelector('dialog') as HTMLDialogElement;
+// The reason is a segmented control now: the same stored values, picked by the button's name (S3-8).
+const REASON_NAME: Record<string, string> = {
+  deceased: 'Passed away',
+  rehomed: 'Rehomed',
+  lost: 'Lost',
+  other: 'Other',
+};
 const choose = (reason: string) =>
-  fireEvent.change(within(dialog()).getByLabelText('Reason'), { target: { value: reason } });
+  fireEvent.click(
+    within(within(dialog()).getByRole('group', { name: 'Reason', hidden: true })).getByRole(
+      'button',
+      { name: REASON_NAME[reason] ?? reason, hidden: true },
+    ),
+  );
 const confirm = () =>
   fireEvent.click(within(dialog()).getByRole('button', { name: 'Archive', hidden: true }));
 const dateField = () => within(dialog()).getByLabelText('Date') as HTMLInputElement;

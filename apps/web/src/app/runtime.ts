@@ -47,11 +47,27 @@ import type { UserData } from '../data/local/user-data';
 import { createScheduler } from '../data/sync/scheduler';
 import type { Scheduler } from '../data/sync/scheduler';
 import { useConnectivityStore } from '../state/connectivity';
+import { STORAGE_PREFIX as FORM_STACK_PREFIX, useFormStackStore } from '../state/form-stack';
 import { useUiPreferences } from '../state/ui-preferences';
 import { useSessionStore } from '../state/session';
 import { createAccountRemote } from '../data/remote/account-remote';
 import type { PreferenceDevice } from '../application/ports/preference-device';
 import { adoptDeviceTimeZone } from '../application/time-zone';
+
+/** Sign-out leaves no unsaved form behind: the live stack and every stored one go (S2-9). */
+function forgetFormStacks(): void {
+  useFormStackStore.getState().setScope(null);
+  try {
+    const keys: string[] = [];
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const key = localStorage.key(i);
+      if (key?.startsWith(FORM_STACK_PREFIX)) keys.push(key);
+    }
+    for (const key of keys) localStorage.removeItem(key);
+  } catch {
+    // Storage is blocked: nothing was stored.
+  }
+}
 
 /** Where the demo keeps its preferences: in the demo database, not on the server. */
 const DEMO_PREFERENCES_KEY = 'demoPreferences';
@@ -241,6 +257,7 @@ export function createRuntime(deps: RuntimeDeps = {}): Runtime {
       close();
       await auth.signOut().catch(() => undefined);
       await opened?.wipe();
+      forgetFormStacks();
       forgetSession();
       queryClient.clear();
       useConnectivityStore.getState().reset();

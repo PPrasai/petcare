@@ -1,6 +1,7 @@
 import { expect, test } from './support/test';
 import type { Page } from './support/test';
 import { addPet, signUp, waitSynced } from './support/app';
+import { openPicker, pick, pickerTrigger, pickNew } from './support/controls';
 
 // A real 1x1 PNG, so the server's content sniffing accepts it.
 const PNG = Buffer.from(
@@ -8,7 +9,7 @@ const PNG = Buffer.from(
   'base64',
 );
 
-type Change = { type: string; deletedAt: string | null; data: Record<string, unknown> };
+type Change = { id: string; type: string; deletedAt: string | null; data: Record<string, unknown> };
 const pulled = async (page: Page, type: string): Promise<Change[]> => {
   const pull = await (await page.request.get('/api/sync/pull')).json();
   return pull.changes.filter((c: Change) => c.type === type && c.deletedAt === null);
@@ -197,7 +198,7 @@ test('each kind writes the right record and offers a way back', async ({ page })
   await sheet(page).getByRole('button', { name: 'Medication', exact: true }).first().click();
   await sheet(page).getByRole('button', { name: 'Save medication' }).click();
   await expect(sheet(page).getByText('Add the medication name')).toBeVisible();
-  await sheet(page).getByLabel('Medication', { exact: true }).fill('Fish oil');
+  await typeMedication(page, 'Fish oil');
   await sheet(page).getByRole('button', { name: 'Topical' }).click();
   await sheet(page).getByLabel('Dose (optional)').fill('1 tablet');
   await sheet(page).getByRole('button', { name: 'Save medication' }).click();
@@ -275,11 +276,12 @@ test('a medication log checks off the matching dose, and Undo deletes both recor
   const logCarprofen = async () => {
     await openSheet(page);
     await sheet(page).getByRole('button', { name: 'Medication', exact: true }).first().click();
-    // The pet's current medication is offered as a chip.
-    await expect(
-      sheet(page).getByRole('group', { name: 'Current medications' }).getByRole('button'),
-    ).toHaveText(['Carprofen']);
-    await sheet(page).getByLabel('Medication', { exact: true }).fill('Carprofen 25mg');
+    // The pet's current medication is offered in the picker.
+    const panel = await openPicker(page, 'Medication');
+    await expect(panel.locator('[role="option"]:not([data-action])')).toHaveText(['Carprofen']);
+    await panel.getByRole('combobox').fill('Carprofen 25mg');
+    await panel.getByRole('option', { name: 'Use “Carprofen 25mg”' }).click();
+    await expect(panel).toBeHidden();
     await sheet(page).getByRole('button', { name: 'Save medication' }).click();
   };
 
@@ -304,7 +306,7 @@ test('a medication log checks off the matching dose, and Undo deletes both recor
   // A name shorter than three characters never checks anything off.
   await openSheet(page);
   await sheet(page).getByRole('button', { name: 'Medication', exact: true }).first().click();
-  await sheet(page).getByLabel('Medication', { exact: true }).fill('Ca');
+  await typeMedication(page, 'Ca');
   await sheet(page).getByRole('button', { name: 'Save medication' }).click();
   await expect(toast(page, 'Logged Ca for Momo.')).toBeVisible();
   await waitSynced(page);
@@ -318,7 +320,7 @@ test('"remind me again" adds a once reminder of the right category', async ({ pa
   await openSheet(page);
   await sheet(page).getByRole('button', { name: 'Grooming', exact: true }).first().click();
   await sheet(page).getByRole('button', { name: 'Bath', exact: true }).click();
-  await sheet(page).getByLabel('Remind me again (optional)').selectOption('In 1 week');
+  await pick(page, 'Remind me again (optional)', 'In 1 week');
   await sheet(page).getByRole('button', { name: 'Save grooming' }).click();
   await expect(toast(page, 'Reminder set for')).toBeVisible();
 
@@ -341,4 +343,251 @@ test('the profile opens the sheet on the weight form for that pet', async ({ pag
   await page.getByRole('button', { name: 'Log weight' }).click();
   await expect(sheet(page).getByRole('heading', { name: 'Weight for Biralo' })).toBeVisible();
   await expect(page.getByTestId('log-open')).toHaveCount(1);
+});
+
+// AC-090 (RACC-10): on the real stack, Undo in the toast takes a Log back for every kind: the record
+// is gone from the lists, is still gone after a reload, and the server holds no live record for it.
+// One test per kind under the AC's title (DEF-052): each kind gets the whole check on its own, so no
+// kind relies on another's run and each stays inside the default test time, with no timeout raised.
+const UNDO_KINDS: {
+  name: string;
+  /** Fills and saves the open sheet's form for this kind. */
+  save: (page: Page) => Promise<void>;
+  toast: string;
+  /** What the saved record shows in a list, checked gone below. */
+  text?: string;
+  list: 'health' | 'expenses';
+}[] = [
+  {
+    name: 'Meal',
+    save: async (page) => {
+      await sheet(page).getByLabel('Food').fill('Undo kibble');
+      await sheet(page).getByLabel('Quantity').fill('300');
+      await sheet(page).getByRole('button', { name: 'Save meal' }).click();
+    },
+    toast: 'Logged a meal for Momo',
+    text: 'Undo kibble',
+    list: 'health',
+  },
+  {
+    name: 'Walk',
+    save: async (page) => {
+      await sheet(page).getByRole('button', { name: '45 min' }).click();
+    },
+    toast: 'Logged a 45 minute walk for Momo',
+    text: 'Walk, 45 min',
+    list: 'health',
+  },
+  {
+    name: 'Grooming',
+    save: async (page) => {
+      await sheet(page).getByRole('button', { name: 'Bath', exact: true }).click();
+      await sheet(page).getByLabel('Note (optional)').fill('Undo shampoo');
+      await sheet(page).getByRole('button', { name: 'Save grooming' }).click();
+    },
+    toast: 'Grooming logged for Momo.',
+    text: 'Undo shampoo',
+    list: 'health',
+  },
+  {
+    name: 'Medication',
+    save: async (page) => {
+      await typeMedication(page, 'Undo drops');
+      await sheet(page).getByRole('button', { name: 'Save medication' }).click();
+    },
+    toast: 'Logged Undo drops for Momo.',
+    text: 'Undo drops',
+    list: 'health',
+  },
+  {
+    name: 'Weight',
+    save: async (page) => {
+      await sheet(page).getByRole('button', { name: 'Raise by 0.1' }).click();
+      await sheet(page).getByRole('button', { name: 'Save weight' }).click();
+    },
+    toast: 'Saved Momo’s weight',
+    list: 'health',
+  },
+  {
+    name: 'Note',
+    save: async (page) => {
+      await sheet(page).getByRole('button', { name: 'Limping' }).click();
+      await sheet(page).getByRole('button', { name: 'Save note' }).click();
+    },
+    toast: 'Note saved for Momo',
+    text: 'Limping',
+    list: 'health',
+  },
+  {
+    name: 'Expense',
+    save: async (page) => {
+      await sheet(page).getByLabel('Amount').fill('77.77');
+      await sheet(page).getByRole('button', { name: 'Vet', exact: true }).click();
+      await sheet(page).getByRole('button', { name: 'Save expense' }).click();
+    },
+    toast: 'Added ',
+    text: '77.77',
+    list: 'expenses',
+  },
+  {
+    name: 'Vet visit',
+    save: async (page) => {
+      await sheet(page).getByLabel('Reason').fill('Undo check-up');
+      await sheet(page).getByRole('button', { name: 'Save visit' }).click();
+    },
+    toast: 'Vet visit added for Momo',
+    text: 'Undo check-up',
+    list: 'health',
+  },
+  {
+    name: 'Photo',
+    save: async (page) => {
+      await sheet(page).getByLabel('Choose a photo').setInputFiles({
+        name: 'undo.png',
+        mimeType: 'image/png',
+        buffer: PNG,
+      });
+    },
+    toast: 'New photo for Momo',
+    list: 'health',
+  },
+];
+
+test.describe('Undo after each Log kind removes the record from the lists, after a reload and on the server', () => {
+  for (const k of UNDO_KINDS) {
+    test(k.name, async ({ page }) => {
+      await signUp(page, 'log-undo');
+      await addPet(page, 'Momo');
+      await waitSynced(page);
+
+      await openSheet(page);
+      await sheet(page).getByRole('button', { name: k.name, exact: true }).first().click();
+      await k.save(page);
+      const t = toast(page, k.toast);
+      await expect(t).toBeVisible();
+      await t.getByRole('button', { name: 'Undo' }).click();
+      await expect(t).toHaveCount(0);
+
+      const expectGone = async () => {
+        await page.getByRole('link', { name: 'Home', exact: true }).first().click();
+        await page.getByRole('link', { name: /Momo/ }).first().click();
+        await expect(page.getByRole('heading', { level: 1, name: 'Momo' })).toBeVisible();
+        await page.getByRole('tab', { name: 'Health' }).click();
+        await expect(page.getByTestId('activity-row')).toHaveCount(0);
+        if (k.text && k.list === 'health') await expect(page.getByText(k.text)).toHaveCount(0);
+        await page.goto('/expenses');
+        if (k.text && k.list === 'expenses') await expect(page.getByText(k.text)).toHaveCount(0);
+      };
+
+      await expectGone();
+      await page.reload();
+      await expect(page.getByTestId('log-open')).toHaveCount(1);
+      await expectGone();
+      await waitSynced(page);
+      for (const type of [
+        'careLog',
+        'measurement',
+        'symptomEntry',
+        'expense',
+        'vetVisit',
+        'document',
+      ]) {
+        expect(await pulled(page, type), `live ${type} records`).toHaveLength(0);
+      }
+    });
+  }
+});
+
+/** Types a medication name that is not an option into the Log sheet's picker and takes "Use “name”". */
+async function typeMedication(page: Page, name: string): Promise<void> {
+  const panel = await openPicker(page, 'Medication');
+  await panel.getByRole('combobox').fill(name);
+  await panel.getByRole('option', { name: `Use “${name}”` }).click();
+  await expect(panel).toBeHidden();
+  await expect(pickerTrigger(page, 'Medication')).toContainText(name);
+}
+
+// SPEC-petcare-003 5.10.5 S4-2 (AC-159): the Log medication picker over the pet's current medications.
+test('S4-2: the Log medication picker saves a pick, a typed name or a new medication, and Cancel keeps the sheet', async ({
+  page,
+}) => {
+  await signUp(page, 'log-med-picker');
+  await addPet(page, 'Momo');
+  await page.getByRole('tab', { name: 'Health' }).click();
+  await page.getByRole('button', { name: 'Add a medication' }).click();
+  await page.getByLabel('Medication', { exact: true }).fill('Carprofen');
+  await page.getByLabel('Time', { exact: true }).fill('09:00');
+  await page.getByRole('button', { name: 'Add medication' }).click();
+  await expect(page.getByRole('list', { name: 'Doses of Carprofen' })).toBeVisible();
+
+  const openMedication = async () => {
+    await openSheet(page);
+    await sheet(page).getByRole('button', { name: 'Medication', exact: true }).first().click();
+  };
+  const careLogs = async () => (await pulled(page, 'careLog')).map((c) => c.data);
+
+  // A pick saves the name and the id.
+  await openMedication();
+  await pick(page, 'Medication', 'Carprofen');
+  await expect(pickerTrigger(page, 'Medication')).toContainText('Carprofen');
+  await sheet(page).getByRole('button', { name: 'Save medication' }).click();
+  await expect(toast(page, 'Logged Carprofen')).toBeVisible();
+  await expect(sheet(page)).toBeHidden();
+
+  // A typed name saves the name only.
+  await openMedication();
+  await typeMedication(page, 'Fish oil');
+  await sheet(page).getByRole('button', { name: 'Save medication' }).click();
+  await expect(toast(page, 'Logged Fish oil for Momo.')).toBeVisible();
+  await expect(sheet(page)).toBeHidden();
+
+  // A new medication opens the form over the sheet; its Save fills the field and the log saves both.
+  await openMedication();
+  await sheet(page).getByLabel('Dose (optional)').fill('1 tablet');
+  await pickNew(page, 'Medication', 'Probiotic');
+  const child = page.getByRole('dialog', { name: 'Add medication' });
+  await expect(child).toBeVisible();
+  await expect(child.getByLabel('Medication', { exact: true })).toHaveValue('Probiotic');
+  await child.getByLabel('Time', { exact: true }).fill('10:00');
+  await child.getByRole('button', { name: 'Add medication' }).click();
+  await expect(child).toBeHidden();
+  await expect(sheet(page)).toBeVisible();
+  await expect(pickerTrigger(page, 'Medication')).toContainText('Probiotic');
+  await expect(pickerTrigger(page, 'Medication')).toBeFocused();
+  await expect(sheet(page).getByLabel('Dose (optional)')).toHaveValue('1 tablet');
+  await sheet(page).getByRole('button', { name: 'Save medication' }).click();
+  await expect(toast(page, 'Logged Probiotic')).toBeVisible();
+  await expect(sheet(page)).toBeHidden();
+
+  // Cancel creates nothing and keeps the sheet's other values.
+  await openMedication();
+  await sheet(page).getByLabel('Dose (optional)').fill('2 drops');
+  await sheet(page).getByRole('button', { name: 'Topical' }).click();
+  await pickNew(page, 'Medication', 'Never saved');
+  await expect(child).toBeVisible();
+  await child.getByRole('button', { name: 'Cancel' }).click();
+  await expect(child).toBeHidden();
+  await expect(sheet(page)).toBeVisible();
+  await expect(sheet(page).getByLabel('Dose (optional)')).toHaveValue('2 drops');
+  await expect(sheet(page).getByRole('button', { name: 'Topical' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(pickerTrigger(page, 'Medication')).not.toContainText('Never saved');
+  await expect(pickerTrigger(page, 'Medication')).toBeFocused();
+
+  await waitSynced(page);
+  const medications = await pulled(page, 'medication');
+  expect(medications.map((m) => m.data.name).sort()).toEqual(['Carprofen', 'Probiotic']);
+  const logs = await careLogs();
+  const carprofen = logs.find((l) => l.medicationName === 'Carprofen');
+  const fish = logs.find((l) => l.medicationName === 'Fish oil');
+  const probiotic = logs.find((l) => l.medicationName === 'Probiotic');
+  const medicationIdOf = (name: string) => medications.find((m) => m.data.name === name)?.id;
+  expect(carprofen?.medicationId).toBe(medicationIdOf('Carprofen'));
+  expect(fish).toBeDefined();
+  expect(fish?.medicationId).toBeUndefined();
+  expect(probiotic?.medicationId).toBe(medicationIdOf('Probiotic'));
+  expect(probiotic?.doseText).toBe('1 tablet');
+  expect(logs).toHaveLength(3);
 });

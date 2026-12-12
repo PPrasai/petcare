@@ -59,6 +59,8 @@ for (const [name, tokens] of [
       ['muted', 'surface', 4.5],
       ['accent', 'bg', 4.5],
       ['accent', 'surface', 4.5],
+      // SPEC-petcare-004 5.7.4: the picker's active option and its "+ Add new" text.
+      ['ink', 'sunk', 4.5],
       ['on-accent', 'accent', 4.5],
       ['ok', 'surface', 4.5],
       ['warn', 'surface', 4.5],

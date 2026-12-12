@@ -453,14 +453,15 @@ export function AddPetWizard() {
                   value={values.age}
                   onChange={(e) => set('age', e.target.value)}
                 />
-                <select
-                  aria-label={t('wizard.age.unit')}
+                <SegmentedControl
+                  label={t('wizard.age.unit')}
                   value={values.ageUnit}
-                  onChange={(e) => set('ageUnit', e.target.value === 'months' ? 'months' : 'years')}
-                >
-                  <option value="years">{t('wizard.age.years')}</option>
-                  <option value="months">{t('wizard.age.months')}</option>
-                </select>
+                  onChange={(v) => set('ageUnit', v === 'months' ? 'months' : 'years')}
+                  options={[
+                    { value: 'years', label: t('wizard.age.years') },
+                    { value: 'months', label: t('wizard.age.months') },
+                  ]}
+                />
               </div>
             )}
           </div>

@@ -2,7 +2,7 @@ import { SCHEDULE_KINDS } from '../../application/schedule-form';
 import type { ScheduleFormValues } from '../../application/schedule-form';
 import { t } from '../../i18n/t';
 import type { MessageKey } from '../../i18n/en';
-import { Button, SelectField, TextField } from '../../ui';
+import { Button, Picker, TextField } from '../../ui';
 
 /** The times the form holds, as the separate values of its time inputs. */
 const timeList = (times: string): string[] => times.split(',').map((s) => s.trim());
@@ -31,14 +31,18 @@ export function ScheduleFields({ values, onChange, error }: Props) {
   return (
     <fieldset className="sched">
       <legend className="label">{t('schedule.title')}</legend>
-      <SelectField
+      <Picker
         label={t('schedule.kind')}
+        focusKey="schedule-kind"
         value={values.kind}
+        emptyText=""
         options={SCHEDULE_KINDS.map((k) => ({
           value: k,
           label: t(`schedule.kind.${k}` as MessageKey),
         }))}
-        onChange={(e) => set({ kind: e.target.value as ScheduleFormValues['kind'] })}
+        onChange={(next) => {
+          if (typeof next === 'string') set({ kind: next as ScheduleFormValues['kind'] });
+        }}
       />
       {values.kind === 'weekly' ? (
         <fieldset className="fld">

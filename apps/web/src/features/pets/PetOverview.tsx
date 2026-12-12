@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { ARCHIVE_REASONS } from '../../application/pet-form';
 import type { ArchiveReason } from '../../application/pet-form';
 import type { StoredRecord } from '../../application/ports/record-store';
@@ -9,10 +9,11 @@ import type { MessageKey } from '../../i18n/en';
 import { formatDate } from '../../lib/format';
 import { useConnectivityStore } from '../../state/connectivity';
 import { useSessionStore } from '../../state/session';
-import { Banner, Button, Dialog, SelectField, Sheet, SheetHead, TextField } from '../../ui';
+import { Banner, Button, Dialog, SegmentedControl, Sheet, SheetHead, TextField } from '../../ui';
 import { useDemo } from '../shared/demo';
 import { useCan, useHouseholdId } from '../shared/permissions';
 import { useServices } from '../shared/services-context';
+import { useFocusInvalid } from '../shared/use-focus-invalid';
 import { useToastStore } from '../shared/toast';
 import { useToday } from '../health/hooks';
 import { PetForm } from './PetForm';
@@ -72,6 +73,8 @@ export function PetEditSheet({
   );
 }
 
+const NO_ERRORS = {};
+
 /**
  * The archive dialog (SPEC-petcare-003 5.8.3). "Passed away" asks for a date, says that lost mode
  * goes off, and offers to turn off the tag link: a checkbox when an active link is known
@@ -98,10 +101,13 @@ function ArchiveDialog({
   const online = useConnectivityStore((s) => s.online);
   const today = useToday();
   const name = String(pet.data.name);
+  const reasonId = useId();
   const [reason, setReason] = useState<ArchiveReason>('other');
   const [passedOn, setPassedOn] = useState(today);
   const [revoke, setRevoke] = useState(true);
-  const [invalid, setInvalid] = useState(false);
+  const [invalid, setInvalid] = useState<{ passedOn: true } | null>(null);
+  const dialogEl = useRef<HTMLElement | null>(null);
+  useFocusInvalid(dialogEl, invalid ?? NO_ERRORS);
   const passing = reason === 'deceased';
   const cardId = card?.id ?? '';
   const link = useQuery({
@@ -115,7 +121,7 @@ function ArchiveDialog({
 
   const confirm = async () => {
     if (passing && (passedOn === '' || passedOn > today)) {
-      setInvalid(true);
+      setInvalid({ passedOn: true });
       return;
     }
     const revokeLink = passing && online && hasLink && revoke;
@@ -139,19 +145,30 @@ function ArchiveDialog({
 
   return (
     <Dialog open={open} title={t('pet.archiveTitle', { name })} onClose={onClose}>
-      <p>{passing ? t('pet.passedBody', { name }) : t('pet.archiveBody')}</p>
-      <SelectField
-        label={t('pet.archiveReason')}
-        value={reason}
-        onChange={(e) => {
-          setReason(e.target.value as ArchiveReason);
-          setInvalid(false);
+      <p
+        ref={(el) => {
+          dialogEl.current = el?.closest('dialog') ?? null;
         }}
-        options={ARCHIVE_REASONS.map((r) => ({
-          value: r,
-          label: t(`pet.archiveReason.${r}` as MessageKey),
-        }))}
-      />
+      >
+        {passing ? t('pet.passedBody', { name }) : t('pet.archiveBody')}
+      </p>
+      <div className="fld">
+        <span id={reasonId} className="label">
+          {t('pet.archiveReason')}
+        </span>
+        <SegmentedControl
+          labelledBy={reasonId}
+          value={reason}
+          onChange={(v) => {
+            setReason(v as ArchiveReason);
+            setInvalid(null);
+          }}
+          options={ARCHIVE_REASONS.map((r) => ({
+            value: r,
+            label: t(`pet.archiveReason.${r}` as MessageKey),
+          }))}
+        />
+      </div>
       {passing ? (
         <>
           <TextField
@@ -162,7 +179,7 @@ function ArchiveDialog({
             error={invalid ? t('pet.passedOnInvalid') : undefined}
             onChange={(e) => {
               setPassedOn(e.target.value);
-              setInvalid(false);
+              setInvalid(null);
             }}
           />
           {lostNow ? <p className="muted">{t('pet.passedLostOff')}</p> : null}

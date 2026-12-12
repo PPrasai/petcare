@@ -6,6 +6,7 @@ import { Icon } from '../../ui';
 import { LogSheet } from '../log/LogSheet';
 import { useLogSheet } from '../log/log-sheet';
 import { useCan } from '../shared/permissions';
+import { ResumeNotice } from '../shared/form-stack/ResumeNotice';
 import { useEmergencySummaryPoll } from '../shared/pet-flags';
 import { useDemo } from '../shared/demo';
 import { useWideScreen } from '../shared/use-wide-screen';
@@ -102,6 +103,7 @@ export function AppShell({ children }: { children?: ReactNode }): ReactNode {
         {wide && demo ? <DemoBanner /> : null}
         <main id="content" className="main">
           <UpdateBanner />
+          <ResumeNotice />
           {children ?? <Outlet />}
         </main>
       </div>

@@ -1,5 +1,6 @@
 import { expect, test } from './support/test';
 import { addPet, openDisclosure, signUp, waitSynced } from './support/app';
+import { pick, segment } from './support/controls';
 
 type Change = { type: string; data: Record<string, unknown> };
 const pulled = async (page: import('@playwright/test').Page, type: string): Promise<Change[]> => {
@@ -52,7 +53,7 @@ test('medications: a scheduled dose can be given or skipped and syncs', async ({
   await page.getByRole('button', { name: 'Add a medication' }).click();
   await page.getByLabel('Medication', { exact: true }).fill('Amoxicillin');
   await page.getByLabel('Dose', { exact: true }).fill('5');
-  await page.getByLabel('Dose unit').selectOption('mg');
+  await pick(page, 'Dose unit', 'mg');
   await page.getByLabel('Time', { exact: true }).fill('09:00');
   await page.getByRole('button', { name: 'Add medication' }).click();
 
@@ -91,7 +92,7 @@ test('visits, conditions and symptoms are recorded and shown', async ({ page }) 
 
   await page.getByRole('button', { name: 'Add a condition' }).click();
   await page.getByLabel('Condition name').fill('Chicken');
-  await page.getByLabel('Severity', { exact: true }).selectOption('moderate');
+  await segment(page, 'Severity', 'Moderate');
   await page.getByRole('button', { name: 'Add condition' }).click();
   const condition = page.getByRole('listitem').filter({ hasText: 'Chicken' });
   await expect(condition.getByText('Allergy · Moderate')).toBeVisible();

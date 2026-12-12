@@ -165,6 +165,13 @@
     border-radius: 999px;
     white-space: nowrap;
     min-height: 32px;
+    position: relative;
+  }
+  /* DEF-012: a 44 px hit box around the 32 px pill (its 1 px border is outside the inset's reference); no box in the layout moves. */
+  .sync::after {
+    content: '';
+    position: absolute;
+    inset: -7px -4px;
   }
   .sync::before {
     content: '';
@@ -179,6 +186,23 @@
   }
   .sync .sep {
     opacity: 0.6;
+  }
+  /* DEF-050: in the top bar the pill shrinks before the bar overflows: the waiting-count text ends in an
+     ellipsis (the link keeps its full name), so the pill and its DEF-012 hit box stay inside the screen. */
+  .topbar .brand {
+    flex: none;
+  }
+  .topbar .sync {
+    min-width: 0;
+  }
+  .topbar .sync > span {
+    flex: none;
+  }
+  .topbar .sync > [data-count] {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .nav {
     order: 2;
@@ -771,6 +795,19 @@
     background: color-mix(in srgb, var(--warn) 14%, var(--surface));
     color: var(--warn);
   }
+  /* Form stack and resume notice (SPEC-petcare-004 5.7.5): the update banner's look, two buttons in a row. */
+  .banner.resume {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+  }
+  .banner.resume .acts {
+    display: flex;
+    gap: 8px;
+  }
   .alert {
     border-radius: var(--r);
     padding: 14px 16px;
@@ -838,10 +875,21 @@
     grid-template-columns: 1fr 1fr;
     gap: 10px;
   }
+  .row2.prefgrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .err {
     color: var(--bad);
     font-weight: 700;
     font-size: 14px;
+  }
+  /* A segmented field (SPEC-petcare-003 5.10.6): the group sits under its label; an unknown value shows as a muted Other */
+  .fld .seg {
+    align-self: flex-start;
+  }
+  .fld .seg button[aria-disabled='true'] {
+    cursor: default;
+    opacity: 0.7;
   }
   .modal {
     margin: auto;
@@ -867,7 +915,7 @@
     border: 0;
     background: none;
     padding: 6px 14px;
-    min-height: 36px;
+    min-height: 44px;
     border-radius: 999px;
     font-size: 13px;
     font-weight: 700;
@@ -876,6 +924,229 @@
   .seg button[aria-pressed='true'] {
     background: var(--accent);
     color: var(--on-accent);
+  }
+  /* Picker (SPEC-petcare-004 5.7.4) */
+  .pickfld {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    position: relative;
+  }
+  button.pick {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    min-height: 44px;
+    padding: 6px 14px;
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r);
+    color: var(--ink);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  button.pick[aria-invalid='true'] {
+    border-color: var(--bad);
+  }
+  .pickchev {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    transform: rotate(90deg);
+    color: var(--muted);
+  }
+  .pickchips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 6px;
+    padding: 0;
+    list-style: none;
+  }
+  .pickchip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 4px 2px 12px;
+    border-radius: 999px;
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+    font-size: 14px;
+    font-weight: 700;
+  }
+  .pickx {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .pickx svg {
+    width: 14px;
+    height: 14px;
+  }
+  .pickx::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 44px;
+    height: 44px;
+    transform: translate(-50%, -50%);
+  }
+  .pickpanel {
+    flex-direction: column;
+    background: var(--surface);
+    color: var(--ink);
+    border: 1px solid var(--line);
+    box-shadow: 0 12px 28px -14px color-mix(in srgb, var(--ink) 50%, transparent);
+    padding: 0;
+    overflow: hidden;
+    position: fixed;
+    inset: auto 0 0 0;
+    margin: 0;
+    width: 100%;
+    max-height: min(70dvh, var(--vvh, 70dvh));
+    border-radius: 16px 16px 0 0;
+    animation: pick-up 0.15s ease-out;
+  }
+  .pickpanel:popover-open {
+    display: flex;
+  }
+  .pickpanel::backdrop {
+    background: var(--scrim);
+  }
+  .pickhead {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 14px 0;
+  }
+  .pickpanel input[type='search'] {
+    margin: 10px 14px;
+    width: calc(100% - 28px);
+  }
+  .picklist {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    display: flex;
+    flex-direction: column;
+  }
+  .picklist ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .pickopt,
+  .pickadd {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 0 14px;
+    cursor: pointer;
+  }
+  .pickopt .muted {
+    margin-left: auto;
+    font-size: 13px;
+  }
+  .pickopt svg {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    margin-left: auto;
+    color: var(--accent);
+  }
+  .pickopt .muted + svg {
+    margin-left: 0;
+  }
+  .pickopt.active,
+  .pickadd.active {
+    background: var(--sunk);
+  }
+  .pickopt[aria-selected='true'] {
+    font-weight: 700;
+  }
+  .pickgrp {
+    font: 800 13px/1.3 var(--fb);
+    color: var(--muted);
+    padding: 10px 14px 4px;
+  }
+  .pickadd {
+    color: var(--accent);
+    font-weight: 700;
+    border-top: 1px solid var(--line);
+    position: sticky;
+    bottom: 0;
+    background: var(--surface);
+  }
+  .pickadd.active {
+    background: var(--sunk);
+  }
+  .pickopt[aria-disabled='true'],
+  .pickadd[aria-disabled='true'] {
+    color: var(--muted);
+    cursor: default;
+  }
+  .pickopt[aria-disabled='true'].active,
+  .pickadd[aria-disabled='true'].active {
+    background: none;
+  }
+  .pickmsg {
+    margin: 0;
+    padding: 10px 14px;
+    color: var(--muted);
+    font-size: 14px;
+  }
+  .pickpolite {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  @keyframes pick-up {
+    from {
+      transform: translateY(24px);
+      opacity: 0;
+    }
+  }
+  @keyframes pick-fade {
+    from {
+      opacity: 0;
+    }
+  }
+  @media (min-width: 860px) {
+    .pickpanel {
+      inset: auto;
+      width: max(280px, 100%);
+      max-height: 320px;
+      border-radius: 12px;
+      animation: pick-fade 0.15s ease-out;
+    }
+    .pickpanel:not([data-multiple]) .pickhead {
+      display: none;
+    }
+    .pickpanel::backdrop {
+      background: none;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .pickpanel {
+      animation: none;
+    }
   }
   .modal h2 {
     font-size: 20px;
@@ -1870,10 +2141,16 @@
   .prow.checked .l2 b {
     text-decoration: line-through;
   }
+  /* DEF-012: above the lost-pet pill's hit layer, which reaches into the button's corner (S-11). */
   .camslot {
     position: absolute;
     right: -8px;
     bottom: -8px;
+    z-index: 1;
+  }
+  /* DEF-046: z-index above makes .camslot a stacking context, so the open menu must lift the whole slot above later panel content. */
+  .camslot:has(.moremenu[open]) {
+    z-index: 7;
   }
   .camslot .camb {
     position: relative;
@@ -1892,10 +2169,11 @@
   .camslot .camb::-webkit-details-marker {
     display: none;
   }
+  /* DEF-012: the 36 px button sits in a 3 px border, which the hit layer is measured from, so -7 px gives the 44 px box. */
   .camslot .camb::after {
     content: '';
     position: absolute;
-    inset: -4px;
+    inset: -7px;
   }
   .camslot .camb svg {
     width: 17px;
@@ -1997,9 +2275,6 @@
   }
 }
 @container app (max-width: 859.98px) {
-  .prefgrid {
-    grid-template-columns: 1fr;
-  }
   .ph {
     gap: 14px;
   }
@@ -2349,6 +2624,15 @@
   border-radius: 999px;
   color: var(--bad);
   background: color-mix(in srgb, var(--bad) 12%, var(--surface));
+}
+/* DEF-012: the "Add a pet" link is 28 px; its hit layer makes the 44 px box (32 px in the density block). */
+.sbsec .iconbtn.sm {
+  position: relative;
+}
+.sbsec .iconbtn.sm::after {
+  content: '';
+  position: absolute;
+  inset: -8px;
 }
 .sbsec {
   display: flex;
@@ -3333,10 +3617,22 @@
     .btn {
       min-height: 36px;
     }
+    .fld .seg button {
+      min-height: 36px;
+    }
     input,
     select,
     textarea {
       min-height: 38px;
+    }
+    button.pick,
+    .pickopt,
+    .pickadd {
+      min-height: 32px;
+    }
+    .pickx::after {
+      width: 32px;
+      height: 32px;
     }
     .chk,
     .iconbtn,
@@ -3353,6 +3649,17 @@
     }
     .line .reply a {
       min-height: 32px;
+    }
+    /* DEF-012 hit layers at 32 px (S5-7) */
+    .sync::after {
+      inset: -1px;
+    }
+    .sbsec .iconbtn.sm::after {
+      inset: -2px;
+    }
+    /* ESC-006: .seg buttons are 44 px at touch, 36 px here (QA-40 rule 5 asks 32). */
+    .seg button {
+      min-height: 36px;
     }
   }
 }

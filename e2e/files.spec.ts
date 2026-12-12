@@ -1,6 +1,7 @@
 import { expect, test } from './support/test';
 import type { Page } from './support/test';
 import { addPet, openDisclosure, signUp, waitSynced } from './support/app';
+import { pick, pickerTrigger } from './support/controls';
 
 // A real 1x1 PNG, so the server's content sniffing accepts it.
 const PNG = Buffer.from(
@@ -27,9 +28,9 @@ test('documents upload, open offline, and a file chosen offline syncs later', as
   // With no files yet, the drop zone is the way in. A chosen image is prefilled as a photo.
   await page.getByLabel('Choose a file').setInputFiles(png('rabies.png'));
   await expect(page.getByLabel('Title')).toHaveValue('rabies');
-  await expect(page.getByLabel('Category')).toHaveValue('photo');
+  await expect(pickerTrigger(page, 'Category')).toContainText('Photo');
   await page.getByLabel('Title').fill('Rabies certificate');
-  await page.getByLabel('Category').selectOption('certificate');
+  await pick(page, 'Category', 'Certificate');
   await page.getByRole('button', { name: 'Add document' }).click();
   const first = page.getByRole('listitem').filter({ hasText: 'Rabies certificate' });
   await expect(first).toBeVisible();
@@ -110,8 +111,8 @@ test('expenses are totalled per pet and per currency', async ({ page }) => {
 
   const add = async (amount: string, currency: string, category: string, receipt?: boolean) => {
     await page.getByRole('button', { name: 'Add expense' }).click();
-    await page.getByLabel('Pet', { exact: true }).selectOption({ label: 'Momo' });
-    await page.getByLabel('Category').selectOption({ label: category });
+    await pick(page, 'Pet', 'Momo');
+    await pick(page, 'Category', new RegExp(`^${category}$`));
     await page.getByLabel('Amount').fill(amount);
     await page.getByLabel('Currency').fill(currency);
     if (receipt) await page.getByLabel('Receipt (optional)').setInputFiles(png('receipt.png'));
@@ -185,7 +186,7 @@ test('a contact can be added and linked to a vet visit', async ({ page }) => {
   await openDisclosure(page, 'Vet visits');
   await page.getByRole('button', { name: 'Add a visit' }).click();
   await page.getByLabel('Reason').fill('Annual check');
-  await page.getByLabel('Vet or clinic').selectOption({ label: 'Dr. Rai' });
+  await pick(page, 'Vet or clinic', 'Dr. Rai');
   await page.getByRole('button', { name: 'Add visit' }).click();
   await expect(page.getByText('With Dr. Rai')).toBeVisible();
 

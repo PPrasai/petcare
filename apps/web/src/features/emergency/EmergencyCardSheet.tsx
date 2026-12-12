@@ -10,12 +10,17 @@ import { Banner, Button, SheetHead, TextField } from '../../ui';
 import { useHouseholdId } from '../shared/permissions';
 import { useSaveFailure } from '../shared/save-failure';
 import { useServices } from '../shared/services-context';
+import { useFocusInvalid } from '../shared/use-focus-invalid';
 import { useToastStore } from '../shared/toast';
 
 const text = (value: unknown): string => (typeof value === 'string' ? value : '');
 
 /** These three are listed under "Finders will see:" only when they also have a value. */
 const TEXT_FIELDS = ['ownerDisplayName', 'ownerPhone', 'notes'] as const;
+
+const OWNER_MAX = 100;
+const PHONE_MAX = 40;
+const NOTES_MAX = 1000;
 
 const list = new Intl.ListFormat('en', { style: 'long', type: 'conjunction' });
 
@@ -55,6 +60,9 @@ export function EmergencyCardSheet({
   const [phone, setPhone] = useState(text(card?.data.ownerPhone));
   const [notes, setNotes] = useState(text(card?.data.notes));
   const [error, setError] = useState('');
+  const [invalid, setInvalid] = useState<Partial<Record<(typeof TEXT_FIELDS)[number], true>>>({});
+  const formEl = useRef<HTMLFormElement>(null);
+  useFocusInvalid(formEl, invalid);
   const failure = useSaveFailure();
   // Once per opening: the first phone typed into an empty field ticks the phone and the name.
   const ticksPending = useRef(text(card?.data.ownerPhone) === '');
@@ -80,10 +88,20 @@ export function EmergencyCardSheet({
     <>
       <SheetHead title={t('emergency.editTitle')} onClose={onClose} />
       <form
+        ref={formEl}
         aria-label={t('emergency.editTitle')}
         onSubmit={(e) => {
           e.preventDefault();
           failure.clear();
+          setError('');
+          // The card's own limits (SPEC-petcare-003 5.10.6, UQ-17): the error stands beside the field.
+          const tooLong = {
+            ...(owner.length > OWNER_MAX ? { ownerDisplayName: true as const } : {}),
+            ...(phone.length > PHONE_MAX ? { ownerPhone: true as const } : {}),
+            ...(notes.length > NOTES_MAX ? { notes: true as const } : {}),
+          };
+          setInvalid(tooLong);
+          if (Object.keys(tooLong).length > 0) return;
           void emergency
             .save(householdId, petId, {
               visibleFields: fields,
@@ -120,7 +138,8 @@ export function EmergencyCardSheet({
         <TextField
           label={t('emergency.ownerName')}
           value={owner}
-          maxLength={100}
+          maxLength={OWNER_MAX}
+          error={invalid.ownerDisplayName ? t('form.invalid') : undefined}
           onChange={(e) => setOwner(e.target.value)}
         />
         <TextField
@@ -128,13 +147,15 @@ export function EmergencyCardSheet({
           type="tel"
           autoComplete="tel"
           value={phone}
-          maxLength={40}
+          maxLength={PHONE_MAX}
+          error={invalid.ownerPhone ? t('form.invalid') : undefined}
           onChange={(e) => changePhone(e.target.value)}
         />
         <TextField
           label={t('emergency.notes')}
           value={notes}
-          maxLength={1000}
+          maxLength={NOTES_MAX}
+          error={invalid.notes ? t('form.invalid') : undefined}
           onChange={(e) => setNotes(e.target.value)}
         />
         <p aria-live="polite" data-testid="finder-sees">

@@ -1,5 +1,6 @@
 import type { StoredRecord } from '../../application/ports/record-store';
-import { tn } from '../../i18n/t';
+import { t, tn } from '../../i18n/t';
+import type { PickerOption } from '../../ui';
 import { conditionKindLabel } from './condition-kind';
 
 /** Links are optional and may dangle: an id that names no live condition reads as no link. */
@@ -64,27 +65,63 @@ export function groupJournal(symptoms: StoredRecord[], conditions: StoredRecord[
 }
 
 /**
- * The choices of a "Part of" or "For" select: Not linked, then the pet's open conditions, plus
- * the one the record already names even when it is resolved. A dangling link is not offered.
+ * The options of a "Part of" picker: the pet's open conditions, plus the one the record already
+ * names even when it is resolved. A dangling link is not offered.
  */
-export function linkOptions(
-  conditions: StoredRecord[],
-  current: string,
-  noneLabel: string,
-): { value: string; label: string }[] {
-  const shown = conditions
+export function conditionOptions(conditions: StoredRecord[], current: string): PickerOption[] {
+  return conditions
     .filter((c) => !isResolved(c) || c.id === current)
-    .sort((a, b) => String(a.data.name).localeCompare(String(b.data.name)));
-  return [
-    { value: '', label: noneLabel },
-    ...shown.map((c) => ({
+    .sort((a, b) => String(a.data.name).localeCompare(String(b.data.name)))
+    .map((c) => ({
       value: c.id,
-      label: `${String(c.data.name)} (${conditionKindLabel(c.data.kind)})`,
-    })),
-  ];
+      label: String(c.data.name),
+      detail: conditionKindLabel(c.data.kind),
+    }));
 }
 
-/** The value a link select shows: the stored link when it is offered, else Not linked. */
+/**
+ * The options of the medication "For" picker (SPEC-petcare-003 5.10.4): the pet's open conditions
+ * of any kind, and the symptoms that are unlinked or in an open condition; every option already
+ * selected is listed too, even when resolved.
+ */
+export function forOptions(
+  conditions: StoredRecord[],
+  symptoms: StoredRecord[],
+  selected: string[],
+  date: (symptom: StoredRecord) => string,
+): PickerOption[] {
+  const picked = new Set(selected);
+  const live = new Map(conditions.map((c) => [c.id, c]));
+  const conditionRows = conditions
+    .filter((c) => !isResolved(c) || picked.has(c.id))
+    .sort((a, b) => String(a.data.name).localeCompare(String(b.data.name)))
+    .map((c) => ({
+      value: c.id,
+      label: String(c.data.name),
+      detail: conditionKindLabel(c.data.kind),
+      group: 'conditions',
+    }));
+  const symptomRows = [...symptoms]
+    .filter((s) => {
+      const part = live.get(linkOf(s) ?? '');
+      return picked.has(s.id) || !part || !isResolved(part);
+    })
+    .sort((a, b) => byNewest(a, b))
+    .map((s) => {
+      const part = live.get(linkOf(s) ?? '');
+      return {
+        value: s.id,
+        label: symptomTitle(s),
+        detail: part
+          ? t('symptom.optionDetail', { date: date(s), issue: String(part.data.name) })
+          : date(s),
+        group: 'symptoms',
+      };
+    });
+  return [...conditionRows, ...symptomRows];
+}
+
+/** The value a single link picker shows: the stored link when it is offered, else Not linked. */
 export const shownLink = (options: { value: string }[], stored: string): string =>
   options.some((o) => o.value === stored) ? stored : '';
 
@@ -148,4 +185,75 @@ export function effectiveConditions(
     if (link !== null && liveConditions.has(link)) out.add(link);
   }
   return [...out].sort();
+}
+
+/** The first line of a symptom's description: its label wherever it is named. */
+export const symptomTitle = (symptom: StoredRecord): string =>
+  String(symptom.data.description ?? '').split(/\r?\n/)[0] ?? '';
+
+/**
+ * What the "For" picker saves (SPEC-petcare-003 5.10.4): the picked ids split by what they name,
+ * each list sorted and without duplicates, and the mirror `conditionId` = the first live condition
+ * or null. An id that names no live record is dropped; while a list has not loaded, the ids the
+ * medication already stores in it stay (loading must not wipe a link).
+ */
+export function splitForIds(
+  ids: string[],
+  conditions: StoredRecord[],
+  symptoms: StoredRecord[],
+  stored: { conditionIds: string[]; symptomIds: string[] },
+  loaded: { conditions: boolean; symptoms: boolean },
+): { conditionIds: string[]; symptomIds: string[]; conditionId: string | null } {
+  const liveConditions = new Set(conditions.map((c) => c.id));
+  const liveSymptoms = new Set(symptoms.map((s) => s.id));
+  const conditionIds = new Set<string>();
+  const symptomIds = new Set<string>();
+  for (const id of ids) {
+    if (liveConditions.has(id)) conditionIds.add(id);
+    else if (liveSymptoms.has(id)) symptomIds.add(id);
+    else if (!loaded.conditions && stored.conditionIds.includes(id)) conditionIds.add(id);
+    else if (!loaded.symptoms && stored.symptomIds.includes(id)) symptomIds.add(id);
+  }
+  const sorted = (set: Set<string>) => [...set].sort();
+  const [first] = sorted(conditionIds);
+  return {
+    conditionIds: sorted(conditionIds),
+    symptomIds: sorted(symptomIds),
+    conditionId: first ?? null,
+  };
+}
+
+/**
+ * The names a medication is for: its live conditions, then its live symptoms (each by the first
+ * line of its description). Read through `forLinks`, never `conditionId` alone (S3-9).
+ */
+export function forNames(
+  med: StoredRecord,
+  conditions: StoredRecord[],
+  symptoms: StoredRecord[],
+): string[] {
+  const links = forLinks(med, { conditions, symptoms });
+  const byId = new Map([...conditions, ...symptoms].map((r) => [r.id, r]));
+  return [
+    ...links.conditionIds.map((id) => String(byId.get(id)?.data.name ?? '')),
+    ...links.symptomIds.map((id) => symptomTitle(byId.get(id) as StoredRecord)),
+  ];
+}
+
+/** The live medications that have the condition among their effective conditions. */
+export const medsForCondition = (
+  conditionId: string,
+  medications: StoredRecord[],
+  symptoms: StoredRecord[],
+  conditions: StoredRecord[],
+): StoredRecord[] =>
+  medications.filter((m) => effectiveConditions(m, symptoms, conditions).includes(conditionId));
+
+/** The names shown on a line: the first two, then "+{count} more" (SPEC-petcare-003 5.10.4). */
+export function namesLine(names: string[]): string {
+  const shown =
+    names.length > 2
+      ? [...names.slice(0, 2), t('picker.more', { count: names.length - 2 })]
+      : names;
+  return shown.join(', ');
 }

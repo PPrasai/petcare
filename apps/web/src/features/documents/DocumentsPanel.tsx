@@ -15,7 +15,7 @@ import {
   Line,
   Pill,
   SectionHeader,
-  SelectField,
+  Picker,
   Sheet,
   SheetHead,
   TextField,
@@ -105,14 +105,18 @@ function AddDocument({
         error={errors.title}
         onChange={(e) => setTitle(e.target.value)}
       />
-      <SelectField
+      <Picker
         label={t('documents.category')}
+        focusKey="document-category"
         value={category}
+        emptyText=""
         options={DOCUMENT_CATEGORIES.map((c) => ({
           value: c,
           label: t(`documents.category.${c}` as MessageKey),
         }))}
-        onChange={(e) => setCategory(e.target.value)}
+        onChange={(next) => {
+          if (typeof next === 'string') setCategory(next);
+        }}
       />
       {draft.file ? (
         <div className="fld">
@@ -172,14 +176,18 @@ function EditDocument({ doc, onClose }: { doc: StoredRecord; onClose: () => void
         error={errors.title}
         onChange={(e) => setTitle(e.target.value)}
       />
-      <SelectField
+      <Picker
         label={t('documents.category')}
+        focusKey="document-category"
         value={category}
+        emptyText=""
         options={DOCUMENT_CATEGORIES.map((c) => ({
           value: c,
           label: t(`documents.category.${c}` as MessageKey),
         }))}
-        onChange={(e) => setCategory(e.target.value)}
+        onChange={(next) => {
+          if (typeof next === 'string') setCategory(next);
+        }}
       />
       {failure.view}
       <Button type="submit">{t('form.saveChanges')}</Button>

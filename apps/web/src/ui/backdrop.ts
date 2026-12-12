@@ -2,7 +2,7 @@ import { useRef } from 'react';
 import type { MouseEvent, PointerEvent } from 'react';
 
 /** True when the point lies outside the element's box: on a modal <dialog>, that is its backdrop. */
-function outside(element: Element, x: number, y: number): boolean {
+export function outside(element: Element, x: number, y: number): boolean {
   const box = element.getBoundingClientRect();
   return x < box.left || x > box.right || y < box.top || y > box.bottom;
 }
