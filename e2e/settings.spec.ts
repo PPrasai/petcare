@@ -105,3 +105,50 @@ test('the theme follows the device until a choice is made in Settings, and the c
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await expect.poll(background).toBe(darkBackground);
 });
+
+// DEF-064, DEF-065 (SPEC-petcare-004 S-25 and §5.7.4): on a wide screen the Preferences save row is a
+// sticky panel footer with the card's surface behind it, the note a save shows comes into view, and a
+// segmented field wraps inside its field instead of breaking a label across lines.
+test('the Preferences save row has a surface, its note comes into view, and a segmented field wraps', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await signUp(page, 'prefs-row');
+  await page.getByRole('link', { name: 'Settings' }).first().click();
+
+  const group = segmentGroup(page, 'Date format');
+  await expect(group.getByRole('button', { name: 'Year-month-day' })).toBeVisible();
+  const layout = await group.evaluate((el) => {
+    const field = (el.closest('.fld') ?? el).getBoundingClientRect();
+    const box = el.getBoundingClientRect();
+    const lines = [...el.querySelectorAll('button')].map((button) => {
+      const range = document.createRange();
+      range.selectNodeContents(button);
+      return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+    });
+    return { lines, inside: box.left >= field.left - 0.5 && box.right <= field.right + 0.5 };
+  });
+  expect(layout.lines).toEqual([1, 1, 1]);
+  expect(layout.inside).toBe(true);
+
+  // The form is taller than the card here, so the button is pinned to the card's bottom edge.
+  const card = page.locator("[data-area='prefs']");
+  const save = page.getByRole('button', { name: 'Save preferences' });
+  const pinned = await card.evaluate((el) => {
+    el.scrollTop = 0;
+    const button = [...el.querySelectorAll('button[type="submit"]')].at(-1) as HTMLElement;
+    return {
+      overflows: el.scrollHeight > el.clientHeight,
+      atEdge:
+        Math.abs(button.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom) < 40,
+      shadow: getComputedStyle(button).boxShadow,
+      surface: getComputedStyle(el).backgroundColor,
+    };
+  });
+  expect(pinned.overflows).toBe(true);
+  expect(pinned.atEdge).toBe(true);
+  expect(pinned.shadow.startsWith(pinned.surface)).toBe(true);
+
+  await save.click();
+  await expect(page.getByText('Preferences saved.')).toBeInViewport();
+});
