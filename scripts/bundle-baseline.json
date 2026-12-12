@@ -201,6 +201,12 @@
       "commit": "pr2b-11-s5close worktree, .aeom/evidence/pr2-s5-qa36.txt",
       "precacheBytes": 1302538,
       "entryChunkGzipBytes": 168722
+    },
+    {
+      "slice": "pr3-t1",
+      "commit": "f5c1235 (feat/pr3-themes with feat/pr2b-picker merged), .aeom/evidence/pr3-t1-qa36.txt",
+      "precacheBytes": 1307919,
+      "entryChunkGzipBytes": 169869
     }
   ]
 }
