@@ -7,7 +7,9 @@
 //   - per-slice ratchet over the `readings` list in the baseline: the build matches the last
 //     reading within 4 KB precache and 2 KB entry gzip, and the last reading is at most
 //     24 KB precache and 8 KB entry gzip above the one before it.
-// A breach is a Discovery, never a threshold edit.
+// A breach is a Discovery, never a threshold edit. (4a, AS-petcare-002 v0.17.0) A reading that
+// carries `exception: "<Discovery id>"` is an owner exception for its own step only: that step is
+// reported, not failed. AS-002 QA-36 lists every exception the owner granted.
 // It reads apps/web/dist, so run it after `pnpm --filter @petcare/web build` (the e2e step builds it).
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -85,10 +87,14 @@ if (last && prev) {
   const sP = last.precacheBytes - prev.precacheBytes;
   const sE = last.entryChunkGzipBytes - prev.entryChunkGzipBytes;
   stepNote += `; step ${prev.slice} -> ${last.slice}: ${sP >= 0 ? '+' : ''}${sP} B precache (limit ${STEP_PRECACHE}), ${sE >= 0 ? '+' : ''}${sE} B entry gzip (limit ${STEP_ENTRY_GZIP})`;
+  const stepFailures = [];
   if (sP > STEP_PRECACHE)
-    failures.push(`${last.slice} step is +${sP} B precache, over ${STEP_PRECACHE} B`);
+    stepFailures.push(`${last.slice} step is +${sP} B precache, over ${STEP_PRECACHE} B`);
   if (sE > STEP_ENTRY_GZIP)
-    failures.push(`${last.slice} step is +${sE} B entry gzip, over ${STEP_ENTRY_GZIP} B`);
+    stepFailures.push(`${last.slice} step is +${sE} B entry gzip, over ${STEP_ENTRY_GZIP} B`);
+  if (stepFailures.length && last.exception) {
+    stepNote += ` (owner exception ${last.exception}: ${stepFailures.join('; ')})`;
+  } else failures.push(...stepFailures);
 }
 
 console.log(

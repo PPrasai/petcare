@@ -119,14 +119,23 @@ export async function enqueue(
  * The next batch to send, FIFO. The batch stops before a second entry for a record already in
  * it: that entry goes out in the next push, once the result of the first has given it the real
  * baseVersion. Otherwise the server would see it as an edit on top of the create.
+ *
+ * It also stops before an entry that names a file still waiting to upload (DEF-054): that record
+ * was written after this run's upload step, and its placeholder file id would be rejected. The
+ * next run uploads the file, swaps the id, then sends it.
  */
 export async function nextBatch(db: LocalDb, size: number): Promise<OutboxEntry[]> {
   const rows = await db.outbox.orderBy('seq').limit(size).toArray();
+  const waiting = (await db.pendingFiles.toCollection().primaryKeys()).map(String);
   const seen = new Set<string>();
   const batch: OutboxEntry[] = [];
   for (const row of rows) {
     const key = `${row.type}:${row.id}`;
     if (seen.has(key)) break;
+    if (waiting.length > 0) {
+      const fields = JSON.stringify(row.fields);
+      if (waiting.some((id) => fields.includes(id))) break;
+    }
     seen.add(key);
     batch.push(row);
   }

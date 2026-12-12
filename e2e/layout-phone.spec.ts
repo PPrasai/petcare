@@ -151,11 +151,15 @@ test('swiping inside an open dialog keeps the dialog and its input, and the tab'
     page.evaluate(() => getComputedStyle(document.documentElement).overflow);
   expect(await pageOverflow()).toBe('hidden');
 
-  // A swipe on the backdrop does nothing either; a tap there closes the dialog.
+  // A swipe on the backdrop does nothing either; a tap there closes the dialog. The form has
+  // unsaved input, so it asks first (SPEC-003 §5.10.3 S2; DIS-petcare-025), and Discard closes it.
   await swipe(page, { x: 330, y: 20 }, { x: 60, y: 20 });
   await expect(dialog).toBeVisible();
   await expect(tab('Health')).toHaveAttribute('aria-selected', 'true');
   await page.mouse.click(195, 20);
+  const confirm = page.getByRole('dialog', { name: 'Discard this new vaccination?' });
+  await expect(confirm).toBeVisible();
+  await confirm.getByRole('button', { name: 'Discard', exact: true }).click();
   await expect(dialog).toHaveCount(0);
   expect(await pageOverflow()).not.toBe('hidden');
   await expect(tab('Health')).toHaveAttribute('aria-selected', 'true');

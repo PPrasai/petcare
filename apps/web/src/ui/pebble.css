@@ -187,6 +187,23 @@
   .sync .sep {
     opacity: 0.6;
   }
+  /* DEF-050: in the top bar the pill shrinks before the bar overflows: the waiting-count text ends in an
+     ellipsis (the link keeps its full name), so the pill and its DEF-012 hit box stay inside the screen. */
+  .topbar .brand {
+    flex: none;
+  }
+  .topbar .sync {
+    min-width: 0;
+  }
+  .topbar .sync > span {
+    flex: none;
+  }
+  .topbar .sync > [data-count] {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   .nav {
     order: 2;
     position: sticky;
@@ -2130,6 +2147,10 @@
     right: -8px;
     bottom: -8px;
     z-index: 1;
+  }
+  /* DEF-046: z-index above makes .camslot a stacking context, so the open menu must lift the whole slot above later panel content. */
+  .camslot:has(.moremenu[open]) {
+    z-index: 7;
   }
   .camslot .camb {
     position: relative;
