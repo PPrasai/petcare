@@ -128,8 +128,8 @@ test('the Preferences save row has a surface, its note comes into view, and a se
     });
     return { lines, inside: box.left >= field.left - 0.5 && box.right <= field.right + 0.5 };
   });
-  expect(layout.lines).toEqual([1, 1, 1]);
-  expect(layout.inside).toBe(true);
+  expect.soft(layout.lines).toEqual([1, 1, 1]);
+  expect.soft(layout.inside).toBe(true);
 
   // The form is taller than the card here, so the button is pinned to the card's bottom edge.
   const card = page.locator("[data-area='prefs']");
@@ -147,8 +147,8 @@ test('the Preferences save row has a surface, its note comes into view, and a se
   });
   expect(pinned.overflows).toBe(true);
   expect(pinned.atEdge).toBe(true);
-  expect(pinned.shadow.startsWith(pinned.surface)).toBe(true);
+  expect.soft(pinned.shadow.startsWith(pinned.surface)).toBe(true);
 
   await save.click();
-  await expect(page.getByText('Preferences saved.')).toBeInViewport();
+  await expect.soft(page.getByText('Preferences saved.')).toBeInViewport();
 });
