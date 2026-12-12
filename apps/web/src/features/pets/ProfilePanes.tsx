@@ -1,27 +1,30 @@
 import { useQuery } from '@tanstack/react-query';
-import { useMemo } from 'react';
+import { useMemo, useRef } from 'react';
 import { isMeal, rankPets } from '../../application/ranking';
+import type { RankedItem } from '../../application/ranking';
 import type { StoredRecord } from '../../application/ports/record-store';
 import type { SnoozeFor } from '../../application/today-service';
 import type { TodayItem } from '../../application/today';
 import { t } from '../../i18n/t';
 import { useSessionStore } from '../../state/session';
-import { Card, Disclosure, EmptyState, SectionHeader } from '../../ui';
+import { Card, EmptyState, SectionHeader } from '../../ui';
 import { CareLists } from '../care/CareLists';
 import { Flow } from '../shared/Flow';
 import type { FlowPlan } from '../shared/Flow';
 import { useHouseholdId } from '../shared/permissions';
 import { useServices } from '../shared/services-context';
 import { useToastStore } from '../shared/toast';
+import { DoneLine, HoldableTask, MoreLink } from '../lists/ShortList';
+import { useTickHold } from '../lists/use-tick-hold';
 import { useNow } from '../shared/use-now';
 import { useWideScreen } from '../shared/use-wide-screen';
 import { PetOverview } from './PetOverview';
-import { TaskRow } from './TaskRow';
 import type { TaskAction } from './TaskRow';
 import { WeightCard } from './WeightCard';
 
-/** "Up next" shows the first few; the Care tab has the day's full list. */
-const UP_NEXT_MAX = 5;
+/** "Up next" shows the first few (3 on a phone, 5 from 860 px); the list page has the rest (Q-B). */
+const UP_NEXT_PHONE = 3;
+const UP_NEXT_WIDE = 5;
 
 /** One pet's tasks, kept fresh by the `today` query key that every local write invalidates. */
 function usePetToday(petId: string) {
@@ -36,19 +39,14 @@ function usePetToday(petId: string) {
     queryFn: () => today.view(householdId, { now: new Date(), tz, userId, petId }),
     enabled: householdId !== '',
   });
-  const act = (item: TodayItem, action: TaskAction) => {
-    if (action === 'done' || action === 'skip') {
-      today
-        .complete(householdId, item, action === 'skip', new Date())
-        .catch(() => show(t('form.saveFailed')));
-    } else {
-      const until: SnoozeFor = action === 'snoozeHour' ? 'hour' : 'tomorrow';
-      today
-        .snooze(householdId, userId, item, until, new Date(), tz)
-        .catch(() => show(t('form.saveFailed')));
-    }
+  /** Snooze runs at once; Done and Skip go through the card's tick hold. */
+  const snooze = (item: TodayItem, action: 'snoozeHour' | 'snoozeTomorrow') => {
+    const until: SnoozeFor = action === 'snoozeHour' ? 'hour' : 'tomorrow';
+    today
+      .snooze(householdId, userId, item, until, new Date(), tz)
+      .catch(() => show(t('form.saveFailed')));
   };
-  return { view: view.data, now, tz, act };
+  return { view: view.data, now, tz, snooze };
 }
 
 const OVERVIEW_PLAN: FlowPlan = {
@@ -64,40 +62,49 @@ const OVERVIEW_PLAN: FlowPlan = {
 };
 
 export function OverviewPane({ pet, onEdit }: { pet: StoredRecord; onEdit: () => void }) {
-  const { view, now, tz, act } = usePetToday(pet.id);
+  const { view, now, tz, snooze } = usePetToday(pet.id);
   const wide = useWideScreen();
-  const open = useMemo(
+  const open = useMemo<RankedItem[]>(
     () =>
       view ? (rankPets([{ id: pet.id, name: '', archived: false }], view, now)[0]?.open ?? []) : [],
     [view, now, pet.id],
   );
+  const card = useRef<HTMLDivElement>(null);
+  const hold = useTickHold(open, card, 'form.saveFailed');
+  const cap = wide ? UP_NEXT_WIDE : UP_NEXT_PHONE;
+  const rows = hold.shown.slice(0, cap);
+  const snoozed = new Map((view?.snoozed ?? []).map((i) => [i.key, i]));
   const upnext = (
-    <Card data-area="upnext">
+    <Card data-area="upnext" ref={card}>
       <div className="sech">
         <h2>{t('task.upNext')}</h2>
       </div>
-      {open.slice(0, UP_NEXT_MAX).map((item) => (
-        <TaskRow
+      {rows.map((item) => (
+        <HoldableTask
           key={item.key}
           item={item}
           status={item.status}
+          held={hold.ticks.get(item.key)}
+          snoozed={snoozed.get(item.key)}
           now={now}
           tz={tz}
-          onAction={(action) => act(item, action)}
+          onAction={(action: TaskAction) =>
+            action === 'done' || action === 'skip'
+              ? void hold.tick(item, action === 'skip', item.petName ?? '')
+              : snooze(item, action)
+          }
         />
       ))}
-      {view && open.length === 0 ? <p className="empty">{t('task.upNextEmpty')}</p> : null}
+      <MoreLink count={hold.shown.length - rows.length} petId={pet.id} />
+      {view && hold.shown.length === 0 ? <p className="empty">{t('task.upNextEmpty')}</p> : null}
     </Card>
   );
-  const details = wide ? (
+  // Details is an open card at every width (INC-petcare-001 Q-Q); on a phone its own button edits.
+  const details = (
     <Card data-area="details">
       <SectionHeader title={t('pet.details')} />
-      <PetOverview pet={pet} onEdit={onEdit} />
+      <PetOverview pet={pet} {...(wide ? { onEdit } : {})} />
     </Card>
-  ) : (
-    <Disclosure title={t('pet.details')} hint={t('pet.detailsHint')}>
-      <PetOverview pet={pet} />
-    </Disclosure>
   );
   const weight = <WeightCard petId={pet.id} />;
   return (
@@ -111,37 +118,64 @@ export function OverviewPane({ pet, onEdit }: { pet: StoredRecord; onEdit: () =>
   );
 }
 
+/** What the Care tab's Today card is built from: open and snoozed rows, and how many are done. */
+interface CareDay {
+  open: RankedItem[];
+  snoozed: TodayItem[];
+  done: number;
+}
+
 export function CarePane({ pet }: { pet: StoredRecord }) {
-  const { view, now, tz, act } = usePetToday(pet.id);
-  const rows = useMemo(() => {
-    if (!view) return [];
+  const { view, now, tz, snooze } = usePetToday(pet.id);
+  const day = useMemo<CareDay>(() => {
+    if (!view) return { open: [], snoozed: [], done: 0 };
     const ranked = rankPets([{ id: pet.id, name: '', archived: false }], view, now)[0]?.open ?? [];
-    return [
-      ...ranked.filter((i) => i.status !== 'soon').map((i) => ({ item: i, status: i.status })),
-      ...view.snoozed.filter((i) => !isMeal(i)).map((item) => ({ item, status: undefined })),
-      ...view.done.filter((i) => !isMeal(i)).map((item) => ({ item, status: undefined })),
-    ];
+    return {
+      open: ranked.filter((i) => i.status !== 'soon'),
+      snoozed: view.snoozed.filter((i) => !isMeal(i)),
+      done: view.done.filter((i) => !isMeal(i)).length,
+    };
   }, [view, now, pet.id]);
-  const doneCount = view?.done.filter((i) => !isMeal(i)).length ?? 0;
+  const card = useRef<HTMLDivElement>(null);
+  const hold = useTickHold(day, card, 'form.saveFailed');
+  const total = day.open.length + day.snoozed.length + day.done;
+  const liveSnoozed = new Map(day.snoozed.map((i) => [i.key, i]));
+  const act = (item: TodayItem, action: TaskAction) =>
+    action === 'done' || action === 'skip'
+      ? void hold.tick(item, action === 'skip', item.petName ?? '')
+      : snooze(item, action);
   const today = (
-    <Card data-area="today">
+    <Card data-area="today" ref={card}>
       <div className="sech">
         <h2>{t('care.today')}</h2>
-        <span className="muted">
-          {t('care.doneCount', { done: doneCount, total: rows.length })}
-        </span>
+        <span className="muted">{t('care.doneCount', { done: day.done, total })}</span>
       </div>
-      {rows.map(({ item, status }) => (
-        <TaskRow
+      {hold.shown.open.map((item) => (
+        <HoldableTask
           key={item.key}
           item={item}
-          {...(status ? { status } : {})}
+          status={item.status}
+          held={hold.ticks.get(item.key)}
+          snoozed={liveSnoozed.get(item.key)}
           now={now}
           tz={tz}
           onAction={(action) => act(item, action)}
         />
       ))}
-      {view && rows.length === 0 ? <EmptyState>{t('care.todayEmpty')}</EmptyState> : null}
+      {hold.shown.snoozed.map((item) => (
+        <HoldableTask
+          key={item.key}
+          item={item}
+          held={undefined}
+          now={now}
+          tz={tz}
+          onAction={(action) => act(item, action)}
+        />
+      ))}
+      <DoneLine count={hold.shown.done} petId={pet.id} />
+      {view && hold.shown.open.length + hold.shown.snoozed.length + hold.shown.done === 0 ? (
+        <EmptyState>{t('care.todayEmpty')}</EmptyState>
+      ) : null}
     </Card>
   );
   return <CareLists pet={pet} today={today} />;
