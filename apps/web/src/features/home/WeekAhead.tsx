@@ -1,5 +1,6 @@
 import type { WeekAhead as Week } from '../../application/week-ahead';
 import { t } from '../../i18n/t';
+import { MoreLink } from '../lists/ShortList';
 import { PetAvatar } from '../shared/PetAvatar';
 import { dateText } from '../shared/when';
 import type { HomePet } from './use-home-data';
@@ -44,7 +45,7 @@ export function WeekAhead({
           })}
         </ul>
       )}
-      {week.more > 0 ? <p className="muted">{t('home.more', { count: week.more })}</p> : null}
+      <MoreLink count={week.more} />
     </div>
   );
 }

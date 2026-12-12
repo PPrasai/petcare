@@ -1,5 +1,8 @@
 import type { StoredRecord } from './ports/record-store';
 
+/** The record a `done` entry is made from: Undo deletes it (INC-petcare-001 Q-M, Q-N). */
+export type DoneRecordType = 'careCompletion' | 'reminderCompletion' | 'medicationDose';
+
 /** One line of a pet's Recent activity (SPEC-petcare-002 P7). */
 export type ActivityEntry = { key: string; at: string; by: string } & (
   | { kind: 'meal'; food: string; quantity?: number; unit?: string }
@@ -7,7 +10,7 @@ export type ActivityEntry = { key: string; at: string; by: string } & (
   | { kind: 'grooming'; tasks: string[]; note: string }
   | { kind: 'medication'; name: string; route?: string; dose?: string }
   | { kind: 'note'; text: string }
-  | { kind: 'done'; title: string; skipped: boolean }
+  | { kind: 'done'; title: string; skipped: boolean; recordType: DoneRecordType }
 );
 
 /** A medication check-off writes a log and a dose together; they are one line, not two. */
@@ -77,6 +80,7 @@ export function buildActivity(all: readonly StoredRecord[], petId: string): Acti
             kind: 'done',
             title: str(byId.get(str(d.routineId))?.data.title),
             skipped: d.skipped === true,
+            recordType: 'careCompletion',
           });
         }
         break;
@@ -89,6 +93,7 @@ export function buildActivity(all: readonly StoredRecord[], petId: string): Acti
             kind: 'done',
             title: str(reminder.data.title),
             skipped: false,
+            recordType: 'reminderCompletion',
           });
         }
         break;
@@ -109,6 +114,7 @@ export function buildActivity(all: readonly StoredRecord[], petId: string): Acti
           kind: 'done',
           title: str(byId.get(str(d.medicationId))?.data.name),
           skipped: d.skipped === true,
+          recordType: 'medicationDose',
         });
         break;
       }

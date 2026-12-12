@@ -36,7 +36,11 @@ export function TaskRow({ item, status, now, tz, onAction }: TaskRowProps) {
         ? whenText(item, status, now, tz)
         : '';
 
+  // Closing the menu hides the item that holds focus, and the browser would drop focus to the page until
+  // the row changes. Focus goes back to the menu's button first; when a done row then loses its menu,
+  // the list's hold moves focus on from there (AC-222, DEF-062).
   const act = (action: TaskAction) => (event: { currentTarget: HTMLElement }) => {
+    event.currentTarget.closest('details')?.querySelector<HTMLElement>('summary')?.focus();
     onAction?.(action);
     closeMenu(event.currentTarget);
   };

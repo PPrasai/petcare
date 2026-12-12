@@ -201,6 +201,18 @@
       "commit": "pr2b-11-s5close worktree, .aeom/evidence/pr2-s5-qa36.txt",
       "precacheBytes": 1302538,
       "entryChunkGzipBytes": 168722
+    },
+    {
+      "slice": "main-6d37401",
+      "commit": "6d37401 (main after #68 and #69), .aeom/evidence/main-6d37401-qa36.txt",
+      "precacheBytes": 1304908,
+      "entryChunkGzipBytes": 169564
+    },
+    {
+      "slice": "inc001",
+      "commit": "7ec40e7 (feat/inc001-lists with main 6d37401 merged), .aeom/evidence/inc001-merged-qa36.txt",
+      "precacheBytes": 1329321,
+      "entryChunkGzipBytes": 169324
     }
   ]
 }
