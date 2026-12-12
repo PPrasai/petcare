@@ -231,6 +231,12 @@
       "commit": "feat/pr3-themes 9e85348 with main bd23239 (INC-001) merged, .aeom/evidence/pr3-main-merge-qa36.txt",
       "precacheBytes": 1335077,
       "entryChunkGzipBytes": 170047
+    },
+    {
+      "slice": "pr3-t3",
+      "commit": "70de448 (T3 Appearance block), .aeom/evidence/pr3-t3-qa36.txt",
+      "precacheBytes": 1336694,
+      "entryChunkGzipBytes": 169788
     }
   ]
 }
