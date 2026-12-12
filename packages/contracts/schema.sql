@@ -1,4 +1,4 @@
--- PetCare Postgres schema (CON-petcare-003 v0.7.0, normative; supersedes CON-petcare-002, expand-only deltas; v0.2.0 adds the DIS-petcare-010 emergency link, scans and replies; v0.3.0 adds the DIS-petcare-013 message board; v0.4.0 adds DIS-petcare-015 seen times; v0.5.0 adds DIS-petcare-016 health links and the passed-away date; v0.7.0 adds the medication link lists). Target: PostgreSQL 17, database "petcare".
+-- PetCare Postgres schema (CON-petcare-003 v0.8.0, normative; supersedes CON-petcare-002, expand-only deltas; v0.2.0 adds the DIS-petcare-010 emergency link, scans and replies; v0.3.0 adds the DIS-petcare-013 message board; v0.4.0 adds DIS-petcare-015 seen times; v0.5.0 adds DIS-petcare-016 health links and the passed-away date; v0.7.0 adds the medication link lists; v0.8.0 widens the theme preference). Target: PostgreSQL 17, database "petcare".
 -- Implementation expresses this in Drizzle (apps/api/src/db/schema/*.ts); the generated migration must produce
 -- an equivalent schema (checked by the schema-diff test, SPEC §5). Better Auth's own tables (user, session,
 -- account, verification) are created by its Drizzle adapter schema and are NOT redefined here; "user".id is text.
@@ -43,7 +43,7 @@ CREATE TABLE user_preferences (
   time_zone               text NOT NULL DEFAULT 'UTC',
   date_format             text NOT NULL DEFAULT 'iso' CHECK (date_format IN ('iso','dmy','mdy')),
   currency                text NOT NULL DEFAULT 'USD' CHECK (currency ~ '^[A-Z]{3}$'),
-  theme                   text NOT NULL DEFAULT 'system' CHECK (theme IN ('system','light','dark')),
+  theme                   text NOT NULL DEFAULT 'time' CHECK (theme IN ('time','system','light','dawn','dusk','dark')),
   lead_vaccination_min    integer NOT NULL DEFAULT 10080 CHECK (lead_vaccination_min BETWEEN 0 AND 43200),  -- 7 days
   lead_medication_min     integer NOT NULL DEFAULT 0     CHECK (lead_medication_min BETWEEN 0 AND 1440),
   lead_routine_min        integer NOT NULL DEFAULT 0     CHECK (lead_routine_min BETWEEN 0 AND 1440),

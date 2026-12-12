@@ -29,9 +29,17 @@ export class AccountService {
   /**
    * Offline first: the preferences are written to the device and take effect at once; the server
    * save is queued and retried (`flush`) until it succeeds. Invalid input never leaves the app.
-   * In the demo they stay on the device and nothing is queued.
+   * In the demo they stay on the device and nothing is queued. `sets` names the fields the caller
+   * chose itself (a theme tap sets `theme`); a written save empties the unread list.
    */
-  async savePreferences(input: Preferences): Promise<PreferencesSaved> {
+  async savePreferences(
+    input: Preferences,
+    sets: readonly (keyof Preferences)[] = [],
+  ): Promise<PreferencesSaved> {
+    // A save replaces the whole object on the server, so it must not carry a default in place of a
+    // value this bundle could not read (SPEC-petcare-003 5.11.2): nothing is written or sent.
+    if (this.device.unread().some((field) => !(sets as readonly string[]).includes(field)))
+      throw new AccountError('outdated');
     const preferences = preferencesSchema.parse(input);
     if (!isKnownTimeZone(preferences.timeZone)) throw new AccountError('invalid');
     const local = this.device.localOnly();

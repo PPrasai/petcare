@@ -12,7 +12,20 @@ export const WIDTHS = [
   { w: 900, h: 720, touch: false },
   { w: 1280, h: 720, touch: false },
 ] as const;
-export const THEMES = ['light', 'dark'] as const;
+/** The looks the a11y matrix and the review shots run in (SPEC-petcare-003 §5.11.1). */
+export const A11Y_THEMES = ['light', 'dark', 'dawn', 'dusk'] as const;
+/** The looks the layout specs run in: layout cannot depend on the look (T1-1). */
+export const LAYOUT_THEMES = ['light', 'dark'] as const;
+
+/** The device scheme a cell's look is shown on: dawn is a light look, dusk a dark one. */
+export function cellScheme(theme: Theme): 'light' | 'dark' {
+  return theme === 'dark' || theme === 'dusk' ? 'dark' : 'light';
+}
+
+/** The theme mode a cell pins: light and dark follow the device (`system`); dawn and dusk are chosen. */
+export function cellMode(theme: Theme): 'system' | 'dawn' | 'dusk' {
+  return theme === 'dawn' || theme === 'dusk' ? theme : 'system';
+}
 
 export interface Size {
   w: number;
@@ -20,7 +33,7 @@ export interface Size {
   touch: boolean;
 }
 export type Width = (typeof WIDTHS)[number];
-export type Theme = (typeof THEMES)[number];
+export type Theme = (typeof A11Y_THEMES)[number];
 export interface Cell {
   width: Size;
   theme: Theme;
@@ -29,12 +42,16 @@ export interface Cell {
 }
 
 /**
- * Declares one test per width and theme. A failure names its cell. The theme comes from
- * `prefers-color-scheme`, with the user's Theme preference left at System.
+ * Declares one test per width and theme. A failure names its cell. A cell pins its theme mode
+ * (`cellMode`) on the device scheme of its look (`cellScheme`), so the clock never picks the look.
  */
-export function forEachCell(title: string, fn: (cell: Cell, browser: Browser) => Promise<void>) {
+export function forEachCell(
+  title: string,
+  fn: (cell: Cell, browser: Browser) => Promise<void>,
+  themes: readonly Theme[] = A11Y_THEMES,
+) {
   for (const width of WIDTHS) {
-    for (const theme of THEMES) {
+    for (const theme of themes) {
       const cell: Cell = { width, theme, label: `${width.w}/${theme}` };
       test(`${title} @${cell.label}`, async ({ browser }) => {
         test.setTimeout(900_000);
@@ -67,19 +84,19 @@ export async function open(
   const context = await browser.newContext({
     viewport: { width: cell.width.w, height: cell.width.h },
     hasTouch: cell.width.touch,
-    colorScheme: cell.theme,
+    colorScheme: cellScheme(cell.theme),
     reducedMotion: 'reduce',
     baseURL: appBaseURL(),
     ...(options.fixedTime ? { timezoneId: 'UTC', locale: 'en-US' } : {}),
   });
   if (options.fixedTime) await context.clock.setFixedTime(new Date(options.fixedTime));
-  await context.addInitScript(() => {
+  await context.addInitScript((mode) => {
     try {
-      localStorage.setItem('petcare-theme', 'system');
+      localStorage.setItem('petcare-theme', mode);
     } catch {
-      // No storage: the default is System anyway.
+      // No storage: the mode of the account decides.
     }
-  });
+  }, cellMode(cell.theme));
   // A click that cannot land fails after 15 s and names its screen, not after the whole test.
   context.setDefaultTimeout(15_000);
   // A trace of the walk, saved only when a state in it fails (see walkScreens).
@@ -98,17 +115,55 @@ export async function open(
   page.on('framenavigated', (frame) => {
     if (frame === page.mainFrame()) note('framenavigated', frame.url());
   });
-  await page.emulateMedia({ colorScheme: cell.theme, reducedMotion: 'reduce' });
+  await page.emulateMedia({ colorScheme: cellScheme(cell.theme), reducedMotion: 'reduce' });
   return { context, page, net };
 }
 
-export async function startSession(page: Page, session: Session) {
+/**
+ * Sets the signed-in account's theme mode and proves the page shows `look` (SPEC-petcare-003 §5.11.1).
+ * Right after sign-up the app adopts the device time zone and saves the whole preferences object; a PUT
+ * made before that settles can be overwritten, so the helper waits for the adoption first.
+ */
+export async function setAccountTheme(page: Page, mode: string, look: string) {
+  // 1. The time-zone adoption has settled (at once on a UTC host).
+  const zone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+  // Each read reports what it got, so a failure names the status, error or delay it saw (DEF-057).
+  await expect
+    .poll(async () => {
+      const started = Date.now();
+      try {
+        const response = await page.request.get('/api/me', { timeout: 4_000 });
+        if (!response.ok()) return `HTTP ${response.status()} after ${Date.now() - started} ms`;
+        return (await response.json()).preferences.timeZone;
+      } catch (error) {
+        return `${String(error).split('\n')[0]} after ${Date.now() - started} ms`;
+      }
+    })
+    .toBe(zone);
+  // 2. The device holds no waiting copy that a later start would send again.
+  await page.goto('/settings');
+  await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
+  await expect(page.getByText('Saved on this device. Will sync when online.')).toHaveCount(0);
+  // 3. Save the mode on the account.
+  const me = await (await page.request.get('/api/me')).json();
+  const put = await page.request.put('/api/me/preferences', {
+    headers: { origin: appBaseURL() },
+    data: { ...me.preferences, theme: mode },
+  });
+  expect([put.status(), await put.text()]).toEqual([200, expect.anything()]);
+  // 4. Start applies the account's theme.
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', look);
+}
+
+export async function startSession(page: Page, session: Session, theme: Theme = 'light') {
   if (session === 'demo') {
     await page.goto('/sign-in');
     await page.getByRole('button', { name: 'Try the demo' }).click();
     await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
   } else if (session === 'account') {
     await signUp(page, 'matrix');
+    await setAccountTheme(page, cellMode(theme), theme);
   }
 }
 
@@ -158,7 +213,7 @@ export async function walkScreens(
     const { context, page, net } = await open(browser, cell, options);
     const before = problems.length;
     try {
-      await startSession(page, session);
+      await startSession(page, session, cell.theme);
       for (const screen of screens) {
         net.current = screen.id;
         try {

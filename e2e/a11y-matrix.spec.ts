@@ -1,7 +1,19 @@
+import { mkdir, writeFile } from 'node:fs/promises';
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from './support/test';
 import { expect, test } from './support/test';
-import { forEachCell, walkScreens } from './support/matrix';
+import {
+  A11Y_THEMES,
+  WIDTHS,
+  cellMode,
+  cellScheme,
+  forEachCell,
+  open,
+  setAccountTheme,
+  walkScreens,
+} from './support/matrix';
+import type { Cell } from './support/matrix';
+import { signUp } from './support/app';
 import { healthWithContacts, leaveStoredStack } from './support/controls';
 
 // QA-39 (and the per-screen part of QA-09): axe on every screen state in support/screens.ts, at
@@ -86,6 +98,60 @@ forEachCell('axe', (cell, browser) =>
     ];
   }),
 );
+
+// SPEC-petcare-003 §5.11.2 T1-7 (UQ-12): a cell is what its name says. Each look is opened on the device scheme
+// of its look, signed out and signed in, at a time of day that Time of day would give another look.
+test.describe('T1-7: a cell named for each of the four looks shows that look on its device scheme', () => {
+  for (const theme of A11Y_THEMES) {
+    test(`@390/${theme}`, async ({ browser }) => {
+      const cell: Cell = { width: WIDTHS[0], theme, label: `390/${theme}` };
+      // 23:00 for the light looks, 12:00 for the dark ones: never the look the clock would pick.
+      const hour = cellScheme(theme) === 'light' ? '23' : '12';
+      const { context, page, net } = await open(browser, cell, {
+        fixedTime: `2026-12-08T${hour}:00:00Z`,
+      });
+      // open() starts a trace on the context; keep it, with the network log and Chromium's own
+      // performance trace (what the page's main thread ran), when this test fails (DEF-059).
+      const chromium = browser.browserType().name() === 'chromium';
+      if (chromium) await browser.startTracing(page, { screenshots: true });
+      let failed = true;
+      try {
+        await page.goto('/sign-in');
+        await expect(page.getByRole('button', { name: 'Try the demo' })).toBeVisible();
+        for (const where of ['signed out', 'signed in']) {
+          if (where === 'signed in') {
+            await signUp(page, 'cells');
+            await setAccountTheme(page, cellMode(theme), theme);
+          }
+          await expect(page.locator('html'), `${cell.label} ${where}`).toHaveAttribute(
+            'data-theme',
+            theme,
+          );
+          const dark = await page.evaluate(
+            () => matchMedia('(prefers-color-scheme: dark)').matches,
+          );
+          expect(dark ? 'dark' : 'light', `${cell.label} ${where}: the device scheme`).toBe(
+            cellScheme(theme),
+          );
+        }
+        failed = false;
+      } finally {
+        const base = `test-results/T1-7-${cell.label.replace('/', '-')}-${test.info().repeatEachIndex}`;
+        const performance = chromium ? await browser.stopTracing().catch(() => null) : null;
+        if (failed) {
+          await mkdir('test-results', { recursive: true });
+          await writeFile(`${base}-net.txt`, `${net.lines.join('\n')}\n`).catch(() => undefined);
+          if (performance)
+            await writeFile(`${base}-performance.json`, performance).catch(() => undefined);
+        }
+        await context.tracing
+          .stop(failed ? { path: `${base}-trace.zip` } : undefined)
+          .catch(() => undefined);
+        await context.close();
+      }
+    });
+  }
+});
 
 // SPEC-petcare-003 5.10.3 S2-15 (UQ-09, UQ-18): the unsaved-form notice is a status, like the update banner, and its
 // buttons are named by their visible text. The no-count rule of its text is check-i18n's (QA-59).

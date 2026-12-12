@@ -4,6 +4,7 @@ import type { BrowserContext, Page } from './support/test';
 import { expectedTracks } from './support/desktop-layouts';
 import { addPet, signUp } from './support/app';
 import { appBaseURL } from './support/base-url';
+import { setAccountTheme } from './support/matrix';
 
 // QA-43: the sidebar's contents, width default, collapse, remembered choice, blocked storage,
 // keyboard, accessible names and axe; and no sidebar at 820 px (SPEC-petcare-004 5.4).
@@ -13,9 +14,21 @@ const toggle = (page: Page) => side(page).getByRole('button', { name: /sidebar$/
 const width = async (page: Page) => Math.round((await side(page).boundingBox())?.width ?? 0);
 const NAV = ['Home', 'Expenses', 'Emergency', 'Household', 'Contacts', 'Settings'];
 
-async function account(page: Page, w: number, h = 720) {
+async function account(page: Page, w: number, h = 720, pin = false) {
   await page.setViewportSize({ width: w, height: h });
   await signUp(page, 'sidebar');
+  // axe (QA-43) runs on a pinned look, never on whatever Time of day gives (SPEC-petcare-003 §5.11.1).
+  if (pin) {
+    await page.context().addInitScript(() => {
+      try {
+        localStorage.setItem('petcare-theme', 'system');
+      } catch {
+        // No storage: the account's mode decides.
+      }
+    });
+    await setAccountTheme(page, 'system', 'light');
+    await page.goto('/');
+  }
   await addPet(page, 'Momo');
   await addPet(page, 'Biralo');
   await page.getByRole('link', { name: 'Home', exact: true }).click();
@@ -179,7 +192,7 @@ test('with storage blocked the default applies and nothing throws', async ({ bro
 });
 
 test('axe finds nothing serious in the sidebar, open or collapsed', async ({ page }) => {
-  await account(page, 1280);
+  await account(page, 1280, 720, true);
   for (const state of ['expanded', 'collapsed']) {
     await expect(app(page)).toHaveAttribute('data-sidebar', state);
     const results = await new AxeBuilder({ page })

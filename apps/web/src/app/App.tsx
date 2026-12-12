@@ -5,12 +5,12 @@ import { ServicesProvider } from '../features/shared/services-context';
 import { useUiPreferences } from '../state/ui-preferences';
 import type { Runtime } from './runtime';
 import { router } from './router';
-import { useThemeAttribute } from './theme';
+import { useThemeRuntime } from './theme-runtime';
 
 /** Providers: services, Query, router, and the theme attribute on <html>. */
 export function App({ runtime }: { runtime: Runtime }) {
   const theme = useUiPreferences((s) => s.theme);
-  useThemeAttribute(theme);
+  useThemeRuntime(theme);
 
   return (
     <CrashBoundary>

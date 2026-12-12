@@ -1,6 +1,7 @@
 import { expect, test } from './support/test';
 import { addPet, signUp, waitSynced } from './support/app';
 import { segment, segmentGroup } from './support/controls';
+import { setAccountTheme } from './support/matrix';
 
 // CAP-19 / CAP-20 / CAP-08 / CAP-02: preferences, calendar link, sign-in methods, export, delete.
 test('a user changes preferences, links a calendar, exports data and deletes the account', async ({
@@ -73,24 +74,35 @@ test('a user changes preferences, links a calendar, exports data and deletes the
   expect(again.status()).toBe(401);
 });
 
-// AC-039 (RACC-10): the theme follows the device until a manual choice is made, and the choice holds.
-test('the theme follows the device until a choice is made in Settings, and the choice holds after a reload', async ({
+// AC-039 (RACC-10, amended PF-2): Match my device follows the device until a look is chosen, and the choice holds.
+// The default is Time of day, so the test pins the mode `system` first (SPEC-petcare-003 §5.11 rule 3).
+test('Match my device follows the device until a look is chosen in Settings, and the choice holds after a reload', async ({
   page,
 }) => {
   const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  // The look's --bg (SPEC-petcare-004 5.3.1). A change of look fades (SPEC-petcare-003 5.11.3), so a sample taken
+  // while the attribute has changed but the colour has not finished is a mid-fade colour (DEF-055): each sample
+  // waits first for the settled value itself, then reads it.
+  const light = 'rgb(242, 241, 239)';
+  const dark = 'rgb(20, 22, 28)';
+  const settledOn = async (colour: string) => {
+    await expect(page.locator('body')).toHaveCSS('background-color', colour);
+    return background();
+  };
   await page.emulateMedia({ colorScheme: 'light' });
   await signUp(page, 'theme');
+  await setAccountTheme(page, 'system', 'light');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-  const lightBackground = await background();
+  const lightBackground = await settledOn(light);
 
   await page.emulateMedia({ colorScheme: 'dark' });
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  await expect.poll(background).not.toBe(lightBackground);
-  const darkBackground = await background();
+  const darkBackground = await settledOn(dark);
+  expect(darkBackground).not.toBe(lightBackground);
 
   await page.emulateMedia({ colorScheme: 'light' });
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-  await expect.poll(background).toBe(lightBackground);
+  await settledOn(light);
 
   // A manual choice: Dark, with the device on light.
   await page.getByRole('link', { name: 'Settings' }).first().click();
@@ -98,10 +110,10 @@ test('the theme follows the device until a choice is made in Settings, and the c
   await page.getByRole('button', { name: 'Save preferences' }).click();
   await expect(page.getByText('Preferences saved.')).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  await expect.poll(background).toBe(darkBackground);
+  await settledOn(darkBackground);
 
   await page.reload();
   await expect(page.getByLabel('Theme')).toHaveValue('dark');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  await expect.poll(background).toBe(darkBackground);
+  await settledOn(darkBackground);
 });

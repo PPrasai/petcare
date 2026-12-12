@@ -12,6 +12,7 @@
   --warn: #8a5a12;
   --bad: #b0352f;
   --r: 10px;
+  --dur-theme: 400ms;
   --sunk: #eae8e4;
   --scrim: rgba(29, 34, 48, 0.36);
   --sbw: 236px;
@@ -20,7 +21,7 @@
   --fb: 'Hanken Grotesk', 'Hanken Grotesk Fallback', system-ui, sans-serif;
 }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) {
+  :root:not([data-theme]) {
     --bg: #14161c;
     --surface: #1c1f27;
     --line: #2b2f3a;
@@ -53,5 +54,41 @@
   --sunk: #171920;
   --scrim: rgba(0, 0, 0, 0.55);
   --halo-glow: 0 0 3px 1px color-mix(in srgb, var(--warn) 75%, transparent);
+  color-scheme: dark;
+}
+/* Dawn: light's family warmed to apricot. Same keys as the dark block, no layout key (SPEC-petcare-004 5.3.1). */
+:root[data-theme='dawn'] {
+  --bg: #f7e6cc;
+  --surface: #fdf5e9;
+  --line: #ead6b8;
+  --line-strong: #8a7860;
+  --ink: #2a2017;
+  --muted: #685a49;
+  --accent: #3a55a3;
+  --on-accent: #ffffff;
+  --ok: #26683f;
+  --warn: #85520c;
+  --bad: #ab302a;
+  --sunk: #f0dcbe;
+  --scrim: rgba(42, 32, 23, 0.36);
+  --halo-glow: 0 0 3px 1px color-mix(in srgb, #b86f0a 40%, transparent);
+  color-scheme: light;
+}
+/* Dusk: dark's family on a clear navy ground. */
+:root[data-theme='dusk'] {
+  --bg: #152039;
+  --surface: #1c2949;
+  --line: #2c3a63;
+  --line-strong: #7284b0;
+  --ink: #e9edf7;
+  --muted: #a3adc8;
+  --accent: #9cb4f7;
+  --on-accent: #0e1426;
+  --ok: #6cc895;
+  --warn: #e8b25e;
+  --bad: #f48b82;
+  --sunk: #111a30;
+  --scrim: rgba(4, 8, 20, 0.55);
+  --halo-glow: 0 0 3px 1px color-mix(in srgb, #f5c870 75%, transparent);
   color-scheme: dark;
 }

@@ -73,7 +73,7 @@ export const userPreferences = pgTable(
     timeZone: text('time_zone').notNull().default('UTC'),
     dateFormat: text('date_format').notNull().default('iso'),
     currency: text('currency').notNull().default('USD'),
-    theme: text('theme').notNull().default('system'),
+    theme: text('theme').notNull().default('time'),
     leadVaccinationMin: integer('lead_vaccination_min').notNull().default(10080),
     leadMedicationMin: integer('lead_medication_min').notNull().default(0),
     leadRoutineMin: integer('lead_routine_min').notNull().default(0),
@@ -92,7 +92,10 @@ export const userPreferences = pgTable(
     check('user_preferences_temperature_unit_check', sql`${t.temperatureUnit} IN ('c','f')`),
     check('user_preferences_date_format_check', sql`${t.dateFormat} IN ('iso','dmy','mdy')`),
     check('user_preferences_currency_check', sql`${t.currency} ~ '^[A-Z]{3}$'`),
-    check('user_preferences_theme_check', sql`${t.theme} IN ('system','light','dark')`),
+    check(
+      'user_preferences_theme_check',
+      sql`${t.theme} IN ('time','system','light','dawn','dusk','dark')`,
+    ),
     check(
       'user_preferences_lead_vaccination_min_check',
       sql`${t.leadVaccinationMin} BETWEEN 0 AND 43200`,
