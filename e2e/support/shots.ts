@@ -90,9 +90,7 @@ if (PR3_OUT) {
           },
           // 820 is not a matrix width, so the default filter matched no state and the cell took no
           // shots. Below 860 px the layout is the phone's: walk the states the 390 cell walks.
-          width.w === 820
-            ? { include: (s) => (s.widths ?? [390, 900, 1280]).includes(390) }
-            : {},
+          width.w === 820 ? { include: (s) => (s.widths ?? [390, 900, 1280]).includes(390) } : {},
         );
       });
     }
