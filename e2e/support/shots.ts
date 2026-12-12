@@ -55,6 +55,47 @@ for (const theme of A11Y_THEMES) {
   });
 }
 
+// PR 3 evidence (SPEC-petcare-003 5.11.7): with PR3_SHOTS_OUT set, only the four review screens are taken, at
+// 390, 820 and 1280, in the four looks, as viewport shots named pr3-<name>-<width>-<look>.png in that folder.
+const PR3_OUT = process.env.PR3_SHOTS_OUT;
+const PR3_SCREENS: Record<string, string> = {
+  'S-10 lost and news': 'home-lost-news',
+  'S-11 passed away': 'passed-halo',
+  'S-33 news': 'emergency',
+  'S-25 appearance choose': 'settings-appearance',
+};
+const PR3_SIZES = [
+  { w: 390, h: 844, touch: true },
+  { w: 820, h: 1180, touch: true },
+  { w: 1280, h: 800, touch: false },
+] as const;
+if (PR3_OUT) {
+  for (const width of PR3_SIZES) {
+    for (const theme of A11Y_THEMES) {
+      const cell: Cell = { width, theme, label: `${width.w}/${theme}` };
+      test(`pr3 shots @${cell.label}`, async ({ browser }) => {
+        test.setTimeout(900_000);
+        mkdirSync(PR3_OUT, { recursive: true });
+        await walkScreens(
+          cell,
+          browser,
+          async (page, screen) => {
+            const name = PR3_SCREENS[screen.id];
+            if (!name) return [];
+            await page.evaluate(() => document.fonts.ready);
+            await page.screenshot({
+              path: `${PR3_OUT}/pr3-${name}-${width.w}-${theme}.png`,
+            });
+            return [];
+          },
+          // `S-11 lost` is walked, not shot: its ready step makes the pet that the next states need.
+          { include: (s) => s.id in PR3_SCREENS || s.id === 'S-11 lost' },
+        );
+      });
+    }
+  }
+}
+
 test.afterAll(() => {
   const ids = [...new Set(taken.map((s) => s.id))];
   const rows = ids.map((id) => {
