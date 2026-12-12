@@ -1,6 +1,6 @@
 import { PUSH_TYPES, isKnownTimeZone, preferencesSchema } from '@petcare/domain';
 import type { Preferences } from '@petcare/domain';
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { AccountError } from '../../application/ports/account-api';
 import { t } from '../../i18n/t';
@@ -50,6 +50,12 @@ export function PreferencesPanel() {
   const saved = useSessionStore((s) => s.preferences);
   const [draft, setDraft] = useState<Preferences>(saved);
   const [note, setNote] = useState<{ tone: 'info' | 'warn'; text: string } | null>(null);
+  // From 860 px the form scrolls inside its card with Save pinned to the bottom edge, so the note
+  // under the button can be out of view after a save. Each new note is brought into view (DEF-064).
+  const noteRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    noteRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [note]);
   const [busy, setBusy] = useState(false);
   const set = (patch: Partial<Preferences>) => setDraft({ ...draft, ...patch });
 
@@ -196,7 +202,11 @@ export function PreferencesPanel() {
         <Button type="submit" disabled={busy}>
           {t('settings.prefs.save')}
         </Button>
-        {note ? <Banner tone={note.tone}>{note.text}</Banner> : null}
+        {note ? (
+          <Banner ref={noteRef} tone={note.tone}>
+            {note.text}
+          </Banner>
+        ) : null}
       </form>
     </Card>
   );

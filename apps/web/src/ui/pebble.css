@@ -1054,8 +1054,17 @@
     font-size: 14px;
   }
   /* A segmented field (SPEC-petcare-003 5.10.6): the group sits under its label; an unknown value shows as a muted Other */
+  /* SPEC-petcare-004 5.7.4: the group wraps inside its field rather than breaking a label (DEF-065).
+     The radius is a pill on one row and a rounded box on two. */
   .fld .seg {
     align-self: flex-start;
+    display: flex;
+    flex-wrap: wrap;
+    max-width: 100%;
+    border-radius: 25px;
+  }
+  .fld .seg button {
+    white-space: nowrap;
   }
   .fld .seg button[aria-disabled='true'] {
     cursor: default;
@@ -3465,9 +3474,11 @@
 }
 /* Settings, Sync, Emergency, the wizard, sign-in and public pages (SPEC-petcare-004 D4). */
 @container app (min-width: 860px) {
+  /* The save row is a sticky panel footer (S-25): the card's surface sits behind it, as in the drawer (DEF-064). */
   .two[data-layout='settings'] [data-area='prefs'] form > button[type='submit'] {
     position: sticky;
     bottom: 0;
+    box-shadow: 0 0 0 12px var(--surface);
   }
   /* Room above the hero inside the card's scroll box, so the passed-away halo (4 px over) is not clipped. */
   .two[data-layout='emergency'] [data-area='card'] > .emhero {
