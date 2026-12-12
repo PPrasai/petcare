@@ -61,10 +61,30 @@ const mount = () =>
 
 const toggle = () => screen.getByRole('switch', { name: 'Calendar feed' });
 
+describe('CalendarRow while the feed state loads (DEF-051)', () => {
+  it('keeps the switch busy and disabled until the feed state is known', async () => {
+    let answer: (v: { exists: boolean }) => void = () => {};
+    account.calendarLink.mockImplementationOnce(
+      () => new Promise<{ exists: boolean }>((resolve) => (answer = resolve)),
+    );
+    mount();
+    const sw = (await screen.findByRole('switch')) as HTMLButtonElement;
+    // An "off" that is only the loading state must not be tappable: a tap would act on the wrong state.
+    expect(sw.disabled).toBe(true);
+    expect(sw.getAttribute('aria-busy')).toBe('true');
+    act(() => answer({ exists: true }));
+    await waitFor(() => expect(sw.disabled).toBe(false));
+    expect(sw.getAttribute('aria-checked')).toBe('true');
+    expect(sw.getAttribute('aria-busy')).toBeNull();
+  });
+});
+
 describe('CalendarRow focus return (DEF-034)', () => {
   it('gives focus back to the switch when the link sheet closes', async () => {
     mount();
     const sw = await screen.findByRole('switch');
+    // The switch waits for the feed state (DEF-051).
+    await waitFor(() => expect((sw as HTMLButtonElement).disabled).toBe(false));
     sw.focus();
     fireEvent.click(sw);
     const dialog = await waitFor(() => {
@@ -114,6 +134,8 @@ describe('CalendarRow focus return (DEF-034)', () => {
     ])('leaves the switch focused after %s (DEF-035)', async (_name, button) => {
       mount();
       const sw = await screen.findByRole('switch');
+      // The switch waits for the feed state (DEF-051).
+      await waitFor(() => expect((sw as HTMLButtonElement).disabled).toBe(false));
       sw.focus();
       fireEvent.click(sw);
       await waitFor(() => expect(document.querySelector('dialog[open]')).not.toBeNull());

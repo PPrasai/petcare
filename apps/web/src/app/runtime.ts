@@ -411,9 +411,10 @@ export function createRuntime(deps: RuntimeDeps = {}): Runtime {
     const waiting = await readJson(PENDING_PREFERENCES_KEY);
     if (waiting) {
       if (useUiPreferences.getState().theme !== waiting.theme) skipNextThemeFade();
-      applyPreferences(waiting);
-      // The waiting copy has a value for every field and replaces the server's whole object.
+      // The waiting copy has a value for every field and replaces the server's whole object; the
+      // list is emptied first so the offline copy applyPreferences stores does not keep it.
       state.setPreferencesUnread([]);
+      applyPreferences(waiting);
       state.setPreferencesPending(true);
     } else {
       if (!state.preferencesUnread.includes('theme')) applyThemeAtStart(state.preferences.theme);
@@ -427,7 +428,9 @@ export function createRuntime(deps: RuntimeDeps = {}): Runtime {
         } catch {
           // Without storage the check repeats next time; it only ever changes an untouched default.
         }
-        const next = adopted ? null : adoptDeviceTimeZone(state.preferences, []);
+        const next = adopted
+          ? null
+          : adoptDeviceTimeZone(state.preferences, state.preferencesUnread);
         if (next) await services.account.savePreferences(next);
       }
     }

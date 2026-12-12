@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto';
 import { DEFAULT_PREFERENCES } from '@petcare/domain';
 import type { Preferences } from '@petcare/domain';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AccountService } from '../application/account-service';
 import { AuthError } from '../application/ports/auth-api';
 import type { AuthApi, MeSnapshot } from '../application/ports/auth-api';
 import { NetworkError } from '../application/ports/remote-api';
@@ -99,6 +100,25 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/**
+ * The runtime's own end point for a start: `resumePreferences` ends with `flush()` on every branch,
+ * and a save it makes flushes first. Wait until every flush call since `spy` was last cleared has
+ * finished and no new one has begun, so an absence assertion cannot pass before a late write.
+ */
+function watchFlush() {
+  return vi.spyOn(AccountService.prototype, 'flush');
+}
+async function settled(spy: ReturnType<typeof watchFlush>) {
+  await vi.waitFor(() => expect(spy).toHaveBeenCalled());
+  let seen = -1;
+  while (seen !== spy.mock.results.length) {
+    seen = spy.mock.results.length;
+    await Promise.all(spy.mock.results.map((r) => r.value as Promise<boolean>));
+    // Let the code that was awaiting the flush run on to its next step (a later flush call).
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  }
+}
+
 async function signedIn(me: AuthApi['me'] = () => Promise.resolve(ME)) {
   const runtime = createRuntime({ auth: auth(me), remote: offlineRemote });
   await runtime.bootstrap();
@@ -191,6 +211,7 @@ describe('time zone of a new account', () => {
   };
 
   it('sets the device zone once while the stored zone is still the untouched default', async () => {
+    const flush = watchFlush();
     pretendZone('Europe/Paris');
     online = true;
     const runtime = await signedIn();
@@ -205,19 +226,21 @@ describe('time zone of a new account', () => {
       timeZone: 'UTC',
     });
     puts.length = 0;
+    flush.mockClear();
     const again = createRuntime({ auth: auth(() => Promise.resolve(ME)), remote: offlineRemote });
     await again.bootstrap();
-    await new Promise((r) => setTimeout(r, 50));
+    await settled(flush);
     expect(puts).toHaveLength(0);
     await again.services.session.signOut();
   });
 
   it('leaves an account that already changed something alone', async () => {
+    const flush = watchFlush();
     pretendZone('Europe/Paris');
     online = true;
     const changed = { ...ME, preferences: { ...DEFAULT_PREFERENCES, weightUnit: 'lb' as const } };
     const runtime = await signedIn(() => Promise.resolve(changed));
-    await new Promise((r) => setTimeout(r, 50));
+    await settled(flush);
     expect(useSessionStore.getState().preferences.timeZone).toBe('UTC');
     expect(puts).toHaveLength(0);
     await runtime.services.session.signOut();
@@ -245,6 +268,7 @@ describe('tolerant reads of the account preferences', () => {
   };
 
   it("T1-4: a signed-in start with unread fields sends no PUT and leaves the device's theme mode alone", async () => {
+    const flush = watchFlush();
     pretendZone('Asia/Kathmandu');
     online = true;
     useUiPreferences.getState().setTheme('light');
@@ -255,7 +279,7 @@ describe('tolerant reads of the account preferences', () => {
       preferencesUnread: unread,
     };
     const runtime = await signedIn(() => Promise.resolve(partial));
-    await new Promise((r) => setTimeout(r, 80));
+    await settled(flush);
     expect(puts).toHaveLength(0);
     expect(useUiPreferences.getState().theme).toBe('light');
     expect(storage.getItem('petcare-theme')).toBe('light');
@@ -266,8 +290,9 @@ describe('tolerant reads of the account preferences', () => {
     await runtime.services.session.signOut();
   });
 
-  it('T1-4: readJson reads a demo copy with an unread field as null', async () => {
+  it('T1-4: readJson reads a device or waiting copy with an unread field as null, and the demo keeps what it can read', async () => {
     // The waiting copy and the device copy go through readJson: with an unread field they read as null.
+    const flush = watchFlush();
     pretendZone('UTC');
     online = true;
     await seedSetting('u-runtime', 'preferencesPending', {
@@ -276,7 +301,7 @@ describe('tolerant reads of the account preferences', () => {
       dateFormat: 'ymd',
     });
     const runtime = await signedIn();
-    await new Promise((r) => setTimeout(r, 80));
+    await settled(flush);
     expect(puts).toHaveLength(0);
     expect(useSessionStore.getState().preferences.weightUnit).toBe('kg');
     expect(useSessionStore.getState().preferencesPending).toBe(false);
@@ -306,6 +331,22 @@ describe('tolerant reads of the account preferences', () => {
     await again.services.session.exitDemo();
   });
 
+  it('F5: a restored waiting save empties the unread list in the offline copy of the session', async () => {
+    const flush = watchFlush();
+    await seedSetting('u-runtime', 'preferencesPending', {
+      ...DEFAULT_PREFERENCES,
+      currency: 'EUR',
+    });
+    const stale = { ...ME, preferences: DEFAULT_PREFERENCES, preferencesUnread: ['theme'] };
+    const runtime = await signedIn(() => Promise.resolve(stale));
+    await settled(flush);
+    expect(useSessionStore.getState().preferencesUnread).toEqual([]);
+    const remembered = JSON.parse(storage.getItem('petcare-last-session') ?? '{}') as MeSnapshot;
+    expect(remembered.preferences.currency).toBe('EUR');
+    expect(remembered.preferencesUnread).toEqual([]);
+    await runtime.services.session.signOut();
+  });
+
   it("T1-5: at sign-in and start the account's theme becomes the device's, unless a save is waiting", async () => {
     const dusk = { ...ME, preferences: { ...DEFAULT_PREFERENCES, theme: 'dusk' as const } };
 
@@ -329,6 +370,7 @@ describe('tolerant reads of the account preferences', () => {
     await second.services.session.signOut();
 
     // With a save waiting, the waiting theme wins.
+    const flush = watchFlush();
     useUiPreferences.getState().setTheme('light');
     await seedSetting('u-runtime', 'preferencesPending', {
       ...DEFAULT_PREFERENCES,
@@ -336,8 +378,7 @@ describe('tolerant reads of the account preferences', () => {
     });
     const third = createRuntime({ auth: auth(() => Promise.resolve(dusk)), remote: offlineRemote });
     await third.bootstrap();
-    await vi.waitFor(() => expect(useUiPreferences.getState().theme).toBe('dark'));
-    await new Promise((r) => setTimeout(r, 50));
+    await settled(flush);
     expect(useUiPreferences.getState().theme).toBe('dark');
     await third.services.session.signOut();
   });

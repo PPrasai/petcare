@@ -176,6 +176,37 @@
       "commit": "10403e5",
       "precacheBytes": 1254967,
       "entryChunkGzipBytes": 165824
+    },
+    {
+      "slice": "pr2-s2",
+      "commit": "0bf3602",
+      "precacheBytes": 1284512,
+      "entryChunkGzipBytes": 167520,
+      "exception": "DIS-petcare-021"
+    },
+    {
+      "slice": "pr2-s3",
+      "commit": "6f09b69",
+      "precacheBytes": 1294948,
+      "entryChunkGzipBytes": 168068
+    },
+    {
+      "slice": "pr2-s4",
+      "commit": "pr2b-s34-close worktree, .aeom/evidence/pr2-s4-qa36.txt",
+      "precacheBytes": 1297640,
+      "entryChunkGzipBytes": 168429
+    },
+    {
+      "slice": "pr2-s5",
+      "commit": "pr2b-11-s5close worktree, .aeom/evidence/pr2-s5-qa36.txt",
+      "precacheBytes": 1302538,
+      "entryChunkGzipBytes": 168722
+    },
+    {
+      "slice": "pr3-t1",
+      "commit": "f5c1235 (feat/pr3-themes with feat/pr2b-picker merged), .aeom/evidence/pr3-t1-qa36.txt",
+      "precacheBytes": 1307919,
+      "entryChunkGzipBytes": 169869
     }
   ]
 }

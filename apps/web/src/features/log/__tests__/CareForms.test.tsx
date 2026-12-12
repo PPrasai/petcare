@@ -114,6 +114,12 @@ const seedMed = (name: string, extra: Record<string, unknown> = {}) =>
   mem.seed('medication', 'h1', { petId: PET, name, schedule: daily, ...extra });
 
 describe('S4-2 the Log medication picker', () => {
+  // DEF-047: the form stack opens MedicationFormBody through a lazy wrapper. Load that chunk once here,
+  // so no test races vitest transforming it on first use; each test still waits for the body itself.
+  beforeAll(async () => {
+    await import('../../health/MedicationsPanel');
+  });
+
   it('lists the pet’s current medications and saves a pick with its id', async () => {
     const carprofen = seedMed('Carprofen');
     seedMed('Old course', { schedule: { ...daily, endOn: '2026-05-02' } });
@@ -206,7 +212,7 @@ describe('S4-2 the Log medication picker', () => {
     fireEvent.change(search(), { target: { value: 'Fish oil' } });
     fireEvent.click(listbox().getByRole('option', { name: /\+ Add new medication/ }));
     const dialog = await screen.findByRole('dialog', { name: 'Add medication' });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Cancel' }));
     await waitFor(() =>
       expect(screen.queryByRole('dialog', { name: 'Add medication' })).toBeNull(),
     );

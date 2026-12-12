@@ -42,6 +42,8 @@ export function CalendarRow({ demoNoteId }: { demoNoteId: string }) {
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const exists = state.data?.exists === true || created !== null;
+  // DEF-051: until the feed state is known the switch's "off" is only the loading state, so it waits.
+  const loading = !demo && state.isPending;
   // The control that asked for the sheet. It is disabled while the link is made, so the browser
   // blurs it and has nothing to give focus back to when the sheet closes (DEF-034).
   const opener = useRef<string | undefined>(undefined);
@@ -94,8 +96,8 @@ export function CalendarRow({ demoNoteId }: { demoNoteId: string }) {
             checked={exists}
             label={t('settings.calendar.toggle')}
             describedBy={demo ? `${demoNoteId} cal-h` : 'cal-h'}
-            disabled={demo || busy}
-            busy={busy}
+            disabled={demo || busy || loading}
+            busy={busy || loading}
             onChange={(next) => (next ? void create() : setConfirming(true))}
           />
         }
