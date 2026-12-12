@@ -1,6 +1,8 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from './support/test';
+import { expect, test } from './support/test';
 import { forEachCell, walkScreens } from './support/matrix';
+import { healthWithContacts, leaveStoredStack } from './support/controls';
 
 // QA-39 (and the per-screen part of QA-09): axe on every screen state in support/screens.ts, at
 // 390, 900 and 1280 px, in light and dark. A failure names its cell, for example `S-18@390/dark`.
@@ -21,7 +23,7 @@ const SCOPE = [
  * WCAG 2.5.3 Label in Name: every visible button or link with an aria-label must start with, or
  * at least contain, its visible text ("Mark resolved: Ear itch" for the text "Mark resolved").
  */
-async function labelInName(page: Page): Promise<string[]> {
+async function labelInName(page: Page, scopes: string[] = SCOPE): Promise<string[]> {
   return page.evaluate((scope) => {
     const norm = (x: string) => x.replace(/\s+/g, ' ').trim().toLowerCase();
     const bad: string[] = [];
@@ -36,9 +38,33 @@ async function labelInName(page: Page): Promise<string[]> {
         if (/[\p{L}\p{N}]/u.test(text) && !label.includes(text))
           bad.push(`label-in-name: "${text}" is not in "${label}"`);
       }
+      // S2-7 (UQ-09): a picker trigger is named by ids, "<field label> <value>": the name starts with the field
+      // label (the first id's text) and holds the visible text.
+      for (const el of root.querySelectorAll<HTMLElement>('button[aria-labelledby]')) {
+        if (el.getClientRects().length === 0 || el.closest('[aria-hidden="true"], [inert]'))
+          continue;
+        const ids = (el.getAttribute('aria-labelledby') ?? '').split(/\s+/).filter(Boolean);
+        const texts = ids.map((id) => norm(document.getElementById(id)?.textContent ?? ''));
+        const name = texts.join(' ').trim();
+        const text = norm(el.innerText ?? '');
+        if (!texts[0]) bad.push(`label-in-name: the first id of "${ids.join(' ')}" has no text`);
+        else if (!name.startsWith(texts[0]))
+          bad.push(`label-in-name: "${name}" does not start with its label`);
+        if (/[\p{L}\p{N}]/u.test(text) && !name.includes(text))
+          bad.push(`label-in-name: "${text}" is not in "${name}"`);
+      }
+      // An action option ("+ Add new vet") is named by its text: an aria-label must hold it.
+      for (const el of root.querySelectorAll<HTMLElement>('[role="option"][data-action]')) {
+        if (el.getClientRects().length === 0 || el.closest('[aria-hidden="true"], [inert]'))
+          continue;
+        const text = norm(el.innerText ?? '');
+        const label = norm(el.getAttribute('aria-label') ?? text);
+        if (!/[\p{L}\p{N}]/u.test(text)) bad.push('label-in-name: an action option has no text');
+        else if (!label.includes(text)) bad.push(`label-in-name: "${text}" is not in "${label}"`);
+      }
     }
     return bad;
-  }, SCOPE);
+  }, scopes);
 }
 
 forEachCell('axe', (cell, browser) =>
@@ -60,3 +86,23 @@ forEachCell('axe', (cell, browser) =>
     ];
   }),
 );
+
+// SPEC-petcare-003 5.10.3 S2-15 (UQ-09, UQ-18): the unsaved-form notice is a status, like the update banner, and its
+// buttons are named by their visible text. The no-count rule of its text is check-i18n's (QA-59).
+test('S2-15: the unsaved-form notice is a status whose buttons are named by their text', async ({
+  page,
+  context,
+}) => {
+  await healthWithContacts(page, 'a11y-notice', ['Dr. Rai']);
+  await leaveStoredStack(page);
+  await page.close();
+
+  const launched = await context.newPage();
+  await launched.goto('/');
+  const notice = launched.getByRole('status').filter({ hasText: 'You have an unsaved form.' });
+  await expect(notice).toBeVisible();
+  await expect(notice).toHaveAttribute('role', 'status');
+  await expect(notice.getByRole('button', { name: 'Resume', exact: true })).toBeVisible();
+  await expect(notice.getByRole('button', { name: 'Discard', exact: true })).toBeVisible();
+  expect(await labelInName(launched, [...SCOPE, '.banner', '[role="status"]'])).toEqual([]);
+});

@@ -2,7 +2,11 @@
 // QA-45 (SPEC-petcare-003 5.9.1): compares e2e/support/layout-fingerprint.json with the file at
 // <base-ref> (a git ref, or a path to a fingerprint file) and prints the state ids changed, added
 // and removed. With --expect it exits 1 when the union of those ids differs from the list.
-//   node scripts/fingerprint-diff.mjs <base-ref> [--expect id,id,...] [--current <file>]
+// With --allow it exits 1 when a changed, added or removed id is not listed (a listed id that did
+// not change is printed as "unchanged (allowed)"); with --require it exits 1 when a listed id was
+// not added or changed. --expect cannot be combined with them. Id lists split on a comma not
+// followed by a space (IF-030), so a state name may hold ", ".
+//   node scripts/fingerprint-diff.mjs <base-ref> [--expect ids | --allow ids [--require ids]] [--current <file>]
 import { execFileSync } from 'node:child_process';
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -19,12 +23,26 @@ const option = (name) => {
   return value ?? '';
 };
 const expectArg = option('--expect');
+const allowArg = option('--allow');
+const requireArg = option('--require');
 const currentFile = option('--current') ?? join(root, REL);
 const [ref] = args;
 if (!ref) {
-  console.error('usage: node scripts/fingerprint-diff.mjs <base-ref> [--expect id,id,...]');
+  console.error(
+    'usage: node scripts/fingerprint-diff.mjs <base-ref> [--expect ids | --allow ids [--require ids]] [--current <file>]',
+  );
   process.exit(2);
 }
+if (expectArg !== undefined && (allowArg !== undefined || requireArg !== undefined)) {
+  console.error('--expect cannot be combined with --allow or --require');
+  process.exit(2);
+}
+/** Comma-separated ids; a comma followed by a space belongs to the name (IF-030). */
+const idList = (text) =>
+  text
+    .split(/,(?! )/)
+    .map((s) => s.trim())
+    .filter(Boolean);
 
 const load = (text) => JSON.parse(text);
 // A git ref that happens to match a folder (a folder named "main") is not a file.
@@ -79,12 +97,7 @@ console.log(`added: ${added.join(', ') || '(none)'}`);
 console.log(`removed: ${removed.join(', ') || '(none)'}`);
 
 if (expectArg !== undefined) {
-  const wanted = new Set(
-    expectArg
-      .split(/,(?! )/)
-      .map((s) => s.trim())
-      .filter(Boolean),
-  );
+  const wanted = new Set(idList(expectArg));
   const got = new Set([...changed, ...added, ...removed]);
   const unexpected = [...got].filter((id) => !wanted.has(id));
   const missing = [...wanted].filter((id) => !got.has(id));
@@ -93,4 +106,27 @@ if (expectArg !== undefined) {
     if (missing.length) console.error(`in --expect but unchanged: ${missing.join(', ')}`);
     process.exit(1);
   }
+}
+
+if (allowArg !== undefined || requireArg !== undefined) {
+  let failed = false;
+  if (allowArg !== undefined) {
+    const allowed = new Set(idList(allowArg));
+    const got = new Set([...changed, ...added, ...removed]);
+    const outside = [...got].filter((id) => !allowed.has(id));
+    for (const id of allowed) if (!got.has(id)) console.log(`${id}: unchanged (allowed)`);
+    if (outside.length) {
+      console.error(`not in --allow: ${outside.join(', ')}`);
+      failed = true;
+    }
+  }
+  if (requireArg !== undefined) {
+    const got = new Set([...changed, ...added]);
+    const missing = idList(requireArg).filter((id) => !got.has(id));
+    if (missing.length) {
+      console.error(`in --require but not added or changed: ${missing.join(', ')}`);
+      failed = true;
+    }
+  }
+  if (failed) process.exit(1);
 }

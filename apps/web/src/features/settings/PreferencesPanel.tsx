@@ -1,15 +1,47 @@
 import { PUSH_TYPES, isKnownTimeZone, preferencesSchema } from '@petcare/domain';
 import type { Preferences } from '@petcare/domain';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import type { FormEvent } from 'react';
 import { AccountError } from '../../application/ports/account-api';
 import { t } from '../../i18n/t';
 import type { MessageKey } from '../../i18n/en';
 import { useSessionStore } from '../../state/session';
-import { Banner, Button, Card, Disclosure, SectionHeader, SelectField, TextField } from '../../ui';
+import {
+  Banner,
+  Button,
+  Card,
+  Disclosure,
+  SectionHeader,
+  SegmentedControl,
+  SelectField,
+  TextField,
+} from '../../ui';
 import { useServices } from '../shared/services-context';
 
 const opts = (pairs: [string, string][]) => pairs.map(([value, label]) => ({ value, label }));
+
+/** A segmented preference: the visible label names the group (SPEC-petcare-003 5.10.6). */
+function PrefSegment({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: { value: string; label: string }[];
+  onChange: (value: string) => void;
+}) {
+  const id = useId();
+  return (
+    <div className="fld">
+      <span id={id} className="label">
+        {label}
+      </span>
+      <SegmentedControl labelledBy={id} value={value} options={options} onChange={onChange} />
+    </div>
+  );
+}
 
 /** Units, time zone, date format, currency, theme and reminder lead times (CAP-19). */
 export function PreferencesPanel() {
@@ -49,36 +81,36 @@ export function PreferencesPanel() {
         aria-label={t('settings.prefs.title')}
       >
         <div className="row2 prefgrid">
-          <SelectField
+          <PrefSegment
             label={t('settings.prefs.weight')}
             value={draft.weightUnit}
             options={opts([
               ['kg', t('unit.kg')],
               ['lb', t('unit.lb')],
             ])}
-            onChange={(e) => set({ weightUnit: e.target.value === 'lb' ? 'lb' : 'kg' })}
+            onChange={(v) => set({ weightUnit: v === 'lb' ? 'lb' : 'kg' })}
           />
-          <SelectField
+          <PrefSegment
             label={t('settings.prefs.length')}
             value={draft.lengthUnit}
             options={opts([
               ['cm', t('unit.cm')],
               ['in', t('unit.in')],
             ])}
-            onChange={(e) => set({ lengthUnit: e.target.value === 'in' ? 'in' : 'cm' })}
+            onChange={(v) => set({ lengthUnit: v === 'in' ? 'in' : 'cm' })}
           />
         </div>
         <div className="row2 prefgrid">
-          <SelectField
+          <PrefSegment
             label={t('settings.prefs.temperature')}
             value={draft.temperatureUnit}
             options={opts([
               ['c', t('unit.c')],
               ['f', t('unit.f')],
             ])}
-            onChange={(e) => set({ temperatureUnit: e.target.value === 'f' ? 'f' : 'c' })}
+            onChange={(v) => set({ temperatureUnit: v === 'f' ? 'f' : 'c' })}
           />
-          <SelectField
+          <PrefSegment
             label={t('settings.prefs.dateFormat')}
             value={draft.dateFormat}
             options={opts([
@@ -86,8 +118,7 @@ export function PreferencesPanel() {
               ['dmy', t('dateFormat.dmy')],
               ['mdy', t('dateFormat.mdy')],
             ])}
-            onChange={(e) => {
-              const v = e.target.value;
+            onChange={(v) => {
               set({ dateFormat: v === 'dmy' || v === 'mdy' ? v : 'iso' });
             }}
           />

@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { CalendarLink } from '../../application/ports/account-api';
 import { t } from '../../i18n/t';
 import { formatDate } from '../../lib/format';
@@ -16,6 +16,7 @@ import {
   ToggleRow,
 } from '../../ui';
 import { useDemo } from '../shared/demo';
+import { claimOpener, returnFocus } from '../shared/form-stack/opener';
 import { useServices } from '../shared/services-context';
 import { useToastStore } from '../shared/toast';
 
@@ -41,6 +42,20 @@ export function CalendarRow({ demoNoteId }: { demoNoteId: string }) {
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const exists = state.data?.exists === true || created !== null;
+  // DEF-051: until the feed state is known the switch's "off" is only the loading state, so it waits.
+  const loading = !demo && state.isPending;
+  // The control that asked for the sheet. It is disabled while the link is made, so the browser
+  // blurs it and has nothing to give focus back to when the sheet closes (DEF-034).
+  const opener = useRef<string | undefined>(undefined);
+  const closeSheet = () => setSheet(false);
+  // Refocus once the dialog has closed: while it is open the page behind it is inert and focus() does
+  // nothing. Sheet's effect (a child) has already called close() when this one runs (DEF-035).
+  useEffect(() => {
+    const key = opener.current;
+    if (sheet || !key) return;
+    opener.current = undefined;
+    returnFocus(key);
+  }, [sheet]);
 
   const run = async (action: () => Promise<void>) => {
     setFailed(false);
@@ -49,16 +64,19 @@ export function CalendarRow({ demoNoteId }: { demoNoteId: string }) {
       await action();
       await client.invalidateQueries({ queryKey: ['calendar-link'] });
     } catch {
+      opener.current = undefined;
       setFailed(true);
     } finally {
       setBusy(false);
     }
   };
-  const create = () =>
-    run(async () => {
+  const create = () => {
+    opener.current = claimOpener();
+    return run(async () => {
       setCreated(await account.createCalendarLink());
       setSheet(true);
     });
+  };
   const revoke = async () => {
     setConfirming(false);
     await run(async () => {
@@ -78,8 +96,8 @@ export function CalendarRow({ demoNoteId }: { demoNoteId: string }) {
             checked={exists}
             label={t('settings.calendar.toggle')}
             describedBy={demo ? `${demoNoteId} cal-h` : 'cal-h'}
-            disabled={demo || busy}
-            busy={busy}
+            disabled={demo || busy || loading}
+            busy={busy || loading}
             onChange={(next) => (next ? void create() : setConfirming(true))}
           />
         }
@@ -108,9 +126,9 @@ export function CalendarRow({ demoNoteId }: { demoNoteId: string }) {
         open={sheet}
         label={t('settings.calendar.title')}
         variant="dialog"
-        onClose={() => setSheet(false)}
+        onClose={closeSheet}
       >
-        <SheetHead title={t('settings.calendar.title')} onClose={() => setSheet(false)} />
+        <SheetHead title={t('settings.calendar.title')} onClose={closeSheet} />
         <p>{t('settings.calendar.once')}</p>
         {created ? (
           <TextField
@@ -130,7 +148,7 @@ export function CalendarRow({ demoNoteId }: { demoNoteId: string }) {
               onNotify={showToast}
             />
           ) : null}
-          <Button onClick={() => setSheet(false)}>{t('ui.done')}</Button>
+          <Button onClick={closeSheet}>{t('ui.done')}</Button>
         </div>
       </Sheet>
       <Dialog

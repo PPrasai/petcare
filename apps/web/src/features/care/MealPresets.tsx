@@ -1,17 +1,18 @@
 import { useQuery } from '@tanstack/react-query';
 import { QUANTITY_UNITS } from '@petcare/domain';
 import type { QuantityUnit } from '@petcare/domain';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { InvalidInput } from '../../application/pet-service';
 import type { StoredRecord } from '../../application/ports/record-store';
 import { t } from '../../i18n/t';
-import { Button, EmptyState, Icon, Line, SelectField, TextField } from '../../ui';
+import { Button, EmptyState, Icon, Line, Picker, TextField } from '../../ui';
 import { useLogSheet } from '../log/log-sheet';
 import { amountText, unitName } from '../log/quantity';
 import { useCan, useCanDelete, useHouseholdId } from '../shared/permissions';
 import { useSaveFailure } from '../shared/save-failure';
 import { useServices } from '../shared/services-context';
+import { useFocusInvalid } from '../shared/use-focus-invalid';
 import { useToastStore } from '../shared/toast';
 
 /** A preset's food, quantity and unit, edited in place (DIS-petcare-009). */
@@ -25,6 +26,8 @@ function PresetEditor({ preset, onDone }: { preset: StoredRecord; onDone: () => 
   );
   const [error, setError] = useState<{ field: string } | null>(null);
   const failure = useSaveFailure();
+  const form = useRef<HTMLFormElement>(null);
+  useFocusInvalid(form, error ?? {});
   const save = async (e: FormEvent) => {
     e.preventDefault();
     failure.clear();
@@ -39,6 +42,7 @@ function PresetEditor({ preset, onDone }: { preset: StoredRecord; onDone: () => 
   return (
     <li className="presetedit">
       <form
+        ref={form}
         aria-label={t('feeding.editLabel', { food: food0 })}
         onSubmit={(e) => void save(e)}
         noValidate
@@ -60,10 +64,14 @@ function PresetEditor({ preset, onDone }: { preset: StoredRecord; onDone: () => 
             onChange={(e) => setQuantity(e.target.value)}
             error={error?.field === 'quantity' ? t('form.invalid') : undefined}
           />
-          <SelectField
+          <Picker
             label={t('log.meal.unit')}
+            focusKey="meal-preset-unit"
             value={unit}
-            onChange={(e) => setUnit(e.target.value as QuantityUnit)}
+            onChange={(v) => {
+              if (typeof v === 'string') setUnit(v as QuantityUnit);
+            }}
+            emptyText=""
             options={QUANTITY_UNITS.map((u) => ({ value: u, label: unitName(u, 2) }))}
           />
         </div>

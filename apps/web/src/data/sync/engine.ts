@@ -1,5 +1,6 @@
 import { MAX_MUTATIONS_PER_PUSH, PULL_LIMIT_DEFAULT, entities } from '@petcare/domain';
 import { NetworkError, RemoteError, isCursorExpired } from '../../application/ports/remote-api';
+import { ServerError } from './server-error';
 import type { PushMutation, RemoteApi } from '../../application/ports/remote-api';
 import type { Clock, IdGenerator } from '../../application/ports/runtime';
 import type { LocalDb, OutboxEntry } from '../local/local-db';
@@ -143,7 +144,8 @@ export function createSyncEngine(deps: SyncEngineDeps): SyncEngine {
       await pullAll();
       setStatus({ online: true, error: null, lastSyncedAt: clock.now().toISOString() });
     } catch (error) {
-      if (error instanceof NetworkError) setStatus({ online: false, error: error.message });
+      if (error instanceof ServerError) setStatus({ online: true, error: error.message });
+      else if (error instanceof NetworkError) setStatus({ online: false, error: error.message });
       else if (error instanceof RemoteError) setStatus({ error: error.code });
       else setStatus({ error: error instanceof Error ? error.message : 'sync failed' });
     } finally {

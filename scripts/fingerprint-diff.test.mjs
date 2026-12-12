@@ -93,3 +93,69 @@ test('a git ref that matches a folder is read from git, not as a file', () => {
   assert.doesNotMatch(r.stderr, /EISDIR/);
   assert.equal(r.status, 0, r.stdout + r.stderr);
 });
+
+// --allow / --require (IF-026, IF-030; SPEC-petcare-003 5.9.1 v0.10.0)
+test('--allow passes when every changed, added and removed id is listed, and notes a listed unchanged one', () => {
+  const r = run('--allow', 'S-01,S-03,S-04,S-02');
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /S-02: unchanged \(allowed\)|unchanged \(allowed\).*S-02/);
+});
+
+test('--allow fails on a changed, added or removed id that is not listed', () => {
+  const r = run('--allow', 'S-01,S-04');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /S-03/);
+  assert.equal(run('--allow', 'S-03,S-04').status, 1);
+});
+
+test('--require fails when a required id is not added or changed, and passes when it is', () => {
+  const r = run('--require', 'S-01,S-02');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /S-02/);
+  assert.equal(run('--require', 'S-01,S-04').status, 0);
+});
+
+test('--expect cannot be combined with --allow or --require (exit 2)', () => {
+  for (const flag of ['--allow', '--require']) {
+    const r = run('--expect', 'S-01', flag, 'S-01');
+    assert.equal(r.status, 2);
+    assert.match(r.stderr, /--expect/);
+  }
+});
+
+test('a name holding ", " passes through --require and --allow as one id', () => {
+  const b = write('b2.json', {
+    'S-44 condition@390x844': ['a'],
+    'S-44 symptom@390x844': ['a'],
+    'S-09, x@390x844': ['a'],
+  });
+  const n = write('n2.json', {
+    'S-44 condition@390x844': ['a'],
+    'S-44 symptom@390x844': ['a'],
+    'S-09, x@390x844': ['b'],
+    'S-50@390x844': ['a'],
+  });
+  const r = spawnSync(
+    'node',
+    [
+      script,
+      b,
+      '--current',
+      n,
+      '--require',
+      'S-09, x,S-50',
+      '--allow',
+      'S-09, x,S-50,S-44 condition',
+    ],
+    { encoding: 'utf8' },
+  );
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(
+    r.stdout,
+    /S-44 condition.*unchanged \(allowed\)|unchanged \(allowed\).*S-44 condition/,
+  );
+  const bad = spawnSync('node', [script, b, '--current', n, '--allow', 'S-09,x,S-50'], {
+    encoding: 'utf8',
+  });
+  assert.equal(bad.status, 1);
+});

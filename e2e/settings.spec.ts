@@ -1,5 +1,6 @@
 import { expect, test } from './support/test';
 import { addPet, signUp, waitSynced } from './support/app';
+import { segment, segmentGroup } from './support/controls';
 
 // CAP-19 / CAP-20 / CAP-08 / CAP-02: preferences, calendar link, sign-in methods, export, delete.
 test('a user changes preferences, links a calendar, exports data and deletes the account', async ({
@@ -11,13 +12,15 @@ test('a user changes preferences, links a calendar, exports data and deletes the
   await page.getByRole('link', { name: 'Settings' }).first().click();
 
   // Preferences are saved to the server and applied at once (theme) and after a reload.
-  await page.getByLabel('Weight unit').selectOption('lb');
+  await segment(page, 'Weight unit', 'Pounds (lb)');
   await page.getByLabel('Theme').selectOption('dark');
   await page.getByRole('button', { name: 'Save preferences' }).click();
   await expect(page.getByText('Preferences saved.')).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await page.reload();
-  await expect(page.getByLabel('Weight unit')).toHaveValue('lb');
+  await expect(
+    segmentGroup(page, 'Weight unit').getByRole('button', { name: 'Pounds (lb)' }),
+  ).toHaveAttribute('aria-pressed', 'true');
   const me = await (await page.request.get('/api/me')).json();
   expect(me.preferences.weightUnit).toBe('lb');
 
@@ -68,4 +71,37 @@ test('a user changes preferences, links a calendar, exports data and deletes the
     headers: { origin: new URL(page.url()).origin },
   });
   expect(again.status()).toBe(401);
+});
+
+// AC-039 (RACC-10): the theme follows the device until a manual choice is made, and the choice holds.
+test('the theme follows the device until a choice is made in Settings, and the choice holds after a reload', async ({
+  page,
+}) => {
+  const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  await page.emulateMedia({ colorScheme: 'light' });
+  await signUp(page, 'theme');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  const lightBackground = await background();
+
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect.poll(background).not.toBe(lightBackground);
+  const darkBackground = await background();
+
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await expect.poll(background).toBe(lightBackground);
+
+  // A manual choice: Dark, with the device on light.
+  await page.getByRole('link', { name: 'Settings' }).first().click();
+  await page.getByLabel('Theme').selectOption('dark');
+  await page.getByRole('button', { name: 'Save preferences' }).click();
+  await expect(page.getByText('Preferences saved.')).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect.poll(background).toBe(darkBackground);
+
+  await page.reload();
+  await expect(page.getByLabel('Theme')).toHaveValue('dark');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect.poll(background).toBe(darkBackground);
 });

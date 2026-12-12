@@ -1,3 +1,6 @@
+import { expect, test } from './support/test';
+import type { Page } from './support/test';
+import { addPet, signUp } from './support/app';
 import { expectedTracks } from './support/desktop-layouts';
 import { forEachCell, walkScreens } from './support/matrix';
 
@@ -31,6 +34,106 @@ const BLOCKS = [
   '.vh',
 ];
 
+// QA-40 rule 5, the controls that are measured by their hit area and not by their own box (SPEC-petcare-003
+// §6.1; v0.10.0 the picker, v0.13.0 DEF-012): the photo button, the sync link and the link in the sidebar's
+// pets heading.
+const HIT_CONTROLS = [
+  '.camslot .camb',
+  'a.sync',
+  '.sbsec a',
+  'button.pick',
+  '.pickpanel [role=option]',
+  'button.pickx',
+  // ESC-006 default: .seg buttons hold the same 44 px (32 px fine pointer) hit area (UQ-08, QA-64).
+  '.seg button',
+];
+
+interface HitProbe {
+  selectors: string[];
+  size: number;
+  /** The dedicated test opens nothing and does not scroll, so each control found must pass. */
+  strict: boolean;
+}
+
+/**
+ * S5-7: the `size` px box centred on each control's bounding box; `elementFromPoint` 1 px inside the
+ * midpoint of each of its four edges must return the control or an element inside it. In the matrix
+ * (not strict) a control is skipped when `elementFromPoint` at its own centre does not return it (it is
+ * under a modal or a sticky bar) or when its probe box is not wholly inside the viewport. A box that a fixed or
+ * sticky bar part-covers is scrolled to the centre and probed again; it fails only if it still does.
+ * Runs in the page.
+ */
+function probeHitAreas({ selectors, size, strict }: HitProbe) {
+  const problems: string[] = [];
+  const found: string[] = [];
+  const half = size / 2;
+  for (const el of document.querySelectorAll(selectors.join(','))) {
+    const r = el.getBoundingClientRect();
+    const s = getComputedStyle(el);
+    if (r.width <= 0 || r.height <= 0 || s.visibility === 'hidden') continue;
+    const cx = r.left + r.width / 2;
+    const cy = r.top + r.height / 2;
+    const inside = (hit: Element | null) => hit !== null && (hit === el || el.contains(hit));
+    const wholly =
+      cx - half >= 0 &&
+      cy - half >= 0 &&
+      cx + half <= window.innerWidth &&
+      cy + half <= window.innerHeight;
+    const name = `${el.tagName.toLowerCase()}.${el.className} "${(el.getAttribute('aria-label') ?? el.textContent ?? '').trim().slice(0, 24)}"`;
+    if (!strict && (!wholly || !inside(document.elementFromPoint(cx, cy)))) continue;
+    found.push(name);
+    const probeEdges = (suffix: string) => {
+      const box = el.getBoundingClientRect();
+      const x0 = box.left + box.width / 2;
+      const y0 = box.top + box.height / 2;
+      const edges: [string, number, number][] = [
+        ['top', x0, y0 - half + 1],
+        ['bottom', x0, y0 + half - 1],
+        ['left', x0 - half + 1, y0],
+        ['right', x0 + half - 1, y0],
+      ];
+      const out: { edge: string; hit: Element | null; message: string }[] = [];
+      for (const [edge, x, y] of edges) {
+        const hit = document.elementFromPoint(x, y);
+        if (!inside(hit)) {
+          out.push({
+            edge,
+            hit,
+            message: `${name} does not own its ${size} px hit box at the ${edge} edge (${hit?.tagName.toLowerCase()}.${hit?.className} at ${Math.round(x)},${Math.round(y)}; control ${Math.round(box.left)},${Math.round(box.top)} ${Math.round(box.width)}x${Math.round(box.height)})${suffix}`,
+          });
+        }
+      }
+      return out;
+    };
+    const fixedOrSticky = (node: Element | null) => {
+      for (let n = node; n; n = n.parentElement) {
+        const position = getComputedStyle(n).position;
+        if (position === 'fixed' || position === 'sticky') return true;
+      }
+      return false;
+    };
+    let failed = probeEdges('');
+    // In the matrix, a control whose 44 px box crosses a fixed or sticky bar depends on the scroll position:
+    // scroll it to the centre and probe again. Only a box that still fails then is a problem (SPEC-003 5.10.6 S5-7).
+    if (!strict && failed.some((f) => f.hit && !el.contains(f.hit) && fixedOrSticky(f.hit))) {
+      const scrollers: [Element, number, number][] = [];
+      for (let n: Element | null = el; n; n = n.parentElement)
+        if (n.scrollTop !== 0 || n.scrollHeight > n.clientHeight)
+          scrollers.push([n, n.scrollLeft, n.scrollTop]);
+      const [wx, wy] = [window.scrollX, window.scrollY];
+      el.scrollIntoView({ block: 'center', inline: 'nearest' });
+      failed = probeEdges(' (after scrolling to centre)');
+      for (const [n, left, top] of scrollers) {
+        n.scrollLeft = left;
+        n.scrollTop = top;
+      }
+      window.scrollTo(wx, wy);
+    }
+    for (const f of failed) problems.push(f.message);
+  }
+  return { problems, found };
+}
+
 /** The expected track count by (rounded) content width, for every width the shell can give main. */
 function tracksTable(layout: string | undefined): Record<number, number> {
   const table: Record<number, number> = {};
@@ -42,7 +145,7 @@ function tracksTable(layout: string | undefined): Record<number, number> {
 forEachCell('layout', (cell, browser) =>
   walkScreens(cell, browser, async (page, screen) => {
     const overlay = screen.kind === 'overlay';
-    return page.evaluate(
+    const problems = await page.evaluate(
       ({ blocks, overlay, two, narrow, desk, fine, tracksFor }) => {
         const problems: string[] = [];
         const visible = (el: Element) => {
@@ -55,6 +158,46 @@ forEachCell('layout', (cell, browser) =>
         const doc = document.documentElement;
         if (doc.scrollWidth - doc.clientWidth > 0) {
           problems.push(`horizontal overflow of ${doc.scrollWidth - doc.clientWidth}px`);
+        }
+
+        // 1b. a segmented group and a field lie inside the box that clips them (DEF-036). scrollWidth cannot see a
+        // row that a sheet clips, and a `1fr` grid track grows to its content, so the field itself runs past the sheet.
+        const clipper = (el: Element) => {
+          for (let n = el.parentElement; n; n = n.parentElement) {
+            if (getComputedStyle(n).overflowX !== 'visible') return n;
+          }
+          return null;
+        };
+        const describe = (el: Element) =>
+          `${el.tagName.toLowerCase()}${el.className ? `.${String(el.className).trim().split(/\s+/).join('.')}` : ''}`;
+        for (const el of document.querySelectorAll('.seg, .fld')) {
+          if (!visible(el)) continue;
+          const box = el.getBoundingClientRect();
+          const holder = clipper(el);
+          let left: number;
+          let right: number;
+          if (holder) {
+            const room = holder.getBoundingClientRect();
+            const style = getComputedStyle(holder);
+            left = room.left + parseFloat(style.borderLeftWidth) - box.left;
+            right = box.right - (room.right - parseFloat(style.borderRightWidth));
+          } else {
+            left = -box.left;
+            right = box.right - doc.clientWidth;
+          }
+          if (left > 1 || right > 1) {
+            const label = (
+              el.querySelector('.label')?.textContent ??
+              el.closest('.fld')?.querySelector('.label')?.textContent ??
+              el.getAttribute('aria-label') ??
+              ''
+            )
+              .trim()
+              .slice(0, 40);
+            problems.push(
+              `${describe(el)} '${label}' overflows its clipping container (${holder ? describe(holder) : 'viewport'}) by ${Math.round(Math.max(left, right))} px (${left > 1 ? 'left' : 'right'} edge)`,
+            );
+          }
         }
 
         if (!overlay) {
@@ -187,5 +330,72 @@ forEachCell('layout', (cell, browser) =>
         tracksFor: tracksTable(screen.desk?.layout),
       },
     );
+    const fine = cell.width.w >= 860 && !cell.width.touch;
+    const hit = await page.evaluate(probeHitAreas, {
+      selectors: HIT_CONTROLS,
+      size: fine ? 32 : 44,
+      strict: false,
+    });
+    return [...problems, ...hit.problems];
   }),
 );
+
+// S5-7 (DEF-012, AC-164): the dedicated test. It opens nothing and does not scroll, so every control
+// is measured here at least once. 390 x 844 with touch, then 1280 x 800 with a fine pointer.
+test('S5-7: the photo button, the sync link and the sidebar Add a pet link each have a full hit area', async ({
+  browser,
+}) => {
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+    'base64',
+  );
+  const probe = async (page: Page, selectors: string[], size: number) => {
+    const { problems, found } = await page.evaluate(probeHitAreas, {
+      selectors,
+      size,
+      strict: true,
+    });
+    expect(found, `${selectors.join(', ')} is shown`).toHaveLength(1);
+    expect(problems).toEqual([]);
+  };
+
+  const phone = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+  });
+  try {
+    const page = await phone.newPage();
+    await signUp(page, 'hit390');
+    await addPet(page, 'Momo');
+    // Nothing is opened and the page is not scrolled from here on.
+    await probe(page, ['button.camb'], 44);
+    await probe(page, ['a.sync'], 44);
+    await page.getByTestId('pet-photo-input').setInputFiles({
+      name: 'one.png',
+      mimeType: 'image/png',
+      buffer: png,
+    });
+    await expect(page.getByRole('img', { name: 'Photo of Momo' }).first()).toBeVisible();
+    await expect(page.locator('details.moremenu summary.camb')).toBeVisible();
+    await probe(page, ['summary.camb'], 44);
+  } finally {
+    await phone.close();
+  }
+
+  const desk = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  try {
+    const page = await desk.newPage();
+    await signUp(page, 'hit1280');
+    await addPet(page, 'Momo');
+    const app = page.locator('.app');
+    await expect(app).toHaveAttribute('data-sidebar', 'expanded');
+    await probe(page, ['.sbsec a'], 32);
+    await probe(page, ['.sbfoot a.sync'], 32);
+    await page.getByRole('button', { name: 'Collapse sidebar' }).click();
+    await expect(app).toHaveAttribute('data-sidebar', 'collapsed');
+    await probe(page, ['.sbsec a'], 32);
+    await probe(page, ['.sbfoot a.sync'], 32);
+  } finally {
+    await desk.close();
+  }
+});

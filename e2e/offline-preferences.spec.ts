@@ -1,5 +1,6 @@
 import { expect, test } from './support/test';
 import { signUp, waitSynced } from './support/app';
+import { segment } from './support/controls';
 
 // Audit A: preferences are saved on the device first, then sent when the connection is back; a new
 // account starts on the device's time zone, not UTC.
@@ -19,7 +20,7 @@ test('a new account takes the device time zone, and preferences saved offline sy
   await expect(page.getByLabel('Time zone')).toHaveValue('Asia/Tokyo');
 
   await context.setOffline(true);
-  await page.getByLabel('Weight unit').selectOption('lb');
+  await segment(page, 'Weight unit', 'Pounds (lb)');
   await page.getByRole('button', { name: 'Save preferences' }).click();
   await expect(page.getByText('Preferences saved.')).toBeVisible();
   await expect(page.getByText('Saved on this device. Will sync when online.')).toBeVisible();

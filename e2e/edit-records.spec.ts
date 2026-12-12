@@ -1,6 +1,7 @@
 import { expect, test } from './support/test';
 import type { Page } from './support/test';
 import { addPet, openDisclosure, signUp, waitSynced } from './support/app';
+import { pick, segment } from './support/controls';
 
 // Editing existing records: vaccinations, medications, vet visits, measurements, symptoms,
 // conditions, expenses, contacts and documents. Each is edited, saved, still there after a reload
@@ -54,7 +55,7 @@ async function seed(page: Page) {
   await page.getByRole('button', { name: 'Add a medication' }).click();
   await page.getByLabel('Medication', { exact: true }).fill('Amoxil');
   await page.getByLabel('Dose', { exact: true }).fill('5');
-  await page.getByLabel('Dose unit').selectOption('mg');
+  await pick(page, 'Dose unit', 'mg');
   await page.getByLabel('Time', { exact: true }).fill('09:00');
   await page.getByRole('button', { name: 'Add medication' }).click();
 
@@ -84,7 +85,7 @@ async function seed(page: Page) {
     buffer: PNG,
   });
   await page.getByLabel('Title').fill('Certificate');
-  await page.getByLabel('Category').selectOption('certificate');
+  await pick(page, 'Category', 'Certificate');
   await page.getByRole('button', { name: 'Add document' }).click();
   await expect(page.getByRole('listitem').filter({ hasText: 'Certificate' })).toBeVisible();
 
@@ -148,7 +149,7 @@ async function editAll(page: Page, n: number) {
 
   await page.getByRole('button', { name: /^Edit Chicken|^Edit Beef/ }).click();
   await page.getByLabel('Condition name').fill(`Beef ${n}`);
-  await page.getByLabel('Severity', { exact: true }).selectOption('moderate');
+  await segment(page, 'Severity', 'Moderate');
   await sheet(page, 'Edit condition').getByRole('button', { name: 'Save changes' }).click();
   await expect(page.getByRole('list', { name: 'Conditions and allergies' })).toContainText(
     `Beef ${n}`,
@@ -180,7 +181,7 @@ async function editAll(page: Page, n: number) {
   await page.getByRole('tab', { name: 'Files' }).click();
   await page.getByRole('button', { name: /^Edit Certificate|^Edit Papers/ }).click();
   await page.getByLabel('Title').fill(`Papers ${n}`);
-  await page.getByLabel('Category').selectOption('insurance');
+  await pick(page, 'Category', 'Insurance');
   await sheet(page, 'Edit document').getByRole('button', { name: 'Save changes' }).click();
   await expect(page.getByRole('listitem').filter({ hasText: `Papers ${n}` })).toContainText(
     'Insurance',
@@ -308,6 +309,8 @@ test('an edit sheet is labelled, keeps focus inside, closes on Escape and gives 
   await opener.click();
   const dialog = sheet(page, 'Edit vaccination');
   await expect(dialog).toBeVisible();
+  // R-PR2-22 moved the initial focus to the first empty field; pin the old start so the loop measures the same 12 steps.
+  await dialog.getByRole('button', { name: 'Close' }).focus();
   // Tab never leaves the dialog.
   for (let i = 0; i < 12; i++) {
     await page.keyboard.press('Tab');

@@ -16,14 +16,16 @@ services:
       REDIS_KEY_PREFIX: 'pc:'
       # Inner Caddy (127.0.0.1) and the Docker gateway (private ranges) sit between the host Caddy and the API.
       TRUST_PROXY: 127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
-      # No LGTM stack on the VPS yet; set OTEL_SDK_DISABLED=false in .env once it exists.
-      OTEL_SDK_DISABLED: ${OTEL_SDK_DISABLED:-true}
+      # Traces, metrics and logs go to the lgtm service below (OTEL_EXPORTER_OTLP_ENDPOINT defaults to
+      # http://lgtm:4318 in production). Set OTEL_SDK_DISABLED=true in .env to switch export off.
+      OTEL_SDK_DISABLED: ${OTEL_SDK_DISABLED:-false}
     ports:
       # Served by the web container, which shares this container's network namespace.
       - '127.0.0.1:8002:8080'
     volumes:
       - files:/data/files
-    networks: [shared]
+    networks: [shared, telemetry]
+    # No depends_on lgtm: a down collector drops telemetry and never blocks the API or the deploy check.
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]
@@ -51,10 +53,30 @@ services:
     security_opt: ['no-new-privileges:true']
     mem_limit: 64m
 
+  # Grafana, Loki, Tempo and Prometheus in one container (see deploy/README.md, Observability).
+  lgtm:
+    image: ghcr.io/pprasai/petcare-lgtm:${PETCARE_TAG}
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_AUTH_ANONYMOUS_ENABLED: 'false'
+    ports:
+      # Grafana only, on localhost: reach it through an SSH tunnel. The OTLP ports are not published.
+      - '127.0.0.1:3102:3000'
+    volumes:
+      - lgtm-data:/data
+    # Only the API joins this network, so nothing else on the shared network can reach the collector.
+    networks: [telemetry]
+    mem_limit: 1g
+
 volumes:
   files:
     name: petcare-files
+  lgtm-data:
+    name: petcare-lgtm-data
 
 networks:
   shared:
     external: true
+  telemetry:
+    name: petcare-telemetry

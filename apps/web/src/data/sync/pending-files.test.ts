@@ -74,6 +74,36 @@ describe('uploadPendingFiles', () => {
     expect(changes.at(-1)).toEqual(['document']);
   });
 
+  it('waits for the record when a sync runs between choosing the file and saving the record (DEF-054)', async () => {
+    // FileGateway.attach stores the file and asks for a sync before the caller writes the
+    // record that refers to it. A sync landing in that gap must not swap the id away first.
+    await db.pendingFiles.put({
+      id: PLACEHOLDER,
+      householdId: HID,
+      name: 'cert.png',
+      mimeType: 'image/png',
+      blob: new Blob(['x'], { type: 'image/png' }),
+    });
+    let uploads = 0;
+    const api = apiThat(async () => {
+      uploads += 1;
+      return { id: REAL, mimeType: 'image/png', sizeBytes: 1, originalName: 'cert.png' };
+    });
+    await uploadPendingFiles(db, api, 'u1', () => undefined);
+    expect(uploads).toBe(0);
+    expect(await db.pendingFiles.count()).toBe(1);
+
+    // The record lands, then the sync it asks for runs.
+    await db.pendingFiles.delete(PLACEHOLDER);
+    await queueDocument();
+    await uploadPendingFiles(db, api, 'u1', () => undefined);
+
+    expect(uploads).toBe(1);
+    expect((await db.records('document').get(DOC))?.data.fileId).toBe(REAL);
+    expect((await db.outbox.toArray())[0]?.fields.fileId).toBe(REAL);
+    expect(await db.pendingFiles.count()).toBe(0);
+  });
+
   it('keeps the file and stops when the network is down', async () => {
     await queueDocument();
     const api = apiThat(async () => {

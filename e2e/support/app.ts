@@ -88,7 +88,13 @@ export async function addReminder(page: Page, r: ReminderInput) {
     await field.fill(past.toISOString().slice(0, 10));
   }
   if (r.time) await sheet.getByLabel('Time', { exact: true }).fill(r.time);
-  if (r.who) await sheet.getByLabel('Remind', { exact: true }).selectOption({ label: r.who });
+  if (r.who) {
+    const who = sheet
+      .getByRole('group', { name: 'Remind', exact: true })
+      .getByRole('button', { name: r.who });
+    await who.click();
+    await expect(who).toHaveAttribute('aria-pressed', 'true');
+  }
   if (r.time2) await sheet.getByLabel('Second time (optional)').fill(r.time2);
   await sheet.getByRole('button', { name: 'Save reminder' }).click();
   await expect(sheet).toBeHidden();

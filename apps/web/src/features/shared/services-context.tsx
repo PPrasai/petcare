@@ -11,3 +11,8 @@ export function useServices(): Services {
   if (!services) throw new Error('ServicesProvider is missing');
   return services;
 }
+
+/** The services when a provider exists, else null: for a part that may render without one. */
+export function useServicesOrNull(): Services | null {
+  return useContext(ServicesContext);
+}

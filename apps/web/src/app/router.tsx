@@ -18,6 +18,7 @@ import { MorePage } from '../features/shell/MorePage';
 import { CrashScreen } from '../features/shell/CrashScreen';
 import { NotFoundPage } from '../features/shell/NotFoundPage';
 import { preloadProfilePanes } from '../features/pets/lazy-panes';
+import { FormStackHost } from '../features/shared/form-stack/FormStackHost';
 import { AppShell } from '../features/shell/AppShell';
 import { useSessionStore } from '../state/session';
 
@@ -80,7 +81,15 @@ if (typeof window !== 'undefined') {
 const signedIn = () => useSessionStore.getState().status === 'signedIn';
 
 const root = createRootRoute({
-  component: Outlet,
+  // The form stack's sheets sit beside the routed page, under no width conditional (SPEC-petcare-003 5.9.1).
+  component: function RootLayout() {
+    return (
+      <>
+        <Outlet />
+        <FormStackHost />
+      </>
+    );
+  },
   notFoundComponent: NotFoundPage,
 });
 

@@ -270,7 +270,20 @@ $ sudo cat /opt/pprasai/projects/petcare/.deployed-tag
 - **Images:**
   - The API image runs the TypeScript sources through `tsx` with the full workspace installed. That's simple and correct, but large.
   - A slimmer single image, with the API serving the PWA itself, is planned for slice 18. When it lands, update this folder and keep the interface `petcare-deploy <sha>`.
-- **Observability:** telemetry export is off (`OTEL_SDK_DISABLED=true`) until an LGTM stack runs on the VPS.
+- **Observability:** the stack has an `lgtm` service (Grafana, Loki, Tempo, Prometheus in one container, image `ghcr.io/pprasai/petcare-lgtm`, built from `deploy/Dockerfile` target `lgtm` with the collector config, dashboards and alerts baked in). The first deploy that includes it pulls that new image (about 1 GB), so it takes a little longer.
+  - **Reading logs and traces.** Grafana is published only on `127.0.0.1:3102`; no OTLP port is published, and the collector sits on the compose network `petcare-telemetry`, which only the API and lgtm join. From your machine:
+
+    ```bash
+    $ ssh -L 3102:127.0.0.1:3102 pprasai
+    ```
+
+    Open http://localhost:3102 and sign in as `admin` with `GRAFANA_ADMIN_PASSWORD` from the VPS `.env` (default `admin`; set it, see `.env.example`). Then Explore:
+    - Tempo, search by span name: `{ name =~ "pwa.update.*" }` (also `{ name = "boot.reload_recovered" }`). Attributes: `found_by`, `waiting_found`, `takeover_ms`, `worker_state`, `worker_script`, `standalone`, `user_agent`. A Reload that did nothing shows `pwa.update.apply` followed by `pwa.update.timeout` and no `pwa.update.takeover`.
+    - Loki, API errors: `{service_name="petcare-api"} | json | level >= 50`. One request: `{service_name="petcare-api"} | json | trace_id="<id from a span>"`.
+
+  - **What is sent.** The API exports traces, metrics and its pino logs (redacted, never request bodies). The browser sends spans through the API relay; `pwa.*`, `boot.*` and error spans are always sent, other browser spans follow `VITE_OTEL_SAMPLE_RATIO` (default 1). Nothing is sent while the demo is open. A down collector never blocks the API; telemetry is dropped.
+  - **Cost.** The container is capped at 1 GB of RAM (`mem_limit`), about 0.5 to 1 GB in use; the VPS has about 6.5 GB free. Data lives in the volume `petcare-lgtm-data`. No retention is configured, so the components keep their defaults (Prometheus 15 days, Tempo about 14 days; Loki sets no limit, so it grows until pruned); check `docker system df -v` now and then.
+  - **Off switch.** Set `OTEL_SDK_DISABLED=true` in `.env` and recreate the stack to stop the export.
 - **Backups:**
   - Uploaded files live in the Docker volume `petcare-files`. `infra/backup.sh` backs up databases only.
   - Add the volume to the backup before real data goes in.

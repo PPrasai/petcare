@@ -9,6 +9,7 @@ import {
   signUp,
   waitSynced,
 } from './support/app';
+import { segment, segmentGroup } from './support/controls';
 
 // P4/P6 (QA-30): CAP-07 (create, edit, delete; type, yearly, second time, audience) and CAP-10 on
 // the Care tab.
@@ -303,14 +304,14 @@ test('a reminder for just me is marked, and another member sees whose it is and 
 
   // The audience can be changed back to everyone and to me again.
   await page.getByRole('button', { name: 'Edit reminder: Private pill' }).click();
-  await expect(sheet(page, 'Edit reminder').getByLabel('Remind', { exact: true })).toHaveValue(
-    'me',
-  );
-  await sheet(page, 'Edit reminder').getByLabel('Remind', { exact: true }).selectOption('everyone');
+  await expect(
+    segmentGroup(sheet(page, 'Edit reminder'), 'Remind').getByRole('button', { name: 'Just me' }),
+  ).toHaveAttribute('aria-pressed', 'true');
+  await segment(page, 'Remind', 'Everyone');
   await sheet(page, 'Edit reminder').getByRole('button', { name: 'Save changes' }).click();
   await expect(rowOf(page, 'Private pill')).not.toContainText('Only');
   await page.getByRole('button', { name: 'Edit reminder: Private pill' }).click();
-  await sheet(page, 'Edit reminder').getByLabel('Remind', { exact: true }).selectOption('me');
+  await segment(page, 'Remind', 'Just me');
   await sheet(page, 'Edit reminder').getByRole('button', { name: 'Save changes' }).click();
   await expect(rowOf(page, 'Private pill')).toContainText('Only you');
   await waitSynced(page);

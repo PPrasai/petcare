@@ -13,7 +13,7 @@ import {
   Line,
   PageHeader,
   SectionHeader,
-  SelectField,
+  Picker,
   Sheet,
   SheetHead,
   TextField,
@@ -278,11 +278,15 @@ export function HouseholdPage() {
               actions: (
                 <>
                   {switcher ? (
-                    <SelectField
+                    <Picker
                       label={t('household.switch')}
+                      focusKey="household-switch"
                       value={current.id}
                       options={all.map((h) => ({ value: h.id, label: h.name }))}
-                      onChange={(e) => setActive(e.target.value)}
+                      emptyText=""
+                      onChange={(v) => {
+                        if (typeof v === 'string') setActive(v);
+                      }}
                     />
                   ) : null}
                   {isOwner ? (

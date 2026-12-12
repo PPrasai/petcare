@@ -1,5 +1,6 @@
 import { Workbox } from 'workbox-window';
 import { useUpdateStore } from '../state/update-store';
+import { flushTelemetry, recordEvent } from './telemetry';
 
 const HOUR_MS = 60 * 60_000;
 /**
@@ -12,6 +13,62 @@ let registered = false;
 /** Set by `applyUpdate`: only the tab whose Reload was tapped reloads when the worker takes over. */
 let applying = false;
 let applyTimer: ReturnType<typeof setTimeout> | undefined;
+/** When Reload was tapped (epoch ms), for `pwa.update.takeover`. */
+let applyStartedAt = 0;
+/** How long a reload waits for the diagnostic spans to be sent. Inside the TAKEOVER_MS budget. */
+const FLUSH_CAP_MS = 1000;
+
+type OfferedBy = 'waiting_event' | 'get_registration' | 'controllerchange_other_tab';
+
+/**
+ * Records a diagnostic span (always exported, see telemetry.ts). Attributes are the worker's
+ * lifecycle state and script path, the user agent and the display mode: nothing about the user.
+ */
+function diag(
+  name: string,
+  attributes: Record<string, string | number | boolean> = {},
+  worker?: ServiceWorker | null,
+  startTime?: number,
+): void {
+  try {
+    const standalone =
+      (typeof matchMedia === 'function' && matchMedia('(display-mode: standalone)').matches) ||
+      (navigator as { standalone?: boolean }).standalone === true;
+    let script = '';
+    if (worker?.scriptURL) {
+      try {
+        script = new URL(worker.scriptURL).pathname;
+      } catch {
+        script = 'invalid';
+      }
+    }
+    recordEvent(
+      name,
+      {
+        ...attributes,
+        ...(worker ? { worker_state: worker.state ?? 'unknown', worker_script: script } : {}),
+        user_agent: navigator.userAgent ?? '',
+        standalone,
+      },
+      startTime,
+    );
+  } catch {
+    // Diagnostics never get in the way of an update.
+  }
+}
+
+/** Sends the diagnostic spans (for at most FLUSH_CAP_MS), then reloads. */
+function reloadAfterFlush(): void {
+  const go = () => location.reload();
+  void flushTelemetry(FLUSH_CAP_MS).then(go, go);
+}
+
+/** Shows the banner, recording once how the new version was found. */
+function offer(how: OfferedBy, worker?: ServiceWorker | null): void {
+  const store = useUpdateStore.getState();
+  if (!store.updateReady) diag('pwa.update.offered', { found_by: how }, worker);
+  store.setUpdateReady(true);
+}
 
 /**
  * The worker that is installed and waiting, read from the browser each time.
@@ -31,7 +88,8 @@ async function waitingWorker(): Promise<ServiceWorker | null> {
 
 /** Shows the banner when a worker is waiting. */
 async function offerIfWaiting(): Promise<void> {
-  if (await waitingWorker()) useUpdateStore.getState().setUpdateReady(true);
+  const worker = await waitingWorker();
+  if (worker) offer('get_registration', worker);
 }
 
 /**
@@ -50,17 +108,23 @@ export function registerServiceWorker(): void {
   // A worker that installs while the page is open (Chromium also reports one that was already
   // waiting, `wasWaitingBeforeRegister`).
   wb.addEventListener('waiting', () => {
-    useUpdateStore.getState().setUpdateReady(true);
+    offer('waiting_event');
   });
   // Under `clientsClaim` this fires in every open tab when the new worker takes over.
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (applying) {
       applying = false;
       clearTimeout(applyTimer);
-      location.reload();
+      diag(
+        'pwa.update.takeover',
+        { takeover_ms: Date.now() - applyStartedAt },
+        null,
+        applyStartedAt,
+      );
+      reloadAfterFlush();
     } else if (hadController) {
       // Another tab activated the new version: this page still runs the old code.
-      useUpdateStore.getState().setUpdateReady(true);
+      offer('controllerchange_other_tab');
     }
   });
   wb.register().catch(() => undefined);
@@ -83,17 +147,20 @@ export function registerServiceWorker(): void {
  */
 export async function applyUpdate(): Promise<void> {
   const worker = registered ? await waitingWorker() : null;
+  diag('pwa.update.apply', { waiting_found: worker !== null }, worker);
   if (!worker) {
-    location.reload();
+    reloadAfterFlush();
     return;
   }
   applying = true;
+  applyStartedAt = Date.now();
   // What `workbox.messageSkipWaiting()` sends; the generated worker then calls skipWaiting().
   worker.postMessage({ type: 'SKIP_WAITING' });
   clearTimeout(applyTimer);
   applyTimer = setTimeout(() => {
     if (!applying) return;
     applying = false;
-    location.reload();
+    diag('pwa.update.timeout', { timeout_ms: TAKEOVER_MS }, worker);
+    reloadAfterFlush();
   }, TAKEOVER_MS);
 }

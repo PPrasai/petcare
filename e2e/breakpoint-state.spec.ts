@@ -1,6 +1,7 @@
 import { expect, test } from './support/test';
 import type { Locator, Page } from './support/test';
 import { addPet, openDetails, signUp, waitSynced } from './support/app';
+import { pickMany } from './support/controls';
 
 // QA-58 (UQ-04, UQ-10), SPEC-petcare-003 5.9.1: layout stays put across 860 px. A dialog that is
 // open when the width changes stays open, is the same DOM node and keeps its text and focus; after
@@ -42,6 +43,8 @@ interface Case {
   kept?: (dialog: Locator) => Promise<void>;
   /** Asserts the dialog's markup still has its styles at this width (DEF-015). */
   laidOut?: (dialog: Locator) => Promise<void>;
+  /** A form-stack sheet with a typed draft asks before it closes (S2-5): the button that confirms the discard. */
+  discard?: string;
 }
 
 const profile = async (page: Page) => {
@@ -65,6 +68,7 @@ const CASES: Case[] = [
     },
     type: (d) => d.getByLabel('Medication', { exact: true }).fill('Ear drops'),
     kept: (d) => expect(d.getByLabel('Medication', { exact: true })).toHaveValue('Ear drops'),
+    discard: 'Discard',
   },
   {
     name: 'the Log sheet with a note typed',
@@ -99,7 +103,7 @@ const CASES: Case[] = [
       const med = page.getByRole('dialog', { name: 'Add medication' });
       await med.getByLabel('Medication', { exact: true }).fill('Ear drops');
       await med.getByLabel('Time', { exact: true }).fill('09:00');
-      await med.getByLabel('For').selectOption({ index: 1 });
+      await pickMany(page, 'For', ['Ear infection']);
       await med.getByRole('button', { name: 'Add medication' }).click();
       await expect(med).toBeHidden();
       await page.getByRole('button', { name: 'Mark resolved: Ear infection' }).first().click();
@@ -115,11 +119,19 @@ const CASES: Case[] = [
       await openDetails(page);
       await page.getByRole('button', { name: 'Archive pet' }).click();
       const dialog = page.getByRole('dialog', { name: 'Archive Momo?' });
-      await dialog.getByLabel('Reason').selectOption({ label: 'Passed away' });
+      const passedAway = dialog
+        .getByRole('group', { name: 'Reason', exact: true })
+        .getByRole('button', { name: 'Passed away' });
+      await passedAway.click();
+      await expect(passedAway).toHaveAttribute('aria-pressed', 'true');
       return dialog;
     },
     kept: async (d) => {
-      await expect(d.getByLabel('Reason')).toHaveValue('deceased');
+      await expect(
+        d
+          .getByRole('group', { name: 'Reason', exact: true })
+          .getByRole('button', { name: 'Passed away' }),
+      ).toHaveAttribute('aria-pressed', 'true');
     },
   },
   {
@@ -167,6 +179,7 @@ for (const c of CASES) {
     await resize(page, WIDE);
     await expectKept(page, dialog, c);
     await page.keyboard.press('Escape');
+    if (c.discard) await page.getByRole('button', { name: c.discard, exact: true }).click();
     await afterClose(page, WIDE);
   });
 
@@ -178,6 +191,7 @@ for (const c of CASES) {
     await resize(page, WIDE);
     await expectKept(page, dialog, c);
     await page.keyboard.press('Escape');
+    if (c.discard) await page.getByRole('button', { name: c.discard, exact: true }).click();
     await afterClose(page, WIDE);
   });
 }
@@ -257,28 +271,45 @@ test('P1-1.5 the S-33 composer keeps its text and Post error across 1280 -> 820 
 });
 
 /**
- * The column count once it has been the same for several frames in a row (no fixed sleep). A sidebar
- * toggle animates `grid-template-columns` for 0.18 s, and 5 frames can pass before the content width
- * crosses a tier, so the sidebar track must reach `--sbw` first (CI run 47614217417 read 3, not 2).
+ * The column count once the layout has settled (no fixed sleep). A sidebar toggle animates
+ * `grid-template-columns` for 0.18 s, and frames can pass before the content width crosses a tier,
+ * so the proof is: no animation running, the sidebar track at `--sbw` (CI run 47614217417 read 3,
+ * not 2), and then the same content width and column count for 5 frames in a row. The whole check
+ * runs inside the page, one frame at a time (DEF-053: polling it from the test took two round trips
+ * a frame, which under CPU throttle ran past the test timeout).
  */
 async function stableColumns(page: Page): Promise<number> {
-  await page.waitForFunction(() => {
-    const app = document.querySelector('.app[data-sidebar]');
-    if (!app) return true;
-    const style = getComputedStyle(app);
-    return style.gridTemplateColumns.split(' ')[0] === style.getPropertyValue('--sbw').trim();
-  });
-  const read = () => page.locator('[data-flow] > .col').count();
-  let last = await read();
-  let same = 0;
-  for (let i = 0; i < 100 && same < 5; i += 1) {
-    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => done(null))));
-    const now = await read();
-    same = now === last ? same + 1 : 0;
-    last = now;
-  }
-  expect(same, 'the column count settles').toBeGreaterThanOrEqual(5);
-  return last;
+  const handle = await page.waitForFunction(
+    () => {
+      const w = window as unknown as { __flowSettle?: { key: string; same: number } };
+      const app = document.querySelector('.app[data-sidebar]');
+      if (app) {
+        const style = getComputedStyle(app);
+        const track = style.gridTemplateColumns.split(' ')[0];
+        if (track !== style.getPropertyValue('--sbw').trim()) {
+          w.__flowSettle = undefined;
+          return false;
+        }
+      }
+      const moving = (a: Animation) =>
+        a.playState === 'running' && a.effect?.getTiming().iterations !== Infinity;
+      if (document.getAnimations().some(moving)) {
+        w.__flowSettle = undefined;
+        return false;
+      }
+      const count = document.querySelectorAll('[data-flow] > .col').length;
+      const key = `${document.getElementById('content')?.clientWidth ?? 0}:${count}`;
+      const prev = w.__flowSettle;
+      w.__flowSettle = { key, same: prev && prev.key === key ? prev.same + 1 : 0 };
+      if (w.__flowSettle.same < 5) return false;
+      w.__flowSettle = undefined;
+      return count + 1;
+    },
+    undefined,
+    { polling: 'raf' },
+  );
+  // `count + 1` keeps a settled count of 0 truthy for waitForFunction.
+  return ((await handle.jsonValue()) as number) - 1;
 }
 
 /**

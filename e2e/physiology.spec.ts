@@ -1,6 +1,7 @@
 import { expect, test } from './support/test';
 import { addPet, openDisclosure, signUp, waitSynced } from './support/app';
 import { appBaseURL } from './support/base-url';
+import { pick } from './support/controls';
 
 // CAP-05: measurements, weight chart with a table alternative, units by preference.
 test('weight is shown in the preferred unit with a chart and a table', async ({
@@ -32,14 +33,14 @@ test('weight is shown in the preferred unit with a chart and a table', async ({
   await expect(page.locator('.recharts-line')).toBeVisible();
 
   await page.getByRole('button', { name: 'Add a measurement' }).click();
-  await page.getByLabel('Measurement', { exact: true }).selectOption('bodyCondition');
+  await pick(page, 'Measurement', /^Body condition/);
   await page.getByLabel('Value (/9)').fill('5');
   await page.getByRole('button', { name: 'Add measurement' }).click();
   await expect(table.getByText('5 /9')).toBeVisible();
 
   // Invalid input is refused with a message.
   await page.getByRole('button', { name: 'Add a measurement' }).click();
-  await page.getByLabel('Measurement', { exact: true }).selectOption('bodyCondition');
+  await pick(page, 'Measurement', /^Body condition/);
   await page.getByLabel('Value (/9)').fill('0');
   await page.getByRole('button', { name: 'Add measurement' }).click();
   await expect(page.getByText('Enter a number greater than zero.')).toBeVisible();
@@ -79,7 +80,7 @@ test('weight is shown in the preferred unit with a chart and a table', async ({
   // Works offline and syncs afterwards.
   await context.setOffline(true);
   await page.getByRole('button', { name: 'Add a measurement' }).click();
-  await page.getByLabel('Measurement', { exact: true }).selectOption('weight');
+  await pick(page, 'Measurement', 'Weight');
   await page.getByLabel('Value (lb)').fill('24');
   await page.getByRole('button', { name: 'Add measurement' }).click();
   await expect(page.getByTestId('pending-count')).toHaveAttribute('data-count', '1');
