@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider, focusManager } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { EmergencyError } from '../../../application/ports/emergency-api';
 import type { PublicEmergencyCard } from '../../../application/ports/emergency-api';
 import type { Services } from '../../../application/services';
@@ -322,11 +322,20 @@ describe('the board refreshes while the page is open (QA-53 b)', () => {
   });
 
   it('shows a new entry and announces it; the announcement clears after 5 s', async () => {
+    // DEF-028: this clock moves only when the test moves it (the describe's clock also follows the
+    // wall clock), so "still announced" and "cleared after 5 s" hold however slow the machine is.
+    vi.useRealTimers();
+    vi.useFakeTimers();
+    // One act per timer slice, as the browser runs each timer as its own task.
+    const slices = async (steps: number[]) => {
+      for (const ms of steps) await advance(ms);
+    };
     api.publicCard.mockResolvedValue(
       card({ board: [{ kind: 'household', at: '2026-12-05T10:00:00.000Z', message: 'Call us' }] }),
     );
     mount();
-    await screen.findByText('Call us');
+    await slices([0, 0, 0]);
+    expect(screen.getByText('Call us')).toBeTruthy();
     api.publicBoard.mockResolvedValue({
       isLost: false,
       board: [
@@ -335,18 +344,15 @@ describe('the board refreshes while the page is open (QA-53 b)', () => {
       ],
     });
     await advance(31_000);
-    expect(await screen.findByText('We are on our way')).toBeTruthy();
-    await waitFor(() =>
-      expect(
-        screen.getAllByRole('status').some((e) => e.textContent === 'New message on the board'),
-      ).toBe(true),
-    );
+    await slices([0, 0, 50, 50, 50]);
+    expect(screen.getByText('We are on our way')).toBeTruthy();
+    expect(
+      screen.getAllByRole('status').some((e) => e.textContent === 'New message on the board'),
+    ).toBe(true);
     await advance(5_100);
-    await waitFor(() =>
-      expect(
-        screen.getAllByRole('status').some((e) => e.textContent === 'New message on the board'),
-      ).toBe(false),
-    );
+    expect(
+      screen.getAllByRole('status').some((e) => e.textContent === 'New message on the board'),
+    ).toBe(false);
   });
 
   it('announces a newer entry at the 50-entry cap, where the count does not change', async () => {
@@ -618,6 +624,17 @@ describe("the live region and the finder's own message (DIS-petcare-018)", () =>
     );
     const { container } = mount();
     await screen.findByText('Hi');
+    // DEF-049: the clock is frozen from here, so "within the 5 s" holds however slow the machine is;
+    // each step moves it on by hand, well inside the window.
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    // One act per timer slice, as the browser runs each timer as its own task: one act around the
+    // whole step would batch "empty the region" and "fill it" into one render.
+    const step = async () => {
+      for (const ms of [0, 0, 50, 50, 50, 50]) await act(() => vi.advanceTimersByTimeAsync(ms));
+    };
     const region = container.querySelector('p.vh[role="status"]') as HTMLElement;
     const seen: string[] = [];
     new MutationObserver(() => seen.push(region.textContent ?? '')).observe(region, {
@@ -633,7 +650,8 @@ describe("the live region and the finder's own message (DIS-petcare-018)", () =>
       ],
     });
     await refocus();
-    await waitFor(() => expect(region.textContent).toBe('New message on the board'));
+    await step();
+    expect(region.textContent).toBe('New message on the board');
     api.publicBoard.mockResolvedValue({
       isLost: false,
       board: [
@@ -643,8 +661,9 @@ describe("the live region and the finder's own message (DIS-petcare-018)", () =>
       ],
     });
     await refocus();
-    await screen.findByText('Two');
-    await waitFor(() => expect(seen.filter((x) => x !== '')).toHaveLength(2));
+    await step();
+    expect(screen.getByText('Two')).toBeTruthy();
+    expect(seen.filter((x) => x !== '')).toHaveLength(2);
     expect(seen.slice(0, seen.indexOf('', 1) + 1)).toContain('');
     expect(region.textContent).toBe('New message on the board');
   });
