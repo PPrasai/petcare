@@ -1,4 +1,4 @@
-import { PUSH_TYPES, THEME_MODES, isKnownTimeZone, preferencesSchema } from '@petcare/domain';
+import { PUSH_TYPES, isKnownTimeZone, preferencesSchema } from '@petcare/domain';
 import type { Preferences } from '@petcare/domain';
 import { useId, useState } from 'react';
 import type { FormEvent } from 'react';
@@ -13,10 +13,10 @@ import {
   Disclosure,
   SectionHeader,
   SegmentedControl,
-  SelectField,
   TextField,
 } from '../../ui';
 import { useServices } from '../shared/services-context';
+import { AppearanceBlock } from './AppearanceBlock';
 
 const opts = (pairs: [string, string][]) => pairs.map(([value, label]) => ({ value, label }));
 
@@ -47,7 +47,6 @@ function PrefSegment({
 export function PreferencesPanel() {
   const { account } = useServices();
   const saved = useSessionStore((s) => s.preferences);
-  const waiting = useSessionStore((s) => s.preferencesPending);
   const [draft, setDraft] = useState<Preferences>(saved);
   const [note, setNote] = useState<{ tone: 'info' | 'warn'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -62,7 +61,7 @@ export function PreferencesPanel() {
     }
     setBusy(true);
     try {
-      await account.savePreferences(draft, []);
+      await account.savePreferences({ ...draft, theme: saved.theme }, []);
       setNote({ tone: 'info', text: t('settings.prefs.saved') });
     } catch (error) {
       const kind = error instanceof AccountError ? error.kind : null;
@@ -81,6 +80,7 @@ export function PreferencesPanel() {
   return (
     <Card data-area="prefs">
       <SectionHeader title={t('settings.prefs.title')} />
+      <AppearanceBlock />
       <form
         className="fstack"
         onSubmit={(e) => void submit(e)}
@@ -142,22 +142,6 @@ export function PreferencesPanel() {
             onChange={(e) => set({ currency: e.target.value.toUpperCase() })}
           />
         </div>
-        <SelectField
-          label={t('settings.prefs.theme')}
-          value={draft.theme}
-          options={opts([
-            ['time', t('theme.time')],
-            ['system', t('theme.system')],
-            ['light', t('theme.light')],
-            ['dawn', t('theme.dawn')],
-            ['dusk', t('theme.dusk')],
-            ['dark', t('theme.dark')],
-          ])}
-          onChange={(e) => {
-            const v = e.target.value;
-            set({ theme: THEME_MODES.find((mode) => mode === v) ?? draft.theme });
-          }}
-        />
         <Disclosure title={t('settings.prefs.timing')} hint={t('settings.prefs.timingHint')}>
           <fieldset className="checks">
             <legend>{t('settings.prefs.lead')}</legend>
@@ -208,7 +192,6 @@ export function PreferencesPanel() {
           {t('settings.prefs.save')}
         </Button>
         {note ? <Banner tone={note.tone}>{note.text}</Banner> : null}
-        {waiting ? <p className="muted">{t('settings.prefs.pending')}</p> : null}
       </form>
     </Card>
   );

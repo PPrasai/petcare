@@ -375,6 +375,12 @@ export const en = {
   'settings.prefs.theme': 'Theme',
   'settings.prefs.outdated':
     "This version of the app can't save these preferences. Update the app, then try again.",
+  // PR 3: Appearance (SPEC-petcare-003 §5.11.5)
+  'settings.appearance.title': 'Appearance',
+  'settings.appearance.look': 'Look',
+  'theme.choose': 'Choose',
+  'settings.appearance.nowTime': 'Now {theme}. {next} from {time}.',
+  'settings.appearance.nowDevice': 'Now {theme}, from your device.',
   'settings.prefs.lead': 'Remind me this many minutes before',
   'settings.prefs.leadFor': 'Minutes before: {type}',
   'settings.prefs.pushEnabled': 'Send push notifications',
