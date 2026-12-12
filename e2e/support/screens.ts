@@ -1584,6 +1584,12 @@ export const SCREENS: Screen[] = [
       const pending = page.getByText('Saved on this device. Will sync when online.');
       await expect(pending).toHaveCount(0);
       await page.context().setOffline(true);
+      // The header chip turns Offline on the browser's offline event, which can land after the
+      // note below: wait until the chip says so, as S-06 offline does (DEF-068).
+      await expect(async () => {
+        await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+        await expect(page.getByTestId('connectivity')).toHaveText('Offline', { timeout: 1000 });
+      }).toPass({ timeout: 15_000 });
       await page.getByRole('button', { name: 'Save preferences' }).click();
       await expect(pending).toBeVisible();
     },
