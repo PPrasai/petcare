@@ -205,35 +205,45 @@ test.describe('T2', () => {
     }
   });
 
-  test('T2-5: Time of day crosses 17:00 to dusk without a reload, and each wake event moves dusk to dark after 20:00', async ({
-    browser,
-  }) => {
-    test.setTimeout(120_000);
-    // Part 1: the crossing at 17:00, with the page open.
-    const crossing = await deviceWith(browser, 'time', { timezoneId: 'UTC' });
-    try {
-      const page = await crossing.newPage();
-      await page.clock.install({ time: new Date('2026-12-08T16:59:30Z') });
-      await page.goto('/sign-in');
-      await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-      // DEF-056: the boot script sets light before the app mounts; the sign-in form proves the app,
-      // and with it the theme runtime and its 17:00 timer, is up before the clock moves.
-      await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
-      await page.evaluate(() => {
-        (window as unknown as { __kept: boolean }).__kept = true;
+  // Each pass is its own context, so each is its own test (no raised timeout). Every pass runs under
+  // no-preference and records the fades: only a resolve that is not the first one fades, so exactly
+  // one fade after the crossing or the wake proves the timer or the listener did the work, not the
+  // runtime's first resolve reading a clock that had already moved.
+  test.describe('T2-5: Time of day crosses 17:00 to dusk without a reload, and each wake event moves dusk to dark after 20:00', () => {
+    test('the clock crossing 17:00 with the page open', async ({ browser }) => {
+      const crossing = await deviceWith(browser, 'time', {
+        timezoneId: 'UTC',
+        reducedMotion: 'no-preference',
       });
-      await page.clock.fastForward('01:00');
-      await expect(page.locator('html')).toHaveAttribute('data-theme', 'dusk');
-      await expectMetas(page, DUSK_META);
-      // No reload: the marker set before the crossing is still there.
-      expect(await page.evaluate(() => (window as unknown as { __kept?: boolean }).__kept)).toBe(
-        true,
-      );
-    } finally {
-      await crossing.close();
-    }
+      try {
+        await recordFades(crossing);
+        const page = await crossing.newPage();
+        await page.clock.install({ time: new Date('2026-12-08T16:59:30Z') });
+        await page.goto('/sign-in');
+        await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+        // DEF-056: the boot script sets light before the app mounts; the sign-in form proves the app,
+        // and with it the theme runtime and its 17:00 timer, is up before the clock moves.
+        await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
+        expect((await fades(page)).added).toEqual([]);
+        await page.evaluate(() => {
+          (window as unknown as { __kept: boolean }).__kept = true;
+        });
+        await page.clock.fastForward('01:00');
+        await expect(page.locator('html')).toHaveAttribute('data-theme', 'dusk');
+        await expectMetas(page, DUSK_META);
+        // The timer's resolve is a later one, so it fades once; the first resolve could not have.
+        await expect.poll(async () => (await fades(page)).added.length).toBe(1);
+        await expect.poll(async () => (await fades(page)).removed.length).toBe(1);
+        expect((await fades(page)).added).toHaveLength(1);
+        // No reload: the marker set before the crossing is still there.
+        expect(await page.evaluate(() => (window as unknown as { __kept?: boolean }).__kept)).toBe(
+          true,
+        );
+      } finally {
+        await crossing.close();
+      }
+    });
 
-    // Part 2: each wake event after 20:00.
     const wakes: Record<'visibilitychange' | 'pageshow' | 'focus', () => void> = {
       visibilitychange: () => {
         Object.defineProperty(document, 'visibilityState', {
@@ -250,23 +260,34 @@ test.describe('T2', () => {
       },
     };
     for (const [name, wake] of Object.entries(wakes)) {
-      const context = await deviceWith(browser, 'time', { timezoneId: 'UTC' });
-      try {
-        const page = await context.newPage();
-        await page.clock.install({ time: new Date('2026-12-08T19:59:00Z') });
-        await page.goto('/sign-in');
-        await expect(page.locator('html')).toHaveAttribute('data-theme', 'dusk');
-        // DEF-056: a wake event before the app mounts would reach no listener.
-        await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
-        // Setting the clock fires no timer: the look stays dusk until a wake event.
-        await page.clock.setSystemTime(new Date('2026-12-08T20:00:30Z'));
-        await expect(page.locator('html')).toHaveAttribute('data-theme', 'dusk');
-        await page.evaluate(wake);
-        await expect(page.locator('html'), `after ${name}`).toHaveAttribute('data-theme', 'dark');
-        await expectMetas(page, '#14161c');
-      } finally {
-        await context.close();
-      }
+      test(`${name} after 20:00`, async ({ browser }) => {
+        const context = await deviceWith(browser, 'time', {
+          timezoneId: 'UTC',
+          reducedMotion: 'no-preference',
+        });
+        try {
+          await recordFades(context);
+          const page = await context.newPage();
+          await page.clock.install({ time: new Date('2026-12-08T19:59:00Z') });
+          await page.goto('/sign-in');
+          await expect(page.locator('html')).toHaveAttribute('data-theme', 'dusk');
+          // DEF-056: a wake event before the app mounts would reach no listener.
+          await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
+          // Setting the clock fires no timer: the look stays dusk, with no fade, until a wake event.
+          await page.clock.setSystemTime(new Date('2026-12-08T20:00:30Z'));
+          await expect(page.locator('html')).toHaveAttribute('data-theme', 'dusk');
+          expect((await fades(page)).added).toEqual([]);
+          await page.evaluate(wake);
+          await expect(page.locator('html'), `after ${name}`).toHaveAttribute('data-theme', 'dark');
+          await expectMetas(page, '#14161c');
+          // The wake's resolve is a later one, so it fades once.
+          await expect.poll(async () => (await fades(page)).added.length).toBe(1);
+          await expect.poll(async () => (await fades(page)).removed.length).toBe(1);
+          expect((await fades(page)).added).toHaveLength(1);
+        } finally {
+          await context.close();
+        }
+      });
     }
   });
 
@@ -293,41 +314,40 @@ test.describe('T2', () => {
     }
   });
 
-  test('T2-7: a crossing fades only under no-preference, and is instant under reduce and at load', async ({
-    browser,
-  }) => {
-    test.setTimeout(120_000);
+  test.describe('T2-7: a crossing fades only under no-preference, and is instant under reduce and at load', () => {
     for (const motion of ['reduce', 'no-preference'] as const) {
-      const context = await deviceWith(browser, 'time', {
-        timezoneId: 'UTC',
-        reducedMotion: motion,
-      });
-      try {
-        await recordFades(context);
-        const page = await context.newPage();
-        await page.clock.install({ time: new Date('2026-12-08T16:59:30Z') });
-        await page.goto('/sign-in');
-        await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-        await expect(page.locator('#root')).not.toBeEmpty();
-        // No fade at load.
-        expect((await fades(page)).added).toEqual([]);
-
-        await page.clock.fastForward('01:00');
-        await expect(page.locator('html')).toHaveAttribute('data-theme', 'dusk');
-        if (motion === 'reduce') {
-          await expect(page.locator('html')).not.toHaveClass(/theme-fade/);
-          await expect(page.locator('body')).toHaveCSS('transition-duration', '0s');
+      test(`under ${motion}`, async ({ browser }) => {
+        const context = await deviceWith(browser, 'time', {
+          timezoneId: 'UTC',
+          reducedMotion: motion,
+        });
+        try {
+          await recordFades(context);
+          const page = await context.newPage();
+          await page.clock.install({ time: new Date('2026-12-08T16:59:30Z') });
+          await page.goto('/sign-in');
+          await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+          await expect(page.locator('#root')).not.toBeEmpty();
+          // No fade at load.
           expect((await fades(page)).added).toEqual([]);
-        } else {
-          await expect.poll(async () => (await fades(page)).added.length).toBe(1);
-          await expect(page.locator('html')).not.toHaveClass(/theme-fade/);
-          await expect.poll(async () => (await fades(page)).removed.length).toBe(1);
-          const seen = await fades(page);
-          expect((seen.removed[0] ?? Infinity) - (seen.added[0] ?? 0)).toBeLessThanOrEqual(600);
+
+          await page.clock.fastForward('01:00');
+          await expect(page.locator('html')).toHaveAttribute('data-theme', 'dusk');
+          if (motion === 'reduce') {
+            await expect(page.locator('html')).not.toHaveClass(/theme-fade/);
+            await expect(page.locator('body')).toHaveCSS('transition-duration', '0s');
+            expect((await fades(page)).added).toEqual([]);
+          } else {
+            await expect.poll(async () => (await fades(page)).added.length).toBe(1);
+            await expect(page.locator('html')).not.toHaveClass(/theme-fade/);
+            await expect.poll(async () => (await fades(page)).removed.length).toBe(1);
+            const seen = await fades(page);
+            expect((seen.removed[0] ?? Infinity) - (seen.added[0] ?? 0)).toBeLessThanOrEqual(600);
+          }
+        } finally {
+          await context.close();
         }
-      } finally {
-        await context.close();
-      }
+      });
     }
   });
 });

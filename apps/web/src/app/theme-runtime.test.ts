@@ -164,6 +164,8 @@ describe('useThemeRuntime: the clock, wake events and the fade (T2)', () => {
     vi.restoreAllMocks();
     vi.useRealTimers();
     document.head.innerHTML = '';
+    // Drop a visibilityState a case defined, so it cannot leak into the next one.
+    Reflect.deleteProperty(document, 'visibilityState');
   });
 
   it('T2-5: the timer fires 1 s after the boundary, is capped at 60 min, and a fire 5 ms early keeps the old look and reschedules', () => {
@@ -256,6 +258,54 @@ describe('useThemeRuntime: the clock, wake events and the fade (T2)', () => {
     expect(useUiPreferences.getState().resolved).toBe('dusk');
     rerender({ t: 'dawn' });
     expect(useUiPreferences.getState().resolved).toBe('dawn');
+  });
+
+  describe('release', () => {
+    /** Every wake event, with the page visible, after the clock has passed 20:00. */
+    const wakeAll = () => {
+      vi.setSystemTime(at(20, 0, 30));
+      Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+        window.dispatchEvent(new Event('pageshow'));
+        window.dispatchEvent(new Event('focus'));
+      });
+    };
+
+    it('a change from time to a look releases the timer and the wake listeners', () => {
+      vi.setSystemTime(at(12, 0, 0));
+      const { rerender } = renderHook(({ t }) => useThemeRuntime(t), {
+        initialProps: { t: 'time' as 'time' | 'light' },
+      });
+      expect(vi.getTimerCount()).toBe(1);
+      rerender({ t: 'light' }); // the same look: nothing fades, so no fade timer stands in for the clock's
+      expect(vi.getTimerCount()).toBe(0);
+      wakeAll();
+      expect(root.dataset.theme).toBe('light');
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('unmounting releases the timer and the wake listeners', () => {
+      vi.setSystemTime(at(12, 0, 0));
+      const { unmount } = renderHook(() => useThemeRuntime('time'));
+      expect(vi.getTimerCount()).toBe(1);
+      unmount();
+      expect(vi.getTimerCount()).toBe(0);
+      wakeAll();
+      expect(root.dataset.theme).toBe('light');
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('a pending fade is released with the hook too', () => {
+      const { rerender, unmount } = renderHook(({ t }) => useThemeRuntime(t), {
+        initialProps: { t: 'light' as 'light' | 'dusk' },
+      });
+      rerender({ t: 'dusk' });
+      expect(root.classList.contains('theme-fade')).toBe(true);
+      unmount();
+      expect(root.classList.contains('theme-fade')).toBe(false);
+      expect(vi.getTimerCount()).toBe(0);
+    });
   });
 
   describe('the fade', () => {

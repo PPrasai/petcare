@@ -8,6 +8,7 @@ import type { AuthApi, MeSnapshot } from '../application/ports/auth-api';
 import { NetworkError } from '../application/ports/remote-api';
 import type { RemoteApi } from '../application/ports/remote-api';
 import { useConnectivityStore } from '../state/connectivity';
+import { STORAGE_PREFIX as FORM_STACK_PREFIX } from '../state/form-stack';
 import { useSessionStore } from '../state/session';
 import { useUiPreferences } from '../state/ui-preferences';
 import { createFilesRemote } from '../data/remote/files-remote';
@@ -18,6 +19,18 @@ import { createRuntime } from './runtime';
 // The demo database cannot be opened in this test (a broken or blocked browser store), except in
 // the tests that set `realDemo`.
 const demoSwitch = vi.hoisted(() => ({ real: false }));
+// Counts the asks for an instant theme change (SPEC-petcare-003 5.11.3 "Fade"); the real function still runs.
+const skipSpy = vi.hoisted(() => vi.fn());
+vi.mock('./theme-runtime', async (original) => {
+  const actual = await original<typeof import('./theme-runtime')>();
+  return {
+    ...actual,
+    skipNextThemeFade: () => {
+      skipSpy();
+      actual.skipNextThemeFade();
+    },
+  };
+});
 vi.mock('../data/local/demo-data', async (original) => {
   const actual = await original<typeof import('../data/local/demo-data')>();
   return {
@@ -40,6 +53,11 @@ const memoryStorage = () => {
     getItem: (k: string) => map.get(k) ?? null,
     setItem: (k: string, v: string) => void map.set(k, v),
     removeItem: (k: string) => void map.delete(k),
+    // So sign-out's loop over the stored form stacks really runs.
+    get length() {
+      return map.size;
+    },
+    key: (i: number) => [...map.keys()][i] ?? null,
   };
 };
 
@@ -91,6 +109,7 @@ beforeEach(async () => {
     }),
   );
   demoSwitch.real = false;
+  skipSpy.mockClear();
   useUiPreferences.getState().setTheme('time');
   useSessionStore.getState().setSignedOut();
   useConnectivityStore.getState().reset();
@@ -381,5 +400,110 @@ describe('tolerant reads of the account preferences', () => {
     await settled(flush);
     expect(useUiPreferences.getState().theme).toBe('dark');
     await third.services.session.signOut();
+  });
+});
+
+// SPEC-petcare-003 5.11.3 "Fade" (IF-081): a mode applied at sign-in or start is instant. The hook's skip is
+// unit-tested in theme-runtime.test.ts; these cases prove the runtime asks for it where the spec says.
+describe('T2-7: the runtime asks for an instant change at sign-in and start', () => {
+  const dusk = { ...ME, preferences: { ...DEFAULT_PREFERENCES, theme: 'dusk' as const } };
+
+  it('sign-in asks once when the account mode differs from the device, never when it is equal', async () => {
+    const flush = watchFlush();
+    useUiPreferences.getState().setTheme('light');
+    const differ = createRuntime({
+      auth: auth(() => Promise.resolve(dusk)),
+      remote: offlineRemote,
+    });
+    await differ.services.session.signInEmail('pat@example.com', 'password-1');
+    await vi.waitFor(() => expect(useUiPreferences.getState().theme).toBe('dusk'));
+    await settled(flush);
+    expect(skipSpy).toHaveBeenCalledTimes(1);
+    await differ.services.session.signOut();
+
+    skipSpy.mockClear();
+    flush.mockClear();
+    useUiPreferences.getState().setTheme('dusk');
+    const equal = createRuntime({ auth: auth(() => Promise.resolve(dusk)), remote: offlineRemote });
+    await equal.services.session.signInEmail('pat@example.com', 'password-1');
+    await vi.waitFor(() => expect(useSessionStore.getState().status).toBe('signedIn'));
+    await settled(flush);
+    expect(skipSpy).not.toHaveBeenCalled();
+    await equal.services.session.signOut();
+  });
+
+  it('a start from the recalled session asks once when the mode differs, never when it is equal', async () => {
+    const flush = watchFlush();
+    storage.setItem('petcare-last-session', JSON.stringify(dusk));
+    useUiPreferences.getState().setTheme('light');
+    const differ = createRuntime({
+      auth: auth(() => Promise.reject(new NetworkError())),
+      remote: offlineRemote,
+    });
+    await differ.bootstrap();
+    await vi.waitFor(() => expect(useUiPreferences.getState().theme).toBe('dusk'));
+    await settled(flush);
+    expect(skipSpy).toHaveBeenCalledTimes(1);
+    await differ.services.session.signOut();
+
+    skipSpy.mockClear();
+    flush.mockClear();
+    storage.setItem('petcare-last-session', JSON.stringify(dusk));
+    useUiPreferences.getState().setTheme('dusk');
+    const equal = createRuntime({
+      auth: auth(() => Promise.reject(new NetworkError())),
+      remote: offlineRemote,
+    });
+    await equal.bootstrap();
+    await vi.waitFor(() => expect(useSessionStore.getState().status).toBe('signedIn'));
+    await settled(flush);
+    expect(skipSpy).not.toHaveBeenCalled();
+    await equal.services.session.signOut();
+  });
+
+  it('the waiting-save branch asks once when the waiting theme differs, never when it is equal', async () => {
+    const flush = watchFlush();
+    useUiPreferences.getState().setTheme('light');
+    await seedSetting('u-runtime', 'preferencesPending', { ...DEFAULT_PREFERENCES, theme: 'dark' });
+    const differ = createRuntime({
+      auth: auth(() => Promise.resolve(dusk)),
+      remote: offlineRemote,
+    });
+    await differ.bootstrap();
+    await settled(flush);
+    expect(useUiPreferences.getState().theme).toBe('dark');
+    expect(skipSpy).toHaveBeenCalledTimes(1);
+    await differ.services.session.signOut();
+
+    skipSpy.mockClear();
+    flush.mockClear();
+    await seedSetting('u-runtime', 'preferencesPending', { ...DEFAULT_PREFERENCES, theme: 'dark' });
+    useUiPreferences.getState().setTheme('dark');
+    const equal = createRuntime({ auth: auth(() => Promise.resolve(dusk)), remote: offlineRemote });
+    await equal.bootstrap();
+    await settled(flush);
+    expect(skipSpy).not.toHaveBeenCalled();
+    await equal.services.session.signOut();
+  });
+});
+
+describe('T2: sign-out keeps the device theme', () => {
+  it('petcare-theme is still stored after signing out, and the mode is unchanged', async () => {
+    const flush = watchFlush();
+    const dusk = { ...ME, preferences: { ...DEFAULT_PREFERENCES, theme: 'dusk' as const } };
+    useUiPreferences.getState().setTheme('light');
+    const runtime = createRuntime({
+      auth: auth(() => Promise.resolve(dusk)),
+      remote: offlineRemote,
+    });
+    await runtime.services.session.signInEmail('pat@example.com', 'password-1');
+    await vi.waitFor(() => expect(useUiPreferences.getState().theme).toBe('dusk'));
+    await settled(flush);
+    storage.setItem(`${FORM_STACK_PREFIX}probe`, 'x');
+    await runtime.services.session.signOut();
+    expect(storage.getItem(`${FORM_STACK_PREFIX}probe`)).toBeNull();
+    expect(useSessionStore.getState().status).toBe('signedOut');
+    expect(storage.getItem('petcare-theme')).toBe('dusk');
+    expect(useUiPreferences.getState().theme).toBe('dusk');
   });
 });

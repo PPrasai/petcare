@@ -1,6 +1,6 @@
 import { THEME_MODES, type Preferences } from '@petcare/domain';
 import { create } from 'zustand';
-import type { Look } from '../lib/theme-schedule';
+import { THEME_BG, type Look } from '../lib/theme-schedule';
 
 export type Theme = Preferences['theme'];
 
@@ -15,6 +15,13 @@ function stored(): Theme {
   }
 }
 
+/** The look the boot script already put on <html>, else light: children render before the runtime's first resolve. */
+function booted(): Look {
+  if (typeof document === 'undefined') return 'light';
+  const shown = document.documentElement.dataset.theme;
+  return (Object.keys(THEME_BG) as Look[]).find((look) => look === shown) ?? 'light';
+}
+
 interface UiPreferencesState {
   theme: Theme;
   /** The look now showing, written by app/theme-runtime.ts (the mode may be time or system). */
@@ -24,7 +31,7 @@ interface UiPreferencesState {
 
 export const useUiPreferences = create<UiPreferencesState>()((set) => ({
   theme: stored(),
-  resolved: 'light',
+  resolved: booted(),
   setTheme(theme) {
     try {
       localStorage.setItem(KEY, theme);
