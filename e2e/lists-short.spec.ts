@@ -354,6 +354,39 @@ test.describe('holding rows on a phone', () => {
     await expect(next).toBeVisible();
     await expect(next).toBeFocused();
     expect(await page.evaluate(() => document.activeElement === document.body)).toBe(false);
+
+    // AC-222's second path (DEF-062): Done from the first Up next row's menu, by keyboard. The page
+    // clock fakes animation frames, so focus is sampled on every task instead: from the key press
+    // until the row has left, it never rests on the page body.
+    await pull(page, `/pets/${momo}?tab=overview`);
+    await expect(rowsIn(page, 'upnext').first()).toContainText('Task B');
+    await moreActions(page, 'Task B').focus();
+    await page.keyboard.press('Enter');
+    const doneItem = page.getByRole('button', { name: 'Done', exact: true });
+    await expect(doneItem).toBeVisible();
+    await doneItem.focus();
+    await page.evaluate(() => {
+      const w = window as unknown as { bodyTasks: number; sampling: boolean };
+      w.bodyTasks = 0;
+      w.sampling = true;
+      const channel = new MessageChannel();
+      channel.port1.onmessage = () => {
+        if (document.activeElement === document.body) w.bodyTasks += 1;
+        if (w.sampling) channel.port2.postMessage(0);
+      };
+      channel.port2.postMessage(0);
+    });
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.toast')).toContainText('Done: Task B (Momo)');
+    await toastGone(page);
+    await expect(rowsIn(page, 'upnext').first()).toContainText('Task C');
+    const bodyTasks = await page.evaluate(() => {
+      const w = window as unknown as { bodyTasks: number; sampling: boolean };
+      w.sampling = false;
+      return w.bodyTasks;
+    });
+    expect(bodyTasks, 'tasks during which focus rested on the page body').toBe(0);
+    await expect(moreActions(page, 'Task C')).toBeFocused();
   });
 
   test('with reduced motion a leaving row does not animate', async ({ page }) => {
