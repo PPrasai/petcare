@@ -109,13 +109,21 @@ for (const width of WIDTHS) {
                 }
                 for (let a = deco.parentElement; a; a = a.parentElement) {
                   const s = getComputedStyle(a);
-                  if (s.overflowX !== 'visible' || s.overflowY !== 'visible') {
+                  // Each axis clips on its own computed value: `overflow-x: clip` leaves the other
+                  // axis visible (CSS Overflow 3), and any other pair computes to two clipping axes.
+                  const clipsX = s.overflowX !== 'visible';
+                  const clipsY = s.overflowY !== 'visible';
+                  if (clipsX || clipsY) {
                     const b = a.getBoundingClientRect();
                     const out = [
-                      r.top < b.top - 0.01 && `top ${(b.top - r.top).toFixed(1)}`,
-                      r.left < b.left - 0.01 && `left ${(b.left - r.left).toFixed(1)}`,
-                      r.right > b.right + 0.01 && `right ${(r.right - b.right).toFixed(1)}`,
-                      r.bottom > b.bottom + 0.01 && `bottom ${(r.bottom - b.bottom).toFixed(1)}`,
+                      clipsY && r.top < b.top - 0.01 && `top ${(b.top - r.top).toFixed(1)}`,
+                      clipsX && r.left < b.left - 0.01 && `left ${(b.left - r.left).toFixed(1)}`,
+                      clipsX &&
+                        r.right > b.right + 0.01 &&
+                        `right ${(r.right - b.right).toFixed(1)}`,
+                      clipsY &&
+                        r.bottom > b.bottom + 0.01 &&
+                        `bottom ${(r.bottom - b.bottom).toFixed(1)}`,
                     ].filter(Boolean);
                     if (out.length) {
                       problems.push(
