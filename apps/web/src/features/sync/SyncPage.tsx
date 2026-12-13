@@ -32,6 +32,12 @@ function ConflictLine({ conflict, onDone }: { conflict: ConflictItem; onDone: ()
       ? t('conflict.updateAfterDelete')
       : `${t('conflict.kept', { value: show(conflict.keptValue) })} · ${t('conflict.replaced', { value: show(conflict.replacedValue) })}`;
   const failed = () => toast(t('form.saveFailed'));
+  // A meal preset amount half is offered only when the pair it would send is whole (async check).
+  const restorable = useQuery({
+    queryKey: ['conflictRestorable', conflict.id, conflict.createdAt],
+    queryFn: () => conflicts.restorable(conflict),
+    enabled: open && conflicts.canRestore(conflict),
+  });
   // The value goes back first; a dismiss that then fails does not undo it, so it is caught alone.
   const restore = async () => {
     try {
@@ -61,7 +67,7 @@ function ConflictLine({ conflict, onDone }: { conflict: ConflictItem; onDone: ()
       actions={
         open ? (
           <>
-            {conflicts.canRestore(conflict) ? (
+            {restorable.data === true ? (
               <button
                 type="button"
                 className="linkbtn"
