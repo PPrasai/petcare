@@ -34,6 +34,8 @@ export default defineConfig({
             'pwa-reopen.spec.ts',
             'health-links.spec.ts',
             'passed-away.spec.ts',
+            'motion-webkit.spec.ts',
+            'swipe.spec.ts',
             'a11y-matrix.spec.ts',
             'pebble-layout.spec.ts',
           ]
@@ -45,6 +47,8 @@ export default defineConfig({
             'pwa-reopen.spec.ts',
             'health-links.spec.ts',
             'passed-away.spec.ts',
+            'motion-webkit.spec.ts',
+            'swipe.spec.ts',
           ],
     },
   ],
