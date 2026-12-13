@@ -6,6 +6,7 @@ import type { StoredRecord } from '../../application/ports/record-store';
 import { t } from '../../i18n/t';
 import { useSessionStore } from '../../state/session';
 import { Card, EmptyState, Line, SectionHeader, Switch } from '../../ui';
+import { usePresence } from '../../ui/use-presence';
 import { useHealthList } from '../health/hooks';
 import { Flow } from '../shared/Flow';
 import type { FlowPlan } from '../shared/Flow';
@@ -33,9 +34,11 @@ function Rows({ rows, label, onEdit }: { rows: Row[]; label: string; onEdit: (ro
   const canUpdateReminder = useCan('update', 'reminder');
   const canUpdateRoutine = useCan('update', 'careRoutine');
   const audienceLabel = useAudienceLabel(rows.map((r) => r.record.data.audienceUserId));
+  const presence = usePresence(rows, (r) => r.record.id);
+  if (presence.rows.length === 0) return null;
   return (
-    <ul aria-label={label}>
-      {rows.map((row) => {
+    <ul aria-label={label} {...presence.listProps}>
+      {presence.rows.map(({ item: row }) => {
         const { record, type } = row;
         const title = String(record.data.title ?? '');
         const active = record.data.active === true;
@@ -129,9 +132,7 @@ export function CareLists({ pet, today }: { pet: StoredRecord; today: ReactNode 
     <>
       <MealsList petId={pet.id} petName={petName} />
       <MealPresets petId={pet.id} petName={petName} />
-      {meals.length > 0 ? (
-        <Rows rows={meals.sort(byTitle)} label={t('feeding.title')} onEdit={edit} />
-      ) : null}
+      <Rows rows={meals.sort(byTitle)} label={t('feeding.title')} onEdit={edit} />
     </>
   );
 
@@ -149,9 +150,10 @@ export function CareLists({ pet, today }: { pet: StoredRecord; today: ReactNode 
             }
           : {})}
       />
-      {listed.length > 0 ? (
+      {listed.length > 0 || (reminders.data && routines.data) ? (
         <Rows rows={listed.sort(byTitle)} label={t('reminder.title')} onEdit={edit} />
-      ) : reminders.data && routines.data ? (
+      ) : null}
+      {listed.length === 0 && reminders.data && routines.data ? (
         <EmptyState>{t('reminder.empty')}</EmptyState>
       ) : null}
     </Card>

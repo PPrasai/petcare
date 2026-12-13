@@ -9,6 +9,7 @@ import { PresetExists } from '../../application/log-service';
 import type { StoredRecord } from '../../application/ports/record-store';
 import { t } from '../../i18n/t';
 import { Button, EmptyState, Icon, Line, Picker, SectionHeader, TextField } from '../../ui';
+import { usePresence } from '../../ui/use-presence';
 import { amountText, unitName } from '../log/quantity';
 import { useCan, useCanDelete, useHouseholdId } from '../shared/permissions';
 import { useRemoval } from '../shared/removal';
@@ -130,17 +131,18 @@ export function MealPresets({ petId, petName }: { petId: string; petName: string
     enabled: householdId !== '',
   });
   const rows = presets.data ?? [];
+  const presence = usePresence(rows, (p) => p.id);
 
   return (
     <div className="mealsec">
       <SectionHeader title={t('feeding.presets')} level={3} />
       <p className="muted">{t('feeding.body')}</p>
-      {presets.data && rows.length === 0 && !adding ? (
+      {presets.data && presence.rows.length === 0 && !adding ? (
         <EmptyState>{t('feeding.empty')}</EmptyState>
       ) : null}
-      {rows.length > 0 || adding ? (
-        <ul aria-label={t('feeding.presetsLabel')}>
-          {rows.map((p) => {
+      {presence.rows.length > 0 || adding ? (
+        <ul aria-label={t('feeding.presetsLabel')} {...presence.listProps}>
+          {presence.rows.map(({ item: p }) => {
             const food = String(p.data.foodName);
             if (editing === p.id) {
               return (

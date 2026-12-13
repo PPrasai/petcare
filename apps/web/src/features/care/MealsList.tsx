@@ -3,7 +3,7 @@ import { Link } from '@tanstack/react-router';
 import { QUANTITY_UNITS } from '@petcare/domain';
 import type { QuantityUnit } from '@petcare/domain';
 import { useEffect, useRef, useState } from 'react';
-import type { FormEvent } from 'react';
+import type { FormEvent, ReactNode } from 'react';
 import { dayGroups, lastFed } from '../../application/meals';
 import type { MealDay } from '../../application/meals';
 import { InvalidInput } from '../../application/pet-service';
@@ -11,6 +11,7 @@ import type { StoredRecord } from '../../application/ports/record-store';
 import { t } from '../../i18n/t';
 import { useSessionStore } from '../../state/session';
 import { Button, Line, Picker, SectionHeader, TextField } from '../../ui';
+import { usePresence } from '../../ui/use-presence';
 import { usePetMeals } from '../log/CareForms';
 import { amountOf, unitName } from '../log/quantity';
 import { listSearch } from '../lists/ShortList';
@@ -143,6 +144,24 @@ function MealEditor({
   );
 }
 
+/** One day's meals: a deleted meal leaves (SPEC-petcare-003 5.12.4). */
+function MealDayList({
+  title,
+  meals,
+  row,
+}: {
+  title: string;
+  meals: StoredRecord[];
+  row: (meal: StoredRecord) => ReactNode;
+}) {
+  const presence = usePresence(meals, (m) => m.id);
+  return (
+    <ul aria-label={title} {...presence.listProps}>
+      {presence.rows.map(({ item }) => row(item))}
+    </ul>
+  );
+}
+
 const DAY_TITLES: Record<MealDay, 'task.tag.today' | 'list.yesterday'> = {
   today: 'task.tag.today',
   yesterday: 'list.yesterday',
@@ -183,6 +202,7 @@ export function MealsList({ petId, petName }: { petId: string; petName: string }
   const last = lastFed(all, petId, now);
   const groups = dayGroups(all, petId, now, tz);
   const shownMeals = groups.flatMap((g) => g.meals);
+  const days = usePresence(groups, (g) => g.day);
 
   useEffect(() => {
     const pending = after.current;
@@ -232,55 +252,59 @@ export function MealsList({ petId, petName }: { petId: string; petName: string }
           }
         />
       ) : null}
-      {groups.map((g) => {
-        const title = `${t(DAY_TITLES[g.day])} ${t('list.groupCount', { total: g.meals.length })}`;
-        return (
-          <section key={g.day} className="mealday">
-            <h4>{title}</h4>
-            <ul aria-label={title}>
-              {g.meals.map((m) => {
-                if (editing === m.id) {
+      <div style={{ display: 'contents' }} {...days.listProps}>
+        {days.rows.map(({ item: g }) => {
+          const title = `${t(DAY_TITLES[g.day])} ${t('list.groupCount', { total: g.meals.length })}`;
+          return (
+            <section key={g.day} className="mealday">
+              <h4>{title}</h4>
+              <MealDayList
+                title={title}
+                meals={g.meals}
+                row={(m) => {
+                  if (editing === m.id) {
+                    return (
+                      <MealEditor
+                        key={m.id}
+                        meal={m}
+                        petName={petName}
+                        onCancel={() => setEditing(null)}
+                        onSaved={() => leave(m)}
+                        onDelete={() => void remove(m)}
+                      />
+                    );
+                  }
+                  const at = String(m.data.occurredAt);
                   return (
-                    <MealEditor
+                    <Line
                       key={m.id}
-                      meal={m}
-                      petName={petName}
-                      onCancel={() => setEditing(null)}
-                      onSaved={() => leave(m)}
-                      onDelete={() => void remove(m)}
+                      testId="meal-row"
+                      title={mealText(m.data)}
+                      sub={t('activity.sub', { when: timeText(at, tz), who: who(m.createdBy) })}
+                      actions={
+                        canDelete(m.createdBy) ? (
+                          <button
+                            type="button"
+                            className="linkbtn"
+                            data-meal-edit={m.id}
+                            aria-label={t('feeding.mealEditLabel', {
+                              meal: mealText(m.data),
+                              time: timeText(at, tz),
+                            })}
+                            onClick={() => setEditing(m.id)}
+                          >
+                            {t('feeding.edit')}
+                          </button>
+                        ) : null
+                      }
                     />
                   );
-                }
-                const at = String(m.data.occurredAt);
-                return (
-                  <Line
-                    key={m.id}
-                    testId="meal-row"
-                    title={mealText(m.data)}
-                    sub={t('activity.sub', { when: timeText(at, tz), who: who(m.createdBy) })}
-                    actions={
-                      canDelete(m.createdBy) ? (
-                        <button
-                          type="button"
-                          className="linkbtn"
-                          data-meal-edit={m.id}
-                          aria-label={t('feeding.mealEditLabel', {
-                            meal: mealText(m.data),
-                            time: timeText(at, tz),
-                          })}
-                          onClick={() => setEditing(m.id)}
-                        >
-                          {t('feeding.edit')}
-                        </button>
-                      ) : null
-                    }
-                  />
-                );
-              })}
-            </ul>
-          </section>
-        );
-      })}
+                }}
+              />
+            </section>
+          );
+        })}
+      </div>
     </div>
   );
 }
