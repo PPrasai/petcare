@@ -1209,7 +1209,6 @@
     width: 100%;
     max-height: min(70dvh, var(--vvh, 70dvh));
     border-radius: 16px 16px 0 0;
-    animation: pick-up var(--dur-2) var(--ease-out);
   }
   .pickpanel:popover-open {
     display: flex;
@@ -1310,35 +1309,18 @@
     clip-path: inset(50%);
     white-space: nowrap;
   }
-  @keyframes pick-up {
-    from {
-      transform: translateY(24px);
-      opacity: 0;
-    }
-  }
-  @keyframes pick-fade {
-    from {
-      opacity: 0;
-    }
-  }
   @media (min-width: 860px) {
     .pickpanel {
       inset: auto;
       width: max(280px, 100%);
       max-height: 320px;
       border-radius: 12px;
-      animation: pick-fade var(--dur-2) var(--ease-out);
     }
     .pickpanel:not([data-multiple]) .pickhead {
       display: none;
     }
     .pickpanel::backdrop {
       background: none;
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .pickpanel {
-      animation: none;
     }
   }
   .modal h2 {
@@ -4046,7 +4028,6 @@
     border-radius: 0;
     border-left: 1px solid var(--line);
     box-shadow: -10px 0 30px color-mix(in srgb, var(--ink) 16%, transparent);
-    animation: drawer-in var(--dur-3) var(--ease-out);
   }
   /* The submit button is the sticky footer, at the right. */
   .sheetdlg[data-variant='drawer'] .sheet > form {
@@ -4064,11 +4045,6 @@
     height: min(600px, 100dvh - 48px);
     padding: 0;
     overflow: hidden;
-  }
-  @keyframes drawer-in {
-    from {
-      transform: translateX(32px);
-    }
   }
 }
 /* The Log sheet's rail and form (S-09). Outside the 860 px query on purpose (DEF-015): the markup is
@@ -4122,11 +4098,6 @@
   padding: 20px;
   overflow: auto;
   min-width: 0;
-}
-@media (prefers-reduced-motion: reduce) {
-  .sheetdlg[data-variant] .sheet {
-    animation: none;
-  }
 }
 
 /* ===== M3 profile pane swipe (pr4-08-swipe; SPEC-petcare-004 "Profile pane", SPEC-petcare-003 5.12.3) =====
@@ -4188,5 +4159,150 @@
 @media (prefers-reduced-motion: reduce) {
   .tabpane[data-enter] {
     animation: pane-fade var(--dur-fade) var(--ease-out);
+  }
+}
+
+/* ===== M2 overlays enter and leave (pr4-05-overlays; SPEC-petcare-004 5.6, 5.7.6, SPEC-petcare-003 5.12.2) =====
+   One block: the sheets, the dialogs and the picker panel on one transition list; the toast; the menu
+   and disclosure fade. Durations are tokens, so under reduce an exit lasts 0 s and an enter only fades. */
+@layer components {
+  .sheetdlg,
+  .modal,
+  .pickpanel {
+    --ov-from: translateY(32px);
+  }
+  .modal {
+    --ov-from: scale(0.96);
+  }
+  .sheetdlg,
+  .modal,
+  .pickpanel {
+    opacity: 0;
+    transform: var(--ov-from);
+    pointer-events: none;
+    transition:
+      opacity var(--dur-3) var(--ease-in),
+      transform var(--dur-3) var(--ease-in),
+      display var(--dur-3) allow-discrete,
+      overlay var(--dur-3) allow-discrete;
+  }
+  .sheetdlg[open],
+  .modal[open],
+  .pickpanel:popover-open {
+    opacity: 1;
+    transform: none;
+    pointer-events: auto;
+    transition:
+      opacity max(var(--dur-3), var(--dur-fade)) var(--ease-out),
+      transform var(--dur-3) var(--ease-out),
+      display var(--dur-3) allow-discrete,
+      overlay var(--dur-3) allow-discrete;
+  }
+  @starting-style {
+    .sheetdlg[open],
+    .modal[open],
+    .pickpanel:popover-open {
+      opacity: 0;
+      transform: var(--ov-from);
+    }
+  }
+  .sheetdlg::backdrop,
+  .modal::backdrop,
+  .pickpanel::backdrop {
+    opacity: 0;
+    transition:
+      opacity var(--dur-3) var(--ease-in),
+      display var(--dur-3) allow-discrete,
+      overlay var(--dur-3) allow-discrete;
+  }
+  .sheetdlg[open]::backdrop,
+  .modal[open]::backdrop,
+  .pickpanel:popover-open::backdrop {
+    opacity: 1;
+    transition:
+      opacity max(var(--dur-3), var(--dur-fade)) var(--ease-out),
+      display var(--dur-3) allow-discrete,
+      overlay var(--dur-3) allow-discrete;
+  }
+  @starting-style {
+    .sheetdlg[open]::backdrop,
+    .modal[open]::backdrop,
+    .pickpanel:popover-open::backdrop {
+      opacity: 0;
+    }
+  }
+  /* A closed dialog or picker above the bottom sheet's breakpoint is placed by its variant. */
+  @media (min-width: 860px) {
+    .sheetdlg[data-variant='drawer'] {
+      --ov-from: translateX(32px);
+    }
+    .sheetdlg[data-variant='dialog'],
+    .sheetdlg[data-variant='wide'] {
+      --ov-from: scale(0.96);
+    }
+    .pickpanel {
+      --ov-from: translateY(-4px);
+    }
+  }
+  /* The More menu and a disclosure's content fade in and drop 6 px; they close at once. */
+  .moremenu[open] .menu,
+  .disc[open] > .in {
+    animation: menu-in var(--dur-2) var(--ease-out);
+  }
+  @keyframes menu-in {
+    from {
+      opacity: 0;
+      transform: translateY(-6px);
+    }
+  }
+  @keyframes menu-fade {
+    from {
+      opacity: 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .moremenu[open] .menu,
+    .disc[open] > .in {
+      animation: menu-fade var(--dur-fade) var(--ease-out);
+    }
+  }
+  /* The toast: its own centring keeps `transform`, so the motion uses `translate`. The leaving copy
+     (ToastHost, inert and outside the live region) plays the exit from its resting place. */
+  .toast {
+    opacity: 1;
+    translate: 0 0;
+    transition:
+      opacity max(var(--dur-2), var(--dur-fade)) var(--ease-out),
+      translate var(--dur-2) var(--ease-out);
+  }
+  @starting-style {
+    .toast:not(.leaving) {
+      opacity: 0;
+      translate: 0 12px;
+    }
+  }
+  .toast.leaving {
+    pointer-events: none;
+    animation: toast-out var(--dur-2) var(--ease-in) both;
+  }
+  @keyframes toast-out {
+    from {
+      opacity: 1;
+      translate: 0 0;
+    }
+    to {
+      opacity: 0;
+      translate: 0 8px;
+    }
+  }
+}
+/* Without `overlay` (Safari) a closing dialog leaves the top layer at once and could not show its
+   exit in place: the exit is instant there. Enters still run. */
+@supports not (overlay: auto) {
+  .sheetdlg:not([open]),
+  .modal:not([open]),
+  .sheetdlg:not([open])::backdrop,
+  .modal:not([open])::backdrop {
+    transition-duration: 0s;
   }
 }

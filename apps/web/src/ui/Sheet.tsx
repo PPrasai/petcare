@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode, SyntheticEvent } from 'react';
 import { useBackdropClose } from './backdrop';
 
@@ -11,13 +11,16 @@ interface SheetProps {
   onCancel?: (event: SyntheticEvent<HTMLDialogElement>) => void;
   /** From 860 px: a right drawer (forms, the default), a centred dialog or the wide Log dialog. */
   variant?: 'drawer' | 'dialog' | 'wide';
+  /** Called once, after the exit has ended and the children are dropped. */
+  onExited?: () => void;
   children: ReactNode;
 }
 
 /**
  * A modal sheet on the native <dialog>: a bottom sheet below 860 px, where `variant` has no effect.
  * From 860 px it is placed by `variant` (SPEC-petcare-004 5.6). The browser traps focus, closes on
- * Escape and gives focus back to the opener.
+ * Escape and gives focus back to the opener. On close the children stay until the exit
+ * animations have settled (SPEC-petcare-003 5.12.2).
  */
 export function Sheet({
   open,
@@ -25,14 +28,63 @@ export function Sheet({
   onClose,
   onCancel,
   variant = 'drawer',
+  onExited,
   children,
 }: SheetProps) {
   const ref = useRef<HTMLDialogElement>(null);
+  // Children are rendered while open and, after a close, until the exit has ended.
+  const [shown, setShown] = useState(open);
+  if (open && !shown) setShown(true);
+  const exited = useRef(onExited);
+  useEffect(() => {
+    exited.current = onExited;
+  });
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal();
-    if (!open && dialog.open) dialog.close();
+    if (open) {
+      // An inert dialog could not take focus: clear both first, then show.
+      dialog.removeAttribute('inert');
+      dialog.removeAttribute('aria-hidden');
+      if (!dialog.open) dialog.showModal();
+      return;
+    }
+    // close() first, so focus is back on the opener at once; then the dialog is out of reach.
+    if (dialog.open) dialog.close();
+    dialog.setAttribute('inert', '');
+    dialog.setAttribute('aria-hidden', 'true');
+    if (!shown) return;
+    const exit = () => {
+      setShown(false);
+      exited.current?.();
+    };
+    const running =
+      typeof dialog.getAnimations === 'function'
+        ? dialog
+            .getAnimations({ subtree: true })
+            .filter((a) => Number.isFinite(a.effect?.getComputedTiming().endTime))
+        : [];
+    if (running.length === 0) {
+      exit();
+      return;
+    }
+    let live = true;
+    const end = () => {
+      if (!live) return;
+      live = false;
+      exit();
+    };
+    const token = parseFloat(
+      getComputedStyle(document.documentElement).getPropertyValue('--dur-3'),
+    );
+    const timer = setTimeout(end, 10 * (Number.isFinite(token) ? token : 240));
+    void Promise.allSettled(running.map((a) => a.finished)).then(end);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+    // `shown` is read once per close; the effect runs on `open` only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   // A click on the backdrop lands on the <dialog> itself, not on the sheet inside it.
@@ -49,7 +101,7 @@ export function Sheet({
       onCancel={onCancel}
       {...backdrop}
     >
-      {open ? <div className="sheet">{children}</div> : null}
+      {open || shown ? <div className="sheet">{children}</div> : null}
     </dialog>
   );
 }

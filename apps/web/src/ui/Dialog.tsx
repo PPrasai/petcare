@@ -20,8 +20,17 @@ export function Dialog({ open, title, onClose, onCancel, size, children }: Dialo
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal();
-    if (!open && dialog.open) dialog.close();
+    if (open) {
+      // An inert dialog could not take focus: clear both first, then show.
+      dialog.removeAttribute('inert');
+      dialog.removeAttribute('aria-hidden');
+      if (!dialog.open) dialog.showModal();
+      return;
+    }
+    // close() first, so focus is back on the opener at once; then the dialog is out of reach.
+    if (dialog.open) dialog.close();
+    dialog.setAttribute('inert', '');
+    dialog.setAttribute('aria-hidden', 'true');
   }, [open]);
   const backdrop = useBackdropClose(onClose);
   return (

@@ -208,7 +208,7 @@ export function PetProfile({ petId, tab, onTab, headingLevel, strip }: PetProfil
         </Suspense>
         {tab === 'care' ? <CarePane pet={record} /> : null}
       </div>
-      {wide ? <PetEditSheet pet={record} open={editing} onClose={() => setEditing(false)} /> : null}
+      <PetEditSheet pet={record} open={wide && editing} onClose={() => setEditing(false)} />
     </div>
   );
 }
