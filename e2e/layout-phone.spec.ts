@@ -11,8 +11,10 @@ const overflow = (page: Page) =>
 
 /**
  * WebKit has no CDP and no touch input in Playwright, so there the gesture is dispatched as the
- * same touchstart and touchend events at the element under the start point; the page's handler
- * reads only their points and where they landed.
+ * pointer events the swipe engine reads (SPEC-petcare-003 5.12.3, M3-7): a `pointerdown`, four
+ * `pointermove`s (so the 10 px lock is reached) and a `pointerup`, each a `PointerEvent` with
+ * `pointerId: 1`, `isPrimary: true` and `pointerType: 'touch'` at the element under the start point.
+ * Each has a time stamp the spec sets, 16 ms apart, so the speed of the drag never depends on the clock.
  */
 async function swipeByEvents(
   page: Page,
@@ -24,15 +26,32 @@ async function swipeByEvents(
       // The events go to whatever is under the finger: the panel, or an open dialog over it.
       const panel = document.elementFromPoint(from.x, from.y);
       if (!panel) throw new Error('nothing under the finger');
+      let stamp = 5000;
       const fire = (type: string, point: { x: number; y: number }) => {
-        const event = new Event(type, { bubbles: true, cancelable: true });
-        const touch = { clientX: point.x, clientY: point.y };
-        Object.defineProperty(event, 'touches', { value: type === 'touchend' ? [] : [touch] });
-        Object.defineProperty(event, 'changedTouches', { value: [touch] });
+        const event = new PointerEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          composed: true,
+          pointerId: 1,
+          isPrimary: true,
+          pointerType: 'touch',
+          clientX: point.x,
+          clientY: point.y,
+          button: type === 'pointermove' ? -1 : 0,
+          buttons: type === 'pointerup' ? 0 : 1,
+        });
+        Object.defineProperty(event, 'timeStamp', { value: stamp });
         panel.dispatchEvent(event);
       };
-      fire('touchstart', from);
-      fire('touchend', to);
+      fire('pointerdown', from);
+      for (let i = 1; i <= 4; i++) {
+        stamp += 16;
+        fire('pointermove', {
+          x: from.x + ((to.x - from.x) * i) / 4,
+          y: from.y + ((to.y - from.y) * i) / 4,
+        });
+      }
+      fire('pointerup', to);
     },
     { from, to },
   );
