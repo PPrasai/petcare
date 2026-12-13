@@ -78,12 +78,15 @@ export function OverviewPane({ pet, onEdit }: { pet: StoredRecord; onEdit: () =>
   // A done row leaves when the hold ends; the rows below move up by FLIP (SPEC-petcare-003 5.12.4).
   const snoozed = new Map((view?.snoozed ?? []).map((i) => [i.key, i]));
   // Each row carries its tick and snooze as drawn, so a row that leaves keeps its last look.
-  const entries = rows.map((item) => ({
+  const entryOf = (item: RankedItem) => ({
     item,
     held: hold.ticks.get(item.key),
     snoozed: snoozed.get(item.key),
-  }));
+  });
+  const entries = rows.map(entryOf);
   const presence = usePresence(entries, (e) => e.item.key, {
+    // A row cut by the cap (it changes across 860 px) is hidden, not removed: it does not leave (F-16).
+    all: hold.shown.map(entryOf),
     ref: card,
     selector: ':scope > .holdrow',
   });

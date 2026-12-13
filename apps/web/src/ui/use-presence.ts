@@ -122,14 +122,15 @@ export function usePresence<T>(
   const mine = useRef<HTMLElement | null>(null);
   const ref = own ?? mine;
   const latest = useRef<PresenceRow<T>[]>([]);
+  // Where the live rows stood before the last change of keys (F-14): the FLIP's "first".
   const tops = useRef(new Map<string, number>());
+  const prevKeys = useRef('');
   const timers = useRef(new Map<string, number>());
   // Each key's item as of the last commit, so a leaving row shows its last state, not an older one.
   const seen = useRef(new Map<string, T>());
   // What the page shows, with the rows that are leaving: it changes only when a key comes or goes.
   const [shown, setShown] = useState<PresenceRow<T>[]>(() => mergeRows([], items, keyOf, false));
   const rows = mergeRows(shown, items, keyOf, !reduces(), all);
-  if (!sameKeys(shown, rows)) setShown(rows);
 
   const drop = useCallback((key: string) => {
     window.clearTimeout(timers.current.get(key));
@@ -175,6 +176,10 @@ export function usePresence<T>(
     const list = ref.current;
     if (!list) return;
     const els = elementsOf(list, selector);
+    const keysNow = rows.map((r) => r.key).join('|');
+    const changed = keysNow !== prevKeys.current;
+    prevKeys.current = keysNow;
+    const first = tops.current;
     const here = new Map<string, number>();
     const move: [HTMLElement, number][] = [];
     rows.forEach((row, i) => {
@@ -187,10 +192,19 @@ export function usePresence<T>(
             row.key,
             window.setTimeout(() => {
               timers.current.delete(row.key);
+              const anims = el.getAnimations?.() ?? [];
               // A held (paused) exit is not over: its animation event ends the row.
-              const held = el.getAnimations?.().some((a) => a.playState === 'paused') ?? false;
-              if (held) return;
-              drop(row.key);
+              if (anims.some((a) => a.playState === 'paused')) return;
+              // A running exit (slowed, or started late) is waited on, up to 10 x `--dur-3`.
+              const running = anims.filter((a) => a.playState === 'running' && a.finished);
+              if (running.length === 0) {
+                drop(row.key);
+                return;
+              }
+              const cap = (parseFloat(token('--dur-3', '240')) || 240) * 10;
+              const capped = new Promise<void>((resolve) => window.setTimeout(resolve, cap));
+              const done = Promise.allSettled(running.map((a) => a.finished)).then(() => undefined);
+              void Promise.race([done, capped]).then(() => drop(row.key));
             }, leaveMs()),
           );
         }
@@ -199,12 +213,14 @@ export function usePresence<T>(
       if (el.classList.contains(LEAVE_CLASS)) unmarkLeaving(el);
       window.clearTimeout(timers.current.get(row.key));
       timers.current.delete(row.key);
+      // Only a commit that changed the keys measures: a resize or a banner moves nothing by FLIP.
+      if (!changed) return;
       const at = el.offsetTop;
       here.set(row.key, at);
-      const was = tops.current.get(row.key);
+      const was = first.get(row.key);
       if (was !== undefined && Math.abs(was - at) > 1) move.push([el, was - at]);
     });
-    tops.current = here;
+    if (changed) tops.current = here;
     if (reduces() || typeof Element.prototype.animate !== 'function') return;
     const ease = token('--ease-out', 'ease-out');
     const duration = parseFloat(token('--dur-2', '160')) || 160;
@@ -227,5 +243,22 @@ export function usePresence<T>(
     };
   }, []);
 
+  /* eslint-disable react-hooks/refs -- the "first" positions can only be read from the page before React applies the change, which is this render (the stand-in for getSnapshotBeforeUpdate); the read is idempotent */
+  if (!sameKeys(shown, rows)) {
+    // A key comes, goes, or the order changes: React has not applied it yet, so the page still shows
+    // the rows as they stand now. This is the only moment the "first" positions are read (F-14).
+    const list = ref.current;
+    if (list) {
+      const els = elementsOf(list, selector);
+      const now = new Map<string, number>();
+      latest.current.forEach((row, i) => {
+        const el = els[i];
+        if (el && !row.leaving) now.set(row.key, el.offsetTop);
+      });
+      tops.current = now;
+    }
+    setShown(rows);
+  }
   return { rows, listProps: { ref: ref as RefObject<never> } };
+  /* eslint-enable react-hooks/refs */
 }
