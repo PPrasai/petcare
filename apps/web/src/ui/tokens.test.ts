@@ -323,7 +323,7 @@ describe('motion tokens', () => {
   const supportsAt = css.indexOf(SUPPORTS);
   /** Every declaration of `key` in the file, with the index it starts at. */
   const decls = (key: string) =>
-    [...css.matchAll(new RegExp(`${key}\s*:\s*([^;]+);`, 'g'))].map((m) => ({
+    [...css.matchAll(new RegExp(String.raw`${key}\s*:\s*([^;]+);`, 'g'))].map((m) => ({
       at: m.index ?? -1,
       value: (m[1] ?? '').trim(),
     }));
@@ -358,7 +358,7 @@ describe('motion tokens', () => {
     // The reduce block (the last in the file) zeroes --dur-1..4 and --dur-theme, and leaves --dur-fade.
     expect(reduceAt).toBeGreaterThan(css.lastIndexOf(":root[data-theme='dusk']"));
     expect(css.split(REDUCE)).toHaveLength(2);
-    const reduced = decls('--dur-[\w-]+').filter((d) => d.at > reduceAt);
+    const reduced = decls(String.raw`--dur-[\w-]+`).filter((d) => d.at > reduceAt);
     expect(reduced).toHaveLength(5);
     for (const d of reduced) expect(d.value).toBe('0ms');
     expect(css.slice(reduceAt)).not.toContain('--dur-fade');

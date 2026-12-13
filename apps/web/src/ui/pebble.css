@@ -892,7 +892,7 @@
     text-align: right;
   }
   .disc > summary svg {
-    transition: transform 0.15s;
+    transition: transform var(--dur-1);
   }
   .disc[open] > summary svg {
     transform: rotate(90deg);
@@ -1209,7 +1209,7 @@
     width: 100%;
     max-height: min(70dvh, var(--vvh, 70dvh));
     border-radius: 16px 16px 0 0;
-    animation: pick-up 0.15s ease-out;
+    animation: pick-up var(--dur-2) var(--ease-out);
   }
   .pickpanel:popover-open {
     display: flex;
@@ -1327,7 +1327,7 @@
       width: max(280px, 100%);
       max-height: 320px;
       border-radius: 12px;
-      animation: pick-fade 0.15s ease-out;
+      animation: pick-fade var(--dur-2) var(--ease-out);
     }
     .pickpanel:not([data-multiple]) .pickhead {
       display: none;
@@ -1644,7 +1644,7 @@
     height: 24px;
     border-radius: 50%;
     background: var(--surface);
-    transition: transform 0.15s;
+    transition: transform var(--dur-2) var(--ease-spring);
   }
   .sw[aria-checked='true']::before {
     background: var(--accent);
@@ -2546,10 +2546,7 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    transition: none !important;
+  * {
     scroll-behavior: auto !important;
   }
 }
@@ -3349,16 +3346,16 @@
   .two[data-layout] [data-area] {
     max-height: none;
   }
-  .two[data-layout='home'] > [data-area='pets'] {
+  .two[data-layout='home'] > .fh > [data-area='pets'] {
     grid-area: pets;
   }
-  .two[data-layout='home'] > [data-area='today'] {
+  .two[data-layout='home'] > .fh > [data-area='today'] {
     grid-area: today;
   }
-  .two[data-layout='home'] > [data-area='week'] {
+  .two[data-layout='home'] > .fh > [data-area='week'] {
     grid-area: week;
   }
-  .two[data-layout='home'] > [data-area='recent'] {
+  .two[data-layout='home'] > .fh > [data-area='recent'] {
     grid-area: recent;
   }
 }
@@ -3410,7 +3407,7 @@
     grid-template-areas: 'list detail';
     grid-template-rows: minmax(0, 1fr);
   }
-  .two[data-layout='household'] > [data-area='recent'] {
+  .two[data-layout='household'] > .fh > [data-area='recent'] {
     grid-area: recent;
   }
   .two[data-layout='household'] [data-area='recent'] .linkbtn {
@@ -3824,6 +3821,10 @@
     margin: auto;
   }
 }
+/* A Flow host holds one panel and adds no box of its own (SPEC-petcare-004 5.7.6). */
+.fh {
+  display: contents;
+}
 /* Panels flow in columns (see features/shared/Flow.tsx): each column stacks its own panels with the
    normal gap, so a short panel never waits for the height of a neighbour in the next column. The
    columns share the grid's one row; inside a column a panel is as tall as its content and shrinks
@@ -3844,14 +3845,33 @@
     min-width: 0;
     min-height: 0;
   }
-  .two[data-flow] > .col > [data-area] {
+  .two[data-flow] > .col > .fh > [data-area] {
     flex: 0 1 auto;
   }
   .two[data-flow][data-layout='health'] [data-area] {
     min-height: 154px;
   }
-  .two[data-flow] > .col > [data-area]:nth-last-child(1 of [data-area]) {
+  .two[data-flow] > .col > .fh[data-last] > [data-area] {
     flex: 1 6 auto;
+  }
+  /* A closed disclosure panel does not grow, even as the last one (R-PR4-27). */
+  .two[data-flow] > .col > .fh > .disc.dcard[data-area]:not([open]) {
+    flex-grow: 0;
+  }
+}
+/* A disclosure card in the grid is a panel: it scrolls inside and its summary stays put. */
+@container app (min-width: 860px) {
+  .disc.dcard[data-area] {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: auto;
+  }
+  .disc.dcard[data-area] > summary {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--surface);
   }
 }
 /* The short-window fallback comes last so it wins over the tiers: rows by content, main scrolls. */
@@ -3957,7 +3977,7 @@
     border-radius: 0;
     border-left: 1px solid var(--line);
     box-shadow: -10px 0 30px color-mix(in srgb, var(--ink) 16%, transparent);
-    animation: drawer-in 0.18s ease-out;
+    animation: drawer-in var(--dur-3) var(--ease-out);
   }
   /* The submit button is the sticky footer, at the right. */
   .sheetdlg[data-variant='drawer'] .sheet > form {

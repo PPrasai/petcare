@@ -25,7 +25,7 @@ test('M1-4: the lint passes the source and fails each bad fixture', () => {
   ]) {
     const r = run(file);
     assert.notEqual(r.status, 0, `${file} should fail`);
-    assert.match(r.stdout + r.stderr, new RegExp(file.replace('.', '\.')));
+    assert.match(r.stdout + r.stderr, new RegExp(file.replace('.', String.raw`\.`)));
   }
 
   // none, allow-discrete, @starting-style, tokens, and each named exception pass.
