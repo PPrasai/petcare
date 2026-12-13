@@ -1,0 +1,10 @@
+.a {
+  transition-behavior: allow-discrete;
+}
+.b {
+  transition:
+    opacity max(var(--dur-3), var(--dur-fade)) var(--ease-out),
+    transform var(--dur-3) var(--ease-out),
+    display var(--dur-3) allow-discrete,
+    overlay var(--dur-3) allow-discrete;
+}

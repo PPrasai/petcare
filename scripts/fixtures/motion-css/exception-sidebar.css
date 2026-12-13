@@ -1,0 +1,4 @@
+.app[data-sidebar] {
+  display: grid;
+  transition: grid-template-columns 0.18s ease;
+}

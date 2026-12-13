@@ -1,0 +1,14 @@
+.a {
+  opacity: 1;
+  transition: opacity var(--dur-2) var(--ease-out);
+  @starting-style {
+    opacity: 0;
+    height: 0;
+  }
+}
+@starting-style {
+  .b {
+    opacity: 0;
+    top: 12px;
+  }
+}
