@@ -38,7 +38,16 @@ export type SwipeState =
   | { phase: 'idle' }
   | { phase: 'off' }
   | { phase: 'pending'; id: number; x: number; y: number; t: number }
-  | { phase: 'locked'; id: number; x: number; y: number; t: number; dx: number; samples: Sample[] };
+  | {
+      phase: 'locked';
+      id: number;
+      x: number;
+      y: number;
+      t: number;
+      dx: number;
+      lockDir: 1 | -1;
+      samples: Sample[];
+    };
 
 export type SwipeEvent =
   | { type: 'down'; id: number; x: number; y: number; timeStamp: number }
@@ -138,6 +147,7 @@ export function swipeStep(current: SwipeState, event: SwipeEvent, ctx: SwipeCont
       y: current.y,
       t: current.t,
       dx,
+      lockDir: dx < 0 ? -1 : 1,
       samples: [{ x: event.x, t: event.timeStamp }],
     };
     return result(locked, { kind: 'lock' }, offsetOf(dx, ctx));
@@ -153,7 +163,9 @@ export function swipeStep(current: SwipeState, event: SwipeEvent, ctx: SwipeCont
   }
   // up
   const dir = targetDirection(dx, ctx);
-  if (dir !== 0) {
+  // A drag back past the start (the release is on the other side of it) settles back (§5.12.3).
+  const crossed = Math.sign(dx) !== current.lockDir;
+  if (dir !== 0 && !crossed) {
     const v = velocity(current.samples, event.x, event.timeStamp);
     const byDistance = Math.abs(dx) >= COMMIT_FRACTION * ctx.width;
     const byFling = Math.abs(v) >= FLING_PX_PER_MS && Math.abs(dx) >= FLING_MIN_PX && v * dx > 0;

@@ -263,17 +263,11 @@ function FlatFlow({
   };
 
   // The move (SPEC-petcare-003 5.12.1, in that order): record, place, data-last, scroll, focus. It runs
-  // on every commit and only moves what is out of place, so a re-render touches nothing.
+  // on every commit; a commit that finds every host in place only re-marks the last hosts, with no
+  // scroll or focus read, so a plain re-render costs no layout.
   useLayoutEffect(() => {
     const el = root.current;
     if (!el) return;
-    const active = document.activeElement;
-    const focused = active instanceof HTMLElement && el.contains(active) ? active : null;
-    const scrolls: Array<[HTMLElement, number]> = [];
-    for (const node of el.querySelectorAll<HTMLElement>('[data-area], [data-scroll]')) {
-      if (node.scrollTop > 0) scrolls.push([node, node.scrollTop]);
-    }
-
     const top: Array<string | Container> = [];
     if (grid) {
       for (const c of columns) {
@@ -314,6 +308,22 @@ function FlatFlow({
         node,
         item.keys.map((key) => hostOf(key)),
       );
+    }
+    // Already in place (a plain re-render): no scroll or focus is read, nothing is moved.
+    const inPlace = Array.from(wanted).every(
+      ([parent, nodes]) =>
+        parent.childNodes.length === nodes.length &&
+        nodes.every((node, i) => parent.childNodes[i] === node),
+    );
+    if (inPlace) {
+      markLast(el);
+      return;
+    }
+    const active = document.activeElement;
+    const focused = active instanceof HTMLElement && el.contains(active) ? active : null;
+    const scrolls: Array<[HTMLElement, number]> = [];
+    for (const node of el.querySelectorAll<HTMLElement>('[data-area], [data-scroll]')) {
+      if (node.scrollTop > 0) scrolls.push([node, node.scrollTop]);
     }
     for (const [parent, nodes] of wanted) arrange(parent, nodes);
     for (const [parent, nodes] of wanted) {

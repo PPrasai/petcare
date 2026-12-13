@@ -107,6 +107,8 @@ export function usePaneSwipe({ paneRef, tab, onTab, labelOf, ready }: Options): 
     let committed = false;
     let ghost: HTMLElement | null = null;
     let ghostDir: 1 | -1 | 0 = 0;
+    /** Read once at pointerdown, while the tree is clean: the move and the settle read no layout. */
+    let geom = { left: 0, top: 0, width: 0, height: 0, settleMs: 240 };
     let observer: MutationObserver | null = null;
 
     const labelFor = (dir: 1 | -1) => {
@@ -129,10 +131,11 @@ export function usePaneSwipe({ paneRef, tab, onTab, labelOf, ready }: Options): 
         el.append(card);
       }
       // The skeleton lies over the pane's box: the pane's siblings share its containing block.
-      el.style.left = `${pane.offsetLeft}px`;
-      el.style.top = `${pane.offsetTop}px`;
-      el.style.width = `${pane.offsetWidth}px`;
-      el.style.height = `${pane.offsetHeight}px`;
+      el.style.left = `${geom.left}px`;
+      el.style.top = `${geom.top}px`;
+      el.style.width = `${geom.width}px`;
+      el.style.height = `${geom.height}px`;
+      el.style.willChange = 'transform';
       pane.after(el);
       return el;
     };
@@ -189,6 +192,7 @@ export function usePaneSwipe({ paneRef, tab, onTab, labelOf, ready }: Options): 
       stopWatching();
       pane.style.transform = '';
       pane.style.transition = '';
+      pane.style.willChange = '';
       pane.style.userSelect = '';
       ghost?.remove();
       ghost = null;
@@ -210,9 +214,10 @@ export function usePaneSwipe({ paneRef, tab, onTab, labelOf, ready }: Options): 
     /** Moves the pane (and the skeleton) to rest at `paneX`, then runs `done` once. */
     const settleTo = (paneX: number, ghostX: number, done: () => void) => {
       const left = Math.abs(paneX - offset);
+      // `geom.settleMs` was read at pointerdown: no style recalculation before the transition starts.
       const ms = Math.max(
         MIN_SETTLE_MS,
-        ctx.width > 0 ? (durationMs(pane) * left) / ctx.width : durationMs(pane),
+        ctx.width > 0 ? (geom.settleMs * left) / ctx.width : geom.settleMs,
       );
       let finished = false;
       const finish = () => {
@@ -289,9 +294,10 @@ export function usePaneSwipe({ paneRef, tab, onTab, labelOf, ready }: Options): 
         pane.style.userSelect = 'none';
         setEnter(pane, null);
         setEnter(barOf(pane), null);
+        // The skeleton and the first follow write go through the rAF writer like every later move.
         if (!reduced) {
-          syncGhost(targetDirection(offset, ctx));
-          write(offset, ghost ? ghostDir * ctx.width + offset : null);
+          pane.style.willChange = 'transform';
+          schedule();
         }
       } else if (decision.kind === 'off') {
         stopWatching();
@@ -324,8 +330,15 @@ export function usePaneSwipe({ paneRef, tab, onTab, labelOf, ready }: Options): 
       reduced = reducedMotion();
       pointerId = event.pointerId;
       downAt = event.timeStamp;
-      ctx = {
+      geom = {
+        left: pane.offsetLeft,
+        top: pane.offsetTop,
         width: pane.offsetWidth,
+        height: pane.offsetHeight,
+        settleMs: durationMs(pane),
+      };
+      ctx = {
+        width: geom.width,
         screenWidth: window.innerWidth,
         index: PROFILE_TABS.indexOf(startTab),
         count: PROFILE_TABS.length,
@@ -420,6 +433,8 @@ export function usePaneSwipe({ paneRef, tab, onTab, labelOf, ready }: Options): 
       setEnter(pane, null);
       setEnter(bar, null);
     } else {
+      // Forward (a later tab) enters from `start`, the side of the old tab (SPEC-003 5.12.3, SPEC-004
+      // 5.7.6; IF-114). A swipe moves the content the other way; the frozen text decides, not that.
       const from = PROFILE_TABS.indexOf(tab) > PROFILE_TABS.indexOf(previous) ? 'start' : 'end';
       setEnter(pane, from);
       setEnter(bar, from);
