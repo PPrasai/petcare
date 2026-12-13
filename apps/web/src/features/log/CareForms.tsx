@@ -11,7 +11,6 @@ import {
 } from '../../application/log-service';
 import type { GroomingTask } from '../../application/log-service';
 import { addDays, courseEnded } from '../../application/health-logic';
-import type { HealthType } from '../../application/health-service';
 import { findRepeat, lastFed, tickedPreset } from '../../application/meals';
 import { InvalidInput } from '../../application/pet-service';
 import type { StoredRecord } from '../../application/ports/record-store';
@@ -89,17 +88,13 @@ interface RepeatAsk {
   run: () => Promise<void>;
 }
 
-/**
- * A pet's meals as records, for Last fed, the check mark and the repeat ask (INC-petcare-002 Q2).
- * The application layer has no reader for them yet (finding: LogService needs `meals(householdId,
- * petId)`); `HealthService.all` lists any record type, and `liveMeals` filters to the pet.
- */
-function usePetMeals(householdId: string, enabled: boolean) {
-  const { health } = useServices();
+/** A pet's live meals, newest first: Last fed, the check mark and the repeat ask (INC-petcare-002 Q2); Feeding reads the same query. */
+export function usePetMeals(householdId: string, petId: string) {
+  const { log } = useServices();
   return useQuery({
-    queryKey: ['careLog', householdId, 'meals'],
-    queryFn: () => health.all('careLog' as unknown as HealthType, householdId),
-    enabled: enabled && householdId !== '',
+    queryKey: ['careLog', householdId, 'meals', petId],
+    queryFn: () => log.meals(householdId, petId),
+    enabled: householdId !== '',
   });
 }
 
@@ -127,7 +122,7 @@ export function MealForm({ petId, petName, done }: CareFormProps) {
     queryFn: () => log.presets(householdId, petId),
     enabled: householdId !== '',
   });
-  const meals = usePetMeals(householdId, true);
+  const meals = usePetMeals(householdId, petId);
   const members = useQuery({
     queryKey: ['members', householdId],
     queryFn: () => households.members(householdId),

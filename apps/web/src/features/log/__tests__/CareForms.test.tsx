@@ -286,8 +286,13 @@ describe('INC-002 the meal form', () => {
     mealFromPreset.mockResolvedValue([]);
     const sorted = [...presets].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     const services = {
-      log: { presets: () => Promise.resolve(sorted), meal, mealFromPreset, undo: vi.fn() },
-      health: { all: () => Promise.resolve(meals) },
+      log: {
+        presets: () => Promise.resolve(sorted),
+        meals: () => Promise.resolve(meals),
+        meal,
+        mealFromPreset,
+        undo: vi.fn(),
+      },
       households: { members: () => Promise.resolve([{ userId: 'u2', name: 'Sita' }]) },
     } as unknown as Services;
     render(
