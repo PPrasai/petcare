@@ -94,7 +94,8 @@ const MEALS_PINNED = new Date('2026-12-17T12:00:00Z');
 const pinnedDemo = async (page: Page) => {
   await page.clock.setFixedTime(MEALS_PINNED);
   await page.getByRole('button', { name: 'Reset demo' }).click();
-  await expect(page.getByTestId('pet-row').filter({ hasText: 'Momo' })).toBeVisible();
+  // On a phone an open profile hides Home's list, whose rows stay in the page.
+  await expect(page.getByTestId('pet-row').filter({ hasText: 'Momo' })).toBeAttached();
 };
 /** The demo pet's Care tab, on the pinned clock, with Feeding showing its Last fed line or "No meals logged yet". */
 const mealsOpen = async (page: Page) => {
@@ -124,13 +125,17 @@ const mealRepeat = async (page: Page) => {
       .getByText(/^Last fed: /)
       .innerText()
   ).trim();
-  const parts = /^Last fed: (Today|Yesterday), (\d{1,2}):(\d{2}) ([AP]M) · (.+) · [^·]+$/.exec(
-    line,
-  );
+  // The line says "Today, 7:00 AM" for today's meal and "Wed, Dec 16, 7:00 AM" for an earlier day.
+  const parts =
+    /^Last fed: (?:(Today)|\w{3}, (\w{3}) (\d{1,2})), (\d{1,2}):(\d{2}) ([AP]M) · (.+) · [^·]+$/.exec(
+      line,
+    );
   if (!parts) throw new Error(`S-09 meal, repeat needs a recent demo meal; the form says: ${line}`);
-  const [, day, hour, minute, half, meal] = parts as unknown as [
+  const [, today, month, dayOfMonth, hour, minute, half, meal] = parts as unknown as [
     string,
-    string,
+    string | undefined,
+    string | undefined,
+    string | undefined,
     string,
     string,
     string,
@@ -138,7 +143,23 @@ const mealRepeat = async (page: Page) => {
   ];
   const hours = (Number(hour) % 12) + (half === 'PM' ? 12 : 0);
   const date = new Date(MEALS_PINNED);
-  if (day === 'Yesterday') date.setUTCDate(date.getUTCDate() - 1);
+  if (!today) {
+    const monthIndex = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ].indexOf(month ?? '');
+    date.setUTCMonth(monthIndex, Number(dayOfMonth));
+  }
   date.setUTCHours(hours, Number(minute) + 5, 0, 0);
   await page.keyboard.press('Escape');
   await expect(logSheet(page)).toHaveCount(0);
