@@ -21,6 +21,7 @@ import { preloadProfilePanes } from '../features/pets/lazy-panes';
 import { FormStackHost } from '../features/shared/form-stack/FormStackHost';
 import { AppShell } from '../features/shell/AppShell';
 import { useSessionStore } from '../state/session';
+import { routeViewTransition } from './view-transition';
 
 // These screens are separate chunks, so the first paint does not wait for them. The service worker
 // still precaches every chunk, so each opens offline too (QA-36, DIS-petcare-006).
@@ -229,6 +230,8 @@ const routeTree = root.addChildren([
 export const router = createRouter({
   routeTree,
   defaultPreload: false,
+  // A path change crossfades the content (the CSS is pebble.css's); see view-transition.ts.
+  defaultViewTransition: routeViewTransition(),
   // Back and forward return to where the page was scrolled. A new page starts at the top: on a
   // phone the window scrolls, from 860 px the content column does, so both are reset. Changes
   // within a page (a profile tab, the emergency pet) pass `resetScroll: false` and stay put.
