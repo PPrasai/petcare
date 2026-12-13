@@ -3,6 +3,7 @@ import type { KeyboardEvent, MouseEvent, ReactNode } from 'react';
 import { t, tn } from '../i18n/t';
 import { Button } from './Button';
 import { outside } from './backdrop';
+import { holdExit } from './exit-hold';
 import { Icon } from './icons';
 
 // The searchable picker (SPEC-petcare-004 5.7.4, SPEC-petcare-003 5.10). `ui` imports nothing from
@@ -56,10 +57,6 @@ type Row =
   | { kind: 'none'; key: string }
   | { kind: 'opt'; key: string; opt: PickerOption }
   | { kind: 'act'; key: string; label: string; disabled: boolean; run(query: string): void };
-
-const reducedMotion = () =>
-  typeof window.matchMedia === 'function' &&
-  window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const WIDE = '(min-width: 860px)';
 const ANNOUNCE_MS = 400;
@@ -231,7 +228,7 @@ export function Picker({
     setOpen(true);
   };
 
-  // The exit: wait for the panel's finite animations (or a cap of 10 x --dur-3), then drop the content.
+  // The exit: the content goes when the panel's exit has ended (exit-hold.ts), at once under reduced motion.
   useEffect(() => {
     if (open) return;
     const reset = () => {
@@ -240,31 +237,11 @@ export function Picker({
       setActiveKey(null);
     };
     const panel = panelRef.current;
-    const running =
-      panel && typeof panel.getAnimations === 'function' && !reducedMotion()
-        ? panel
-            .getAnimations({ subtree: true })
-            .filter((a) => Number.isFinite(a.effect?.getComputedTiming().endTime))
-        : [];
-    if (running.length === 0) {
+    if (!panel) {
       reset();
       return;
     }
-    let live = true;
-    const end = () => {
-      if (!live) return;
-      live = false;
-      reset();
-    };
-    const token = parseFloat(
-      getComputedStyle(document.documentElement).getPropertyValue('--dur-3'),
-    );
-    const timer = window.setTimeout(end, 10 * (Number.isFinite(token) ? token : 240));
-    void Promise.allSettled(running.map((a) => a.finished)).then(end);
-    return () => {
-      live = false;
-      window.clearTimeout(timer);
-    };
+    return holdExit(panel, reset);
   }, [open]);
 
   useLayoutEffect(() => {

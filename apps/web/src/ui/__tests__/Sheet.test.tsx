@@ -166,16 +166,20 @@ describe('Sheet exit hold (SPEC-petcare-003 5.12.2)', () => {
 
   it('F-03: a caller that empties its body and label on close still shows them during the exit', async () => {
     let settle: () => void = () => undefined;
+    let running = true;
     Object.defineProperty(proto, 'getAnimations', {
       configurable: true,
-      value: () => [
-        fake(
-          240,
-          new Promise<void>((resolve) => {
-            settle = resolve;
-          }),
-        ),
-      ],
+      value: () =>
+        running
+          ? [
+              fake(
+                240,
+                new Promise<void>((resolve) => {
+                  settle = resolve;
+                }),
+              ),
+            ]
+          : [],
     });
     try {
       const onExited = vi.fn();
@@ -192,6 +196,7 @@ describe('Sheet exit hold (SPEC-petcare-003 5.12.2)', () => {
       expect(dialog.hasAttribute('inert')).toBe(true);
       expect(dialog.getAttribute('aria-hidden')).toBe('true');
       await act(async () => {
+        running = false;
         settle();
       });
       expect(screen.queryByText('body')).toBeNull();
@@ -204,6 +209,110 @@ describe('Sheet exit hold (SPEC-petcare-003 5.12.2)', () => {
       );
       expect(screen.queryByText('body')).toBeNull();
     } finally {
+      Reflect.deleteProperty(proto, 'getAnimations');
+    }
+  });
+
+  it('F-03: a cancelled exit transition whose replacement still runs does not end the exit', async () => {
+    // Chromium can cancel a transition and start it again on the style update after the close (a retarget):
+    // the first `finished` rejects with AbortError while the new transition still runs.
+    let cancel: (reason: unknown) => void = () => undefined;
+    let settle: () => void = () => undefined;
+    const first = fake(
+      240,
+      new Promise<void>((_, no) => {
+        cancel = no;
+      }),
+    );
+    const second = fake(
+      240,
+      new Promise<void>((resolve) => {
+        settle = resolve;
+      }),
+    );
+    let animations: unknown[] = [first];
+    Object.defineProperty(proto, 'getAnimations', {
+      configurable: true,
+      value: () => animations,
+    });
+    try {
+      const onExited = vi.fn();
+      const sheet = (open: boolean) => (
+        <Sheet open={open} label="Calendar" variant="dialog" onClose={() => {}} onExited={onExited}>
+          <p>body</p>
+        </Sheet>
+      );
+      const { rerender } = render(sheet(true));
+      rerender(sheet(false));
+      await act(async () => {
+        animations = [second];
+        cancel(new DOMException('The animation was cancelled', 'AbortError'));
+      });
+      expect(screen.queryByText('body')).not.toBeNull();
+      expect(onExited).not.toHaveBeenCalled();
+      await act(async () => {
+        animations = [];
+        settle();
+      });
+      expect(screen.queryByText('body')).toBeNull();
+      expect(onExited).toHaveBeenCalledTimes(1);
+    } finally {
+      Reflect.deleteProperty(proto, 'getAnimations');
+    }
+  });
+
+  it('F-03: with no animation yet when the close runs, the exit is read again on the next frame', async () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => frames.push(cb));
+    vi.stubGlobal('cancelAnimationFrame', () => undefined);
+    let animations: unknown[] = [];
+    Object.defineProperty(proto, 'getAnimations', {
+      configurable: true,
+      value: () => animations,
+    });
+    try {
+      const onExited = vi.fn();
+      const sheet = (open: boolean) => (
+        <Sheet open={open} label="Log" variant="wide" onClose={() => {}} onExited={onExited}>
+          {open ? <p>body</p> : null}
+        </Sheet>
+      );
+      const { rerender } = render(sheet(true));
+      rerender(sheet(false));
+      // Nothing runs yet: the body stays until the next frame has been read.
+      expect(screen.queryByText('body')).not.toBeNull();
+      let settle: () => void = () => undefined;
+      await act(async () => {
+        animations = [
+          fake(
+            240,
+            new Promise<void>((resolve) => {
+              settle = resolve;
+            }),
+          ),
+        ];
+        frames.splice(0).forEach((frame) => frame(0));
+      });
+      expect(screen.queryByText('body')).not.toBeNull();
+      expect(onExited).not.toHaveBeenCalled();
+      await act(async () => {
+        animations = [];
+        settle();
+      });
+      expect(screen.queryByText('body')).toBeNull();
+      expect(onExited).toHaveBeenCalledTimes(1);
+
+      // Still nothing on the next frame: the exit ends then.
+      rerender(sheet(true));
+      rerender(sheet(false));
+      expect(screen.queryByText('body')).not.toBeNull();
+      await act(async () => {
+        frames.splice(0).forEach((frame) => frame(0));
+      });
+      expect(screen.queryByText('body')).toBeNull();
+      expect(onExited).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.unstubAllGlobals();
       Reflect.deleteProperty(proto, 'getAnimations');
     }
   });

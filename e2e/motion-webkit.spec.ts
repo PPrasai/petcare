@@ -21,5 +21,10 @@ test('M2-9: on WebKit a sheet closes at once', async ({ page }) => {
 
   await page.keyboard.press('Escape');
   // The next evaluate: no exit is left to wait for, and no wait is made here (a poll would hide a slow exit).
-  expect(await handle.evaluate((el) => getComputedStyle(el).display)).toBe('none');
+  // A form-stack sheet leaves the document when its exit ends (SPEC-petcare-003 §5.12.2, "The form stack": the
+  // host drops the StackSheet on `onExited`), and a node out of the document has no computed `display` (""). Gone
+  // is hidden, as in motion-overlays.spec.ts.
+  expect(
+    await handle.evaluate((el) => (el.isConnected ? getComputedStyle(el).display : 'none')),
+  ).toBe('none');
 });
