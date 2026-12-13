@@ -75,6 +75,15 @@ const toastGone = async (page: Page) => {
   await expect(page.locator('.toast')).toHaveCount(0);
 };
 
+/** The phone's bottom bar has no Household or Sync activity: More lists them (one row each). */
+const openFromMore = async (page: Page, row: RegExp) => {
+  await page
+    .getByRole('navigation', { name: 'Main' })
+    .getByRole('link', { name: 'More', exact: true })
+    .click();
+  await page.getByRole('link', { name: row }).click();
+};
+
 /** Signs up with the page clock at `time`, adds the pets and waits until they are on the server. */
 async function start(page: Page, label: string, pets: string[], time?: Date) {
   await page.clock.install(time ? { time } : undefined);
@@ -516,8 +525,15 @@ test("Feeding lists today's and yesterday's meals newest first with See all", as
     .getByRole('link', { name: /^See all/ })
     .click();
   await expect(page).toHaveURL(new RegExp(`/list\\?mode=done&pet=${momo}`));
-  await expect(page.getByRole('button', { name: 'Done', pressed: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Momo', pressed: true })).toBeVisible();
+  // Wide shows Upcoming and Done side by side; the Done switch is a phone control, read at 390.
+  await page.setViewportSize(PHONE);
+  await expect(page.getByRole('button', { name: 'Done', pressed: true })).toBeVisible();
+  // The Done list opens only its newest group: Monday's meal is in "Earlier this week", one tap on.
+  await page
+    .locator('[data-area="done"]')
+    .getByRole('heading', { name: /^Earlier this week/ })
+    .click();
   await expect(page.locator('[data-area="done"]')).toContainText('Lamb, 40 g');
 });
 
@@ -704,8 +720,7 @@ test('a meal edited and another deleted offline sync as one replacement and one 
   expect(String(meals[0]?.data.occurredAt).slice(0, 16)).toBe('2026-12-17T08:10');
   const dead = (await tombstones(page, 'careLog')).map((c) => c.id);
   expect(dead).toEqual(expect.arrayContaining([kibbleId, chickenId]));
-  await page.getByRole('link', { name: 'Settings', exact: true }).click();
-  await page.getByRole('link', { name: 'Sync activity' }).click();
+  await openFromMore(page, /^Sync activity/);
   await expect(page.getByText('Nothing to review.')).toBeVisible();
 });
 
@@ -731,7 +746,7 @@ test("restoring a meal preset's amount conflict brings back the quantity and the
   await waitSynced(page);
 
   // A second member joins by invite.
-  await page.getByRole('link', { name: 'Household', exact: true }).click();
+  await openFromMore(page, /^Household/);
   await createInvite(page);
   const link = (await page.getByTestId('invite-link').textContent()) ?? '';
   const other = await browser.newContext({ baseURL: appBaseURL() });
@@ -811,8 +826,7 @@ test("restoring a meal preset's amount conflict brings back the quantity and the
   });
 
   const review = async () => {
-    await page.getByRole('link', { name: 'Settings', exact: true }).click();
-    await page.getByRole('link', { name: 'Sync activity' }).click();
+    await openFromMore(page, /^Sync activity/);
     await page.getByRole('button', { name: 'Sync now' }).click();
   };
   const quantityCard = () =>

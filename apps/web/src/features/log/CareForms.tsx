@@ -104,7 +104,6 @@ export function MealForm({ petId, petName, done }: CareFormProps) {
   const prefs = useSessionStore((s) => s.preferences);
   const tz = prefs.timeZone;
   const userId = useSessionStore((s) => s.user?.id ?? '');
-  const now = useNow();
   const [food, setFood] = useState('');
   const [quantity, setQuantity] = useState('');
   const [unit, setUnit] = useState<QuantityUnit>(() => rememberedUnit(userId));
@@ -123,6 +122,7 @@ export function MealForm({ petId, petName, done }: CareFormProps) {
     enabled: householdId !== '',
   });
   const meals = usePetMeals(householdId, petId);
+  const now = useNow(undefined, meals.data);
   const members = useQuery({
     queryKey: ['members', householdId],
     queryFn: () => households.members(householdId),

@@ -64,7 +64,12 @@ export interface SyncServiceDeps {
   onRecordChanged?: (repositories: Repositories, record: RecordEnvelope) => Promise<void>;
 }
 
-export type Pending = { changes: ChangeLogEntry[]; conflicts: ConflictRow[] };
+export type Pending = {
+  changes: ChangeLogEntry[];
+  conflicts: ConflictRow[];
+  /** [first id, twin id]: the twin takes the first row's stored createdAt (CON-petcare-003 2.2). */
+  sameTime?: [string, string][];
+};
 
 export const pointer = (path: readonly PropertyKey[]): string =>
   path.length === 0 ? '' : '/' + path.map(String).join('/');
