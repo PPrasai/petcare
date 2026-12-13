@@ -105,6 +105,8 @@ export function CareLists({ pet, today }: { pet: StoredRecord; today: ReactNode 
   const logSheet = useLogSheet();
   const { health } = useServices();
   const canCreate = useCan('create', 'reminder');
+  // One can() rule: a Viewer sees no change control, Log a meal included (AC-259).
+  const canLogMeal = useCan('create', 'careLog');
   const [target, setTarget] = useState<ReminderTarget | null>(null);
   const reminders = useQuery({
     queryKey: ['reminder', householdId],
@@ -160,11 +162,15 @@ export function CareLists({ pet, today }: { pet: StoredRecord; today: ReactNode 
     <Card data-area="feeding">
       <SectionHeader
         title={t('feeding.title')}
-        action={{
-          label: t('feeding.logMeal'),
-          ariaLabel: t('feeding.logMealLabel', { name: petName }),
-          onClick: () => logSheet.open({ petId: pet.id, kind: 'meal' }),
-        }}
+        {...(canLogMeal
+          ? {
+              action: {
+                label: t('feeding.logMeal'),
+                ariaLabel: t('feeding.logMealLabel', { name: petName }),
+                onClick: () => logSheet.open({ petId: pet.id, kind: 'meal' }),
+              },
+            }
+          : {})}
       />
       {feeding}
     </Card>
