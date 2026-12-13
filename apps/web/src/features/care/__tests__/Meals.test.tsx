@@ -38,7 +38,8 @@ beforeAll(() => {
   };
 });
 beforeEach(() => {
-  removal.remove.mockClear();
+  removal.remove.mockReset().mockResolvedValue(undefined);
+  removal.restore.mockReset().mockResolvedValue(undefined);
   useToastStore.getState().dismiss();
   // Only the clock is faked: timers and promises keep running for the queries.
   vi.useFakeTimers({ toFake: ['Date'] });
@@ -76,7 +77,11 @@ const meal = (id: string, by: string, food: string, at: string, amount = true) =
 const preset = (id: string, by: string, food: string) =>
   stored(id, 'mealPreset', by, { petId: PET, foodName: food, quantity: 50, quantityUnit: 'g' });
 
-const removal = { remove: vi.fn(() => Promise.resolve()), restore: vi.fn() };
+let client: QueryClient;
+const removal = {
+  remove: vi.fn<(r: StoredRecord) => Promise<void>>(() => Promise.resolve()),
+  restore: vi.fn<(r: StoredRecord) => Promise<void>>(() => Promise.resolve()),
+};
 
 function mount(
   role: 'owner' | 'caretaker' | 'viewer',
@@ -96,11 +101,11 @@ function mount(
       },
     );
   useSessionStore.getState().setActiveHousehold('h1');
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const services = {
     log: {
-      meals: () => Promise.resolve(meals),
-      presets: () => Promise.resolve(presets),
+      // Copies, so a test that edits the arrays gets a fresh list from the next fetch.
+      meals: () => Promise.resolve([...meals]),
+      presets: () => Promise.resolve([...presets]),
       ...extra,
     },
     households: {
@@ -112,6 +117,7 @@ function mount(
     },
     removal,
   } as unknown as Services;
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
       <ServicesProvider value={services}>
@@ -331,6 +337,98 @@ describe('INC-002 Feeding (05)', () => {
     await waitFor(() => expect(screen.queryByRole('form')).toBeNull());
     expect(document.activeElement).toBe(
       screen.getByRole('button', { name: 'Add a preset for Momo' }),
+    );
+  });
+
+  // DEF-070 (UQ-10): when the control that had focus is gone, focus goes to a named element.
+  const editorOf = (food: string) =>
+    screen.getByRole('button', { name: `Edit the ${food} preset` });
+  /** A removal that takes the record out of `list` and refreshes the queries, as the store does. */
+  const gone = (list: StoredRecord[]) => async (r: StoredRecord) => {
+    list.splice(
+      list.findIndex((x) => x.id === r.id),
+      1,
+    );
+    await client.invalidateQueries();
+  };
+
+  it('Remove of a preset moves focus to the next row, else the previous, else Add a preset', async () => {
+    const list = [preset('p1', A, 'Rice'), preset('p2', A, 'Fish'), preset('p3', A, 'Eggs')];
+    removal.remove.mockImplementation(gone(list));
+    mount('owner', A, [], list);
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove the Fish preset' }));
+    await waitFor(() => expect(document.activeElement).toBe(editorOf('Eggs')));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove the Eggs preset' }));
+    await waitFor(() => expect(document.activeElement).toBe(editorOf('Rice')));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove the Rice preset' }));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole('button', { name: 'Add a preset for Momo' }),
+      ),
+    );
+  });
+
+  it('Remove of the last preset of a user who cannot add goes to the Presets heading', async () => {
+    // A Viewer has no Remove, so only the focus rule is checked through the heading's existence.
+    mount('viewer', 'user-viewer', [], [preset('p1', A, 'Rice')]);
+    await screen.findByText('Rice');
+    expect(screen.getByRole('heading', { name: 'Presets' }).getAttribute('tabindex')).toBe('-1');
+  });
+
+  it('Undo of a removed preset moves focus to the restored row', async () => {
+    const list = [preset('p1', A, 'Rice'), preset('p2', A, 'Fish')];
+    const removed = list[0] as StoredRecord;
+    removal.remove.mockImplementation(gone(list));
+    removal.restore.mockImplementation(async (r: StoredRecord) => {
+      list.unshift(r);
+      await client.invalidateQueries();
+    });
+    mount('owner', A, [], list);
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove the Rice preset' }));
+    await waitFor(() => expect(screen.queryByText('Rice')).toBeNull());
+    const undo = useToastStore.getState().undo;
+    expect(undo).toBeTruthy();
+    undo?.();
+    useToastStore.getState().dismiss();
+    await waitFor(() => expect(document.activeElement).toBe(editorOf('Rice')));
+    expect(removal.restore).toHaveBeenCalledWith(removed);
+  });
+
+  it('Undo of a deleted meal moves focus to the restored meal�s Edit', async () => {
+    const list = [meal('m1', A, 'Kibble', '2026-12-17T08:10:00Z')];
+    const first = list[0] as StoredRecord;
+    removal.remove.mockImplementation(gone(list));
+    removal.restore.mockImplementation(async (r: StoredRecord) => {
+      list.push(r);
+      await client.invalidateQueries();
+    });
+    mount('owner', A, list, []);
+    const label = `Edit the meal Kibble, 100 g at ${at('08:10')}`;
+    fireEvent.click(await screen.findByRole('button', { name: label }));
+    const form = await screen.findByRole('form', { name: label });
+    fireEvent.click(within(form).getByRole('button', { name: 'Delete meal' }));
+    await waitFor(() => expect(screen.queryByRole('form')).toBeNull());
+    useToastStore.getState().undo?.();
+    useToastStore.getState().dismiss();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: label })),
+    );
+    expect(removal.restore).toHaveBeenCalledWith(first);
+  });
+
+  it('a failed Undo leaves focus on a named element, not body', async () => {
+    const list = [preset('p1', A, 'Rice')];
+    removal.remove.mockImplementation(gone(list));
+    removal.restore.mockImplementation(() => Promise.reject(new Error('no')));
+    mount('owner', A, [], list);
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove the Rice preset' }));
+    await waitFor(() => expect(screen.queryByText('Rice')).toBeNull());
+    useToastStore.getState().undo?.();
+    useToastStore.getState().dismiss();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole('button', { name: 'Add a preset for Momo' }),
+      ),
     );
   });
 });

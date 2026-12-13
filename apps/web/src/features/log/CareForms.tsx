@@ -160,8 +160,10 @@ export function MealForm({ petId, petName, done }: CareFormProps) {
 
   /** Runs `run` at once, or asks first when the pet had the same food logged within 30 minutes (Q2 c). */
   const guard = async (foodName: string, at: Date, run: () => Promise<void>) => {
-    // The check needs the pet's meals: when the query has not answered yet, wait for it (F-03).
-    const known = meals.data ?? (await meals.refetch({ cancelRefetch: false })).data ?? [];
+    // The check reads the pet's meals as they are now: a cached list can predate the meal just
+    // logged (a save invalidates it, and the refetch may still be running), so it always waits
+    // for a fresh read, or joins the one in flight (F-03, DEF-072). The read is local.
+    const known = (await meals.refetch({ cancelRefetch: false })).data ?? meals.data ?? [];
     const existing = findRepeat(known, petId, foodName, at);
     if (!existing) {
       setAsk(null);

@@ -437,6 +437,19 @@ describe('INC-002 the meal form', () => {
     expect(meal).not.toHaveBeenCalled();
   });
 
+  it('DEF-072: a cached list from before the last meal still asks, because the check reads fresh', async () => {
+    let reads = 0;
+    mountMeal([], [], () => {
+      reads += 1;
+      return Promise.resolve(reads === 1 ? [] : [recent('Kibble', 5)]);
+    });
+    await waitFor(() => expect(reads).toBe(1));
+    fireEvent.change(screen.getByLabelText('Food'), { target: { value: 'Kibble' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save meal' }));
+    expect(await screen.findByRole('button', { name: 'Log another' })).toBeTruthy();
+    expect(meal).not.toHaveBeenCalled();
+  });
+
   it('a meal of another food, or more than 30 minutes ago, logs at once', async () => {
     mountMeal([], [recent('Kibble', 31)]);
     await screen.findByText(/^Last fed:/);

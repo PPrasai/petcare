@@ -506,6 +506,10 @@ test("Feeding lists today's and yesterday's meals newest first with See all", as
   // Newest first, today's group before yesterday's, with nothing to open first; Monday's meal is not here.
   const expectList = async () => {
     await openCare(page, 'Momo');
+    // Settled (recipes/ui-checks-playwright.md#settled, DEF-071): both groups show their full counts,
+    // so all five pushed meals have rendered before the text is read once.
+    await expect(feeding(page)).toContainText(/Today\s*·\s*3/);
+    await expect(feeding(page)).toContainText(/Yesterday\s*·\s*2/);
     const text = await feeding(page).innerText();
     const from = text.indexOf('Today');
     let rest = text.slice(from >= 0 ? from : 0);

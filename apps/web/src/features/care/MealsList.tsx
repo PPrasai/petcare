@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { QUANTITY_UNITS } from '@petcare/domain';
 import type { QuantityUnit } from '@petcare/domain';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { dayGroups, lastFed } from '../../application/meals';
 import type { MealDay } from '../../application/meals';
@@ -17,13 +17,13 @@ import { amountOf, unitName } from '../log/quantity';
 import { listSearch } from '../lists/ShortList';
 import { lastFedText, mealName, mealText } from '../shared/activity-text';
 import { useCanDelete, useHouseholdId } from '../shared/permissions';
-import { useRemoval } from '../shared/removal';
 import { useSaveFailure } from '../shared/save-failure';
 import { useServices } from '../shared/services-context';
 import { useToastStore } from '../shared/toast';
 import { useFocusInvalid } from '../shared/use-focus-invalid';
 import { useNow } from '../shared/use-now';
 import { timeText } from '../shared/when';
+import { useCareRemoval } from './use-care-removal';
 
 /** The time of day of an instant in the account's zone, as a time field holds it ("08:10"). */
 const timeOfDay = (iso: string, tz: string): string =>
@@ -187,7 +187,13 @@ export function MealsList({ petId, petName }: { petId: string; petName: string }
   const tz = prefs.timeZone;
   const userId = useSessionStore((s) => s.user?.id ?? '');
   const canDelete = useCanDelete('careLog');
-  const removeMeal = useRemoval();
+  // Focus goes to the restored meal after the toast's Undo (UQ-10); null when the restore failed.
+  const undone = useRef<{ id: string | null } | null>(null);
+  const [, undoneTick] = useReducer((n: number) => n + 1, 0);
+  const removeMeal = useCareRemoval((id) => {
+    undone.current = { id };
+    undoneTick();
+  });
   const meals = usePetMeals(householdId, petId);
   const now = useNow(undefined, meals.data);
   const members = useQuery({
@@ -224,21 +230,35 @@ export function MealsList({ petId, petName }: { petId: string; petName: string }
     else if (deleted.gone && present) setDeleted(null);
   }
 
+  const logMealButton = () => {
+    const card = root.current?.closest('[data-area]') ?? root.current;
+    const logMeal = t('feeding.logMealLabel', { name: petName });
+    return [...(card?.querySelectorAll<HTMLElement>('button') ?? [])].find(
+      (b) => b.getAttribute('aria-label') === logMeal,
+    );
+  };
+  const editButton = (id: string) =>
+    root.current?.querySelector<HTMLElement>(`[data-meal-edit="${id}"]`);
+
   useEffect(() => {
     const pending = after.current;
     if (!pending || !meals.data || meals.data.some((m) => m.id === pending.gone)) return;
     after.current = null;
-    const card = root.current?.closest('[data-area]') ?? root.current;
-    const logMeal = t('feeding.logMealLabel', { name: petName });
-    const target = pending.focus
-      ? root.current?.querySelector<HTMLElement>(`[data-meal-edit="${pending.focus}"]`)
-      : [...(card?.querySelectorAll<HTMLElement>('button') ?? [])].find(
-          (b) => b.getAttribute('aria-label') === logMeal,
-        );
-    target?.focus();
-  }, [meals.data, petName]);
+    (pending.focus ? editButton(pending.focus) : logMealButton())?.focus();
+  });
 
+  // After Undo: the restored meal's Edit once it is back, else Log a meal.
   useEffect(() => {
+    const back = undone.current;
+    if (!back) return;
+    // The restored meal is back once the list holds it; until then keep waiting.
+    if (back.id !== null && !meals.data?.some((m) => m.id === back.id)) return;
+    ((back.id ? editButton(back.id) : null) ?? logMealButton())?.focus();
+    undone.current = null;
+  });
+
+  // A layout effect: focus moves in the same commit that removes the editor, never via body (UQ-10).
+  useLayoutEffect(() => {
     const id = opener.current;
     if (id === null || editing !== null) return;
     opener.current = null;

@@ -142,25 +142,31 @@ const mealRepeat = async (page: Page) => {
     string,
   ];
   const hours = (Number(hour) % 12) + (half === 'PM' ? 12 : 0);
-  const date = new Date(MEALS_PINNED);
-  if (!today) {
-    const monthIndex = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec',
-    ].indexOf(month ?? '');
-    date.setUTCMonth(monthIndex, Number(dayOfMonth));
-  }
-  date.setUTCHours(hours, Number(minute) + 5, 0, 0);
+  const monthIndex = today
+    ? -1
+    : ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'].indexOf(
+        month ?? '',
+      );
+  // The line is in the page's own time zone (the host's, unless the context sets one), so the
+  // moment is built there, not in UTC: on a host east of UTC a UTC reading lands hours off the meal
+  // and the 30-minute ask never comes (DEF-073).
+  const date = new Date(
+    await page.evaluate(
+      ({ pinned, monthIndex, day, hours, minute }) => {
+        const d = new Date(pinned);
+        if (monthIndex >= 0) d.setMonth(monthIndex, day);
+        d.setHours(hours, minute + 5, 0, 0);
+        return d.getTime();
+      },
+      {
+        pinned: MEALS_PINNED.getTime(),
+        monthIndex,
+        day: Number(dayOfMonth),
+        hours,
+        minute: Number(minute),
+      },
+    ),
+  );
   await page.keyboard.press('Escape');
   await expect(logSheet(page)).toHaveCount(0);
   await page.clock.setFixedTime(date);

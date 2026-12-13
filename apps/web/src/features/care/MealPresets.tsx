@@ -1,20 +1,20 @@
 import { useQuery } from '@tanstack/react-query';
 import { QUANTITY_UNITS } from '@petcare/domain';
 import type { QuantityUnit } from '@petcare/domain';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { amountOf } from '../../application/meals';
 import { InvalidInput } from '../../application/pet-service';
 import { PresetExists } from '../../application/log-service';
 import type { StoredRecord } from '../../application/ports/record-store';
 import { t } from '../../i18n/t';
-import { Button, EmptyState, Icon, Line, Picker, SectionHeader, TextField } from '../../ui';
+import { Button, EmptyState, Icon, Line, Picker, TextField } from '../../ui';
 import { usePresence } from '../../ui/use-presence';
 import { amountText, unitName } from '../log/quantity';
 import { useCan, useCanDelete, useHouseholdId } from '../shared/permissions';
-import { useRemoval } from '../shared/removal';
 import { useSaveFailure } from '../shared/save-failure';
 import { useServices } from '../shared/services-context';
+import { useCareRemoval } from './use-care-removal';
 import { useFocusInvalid } from '../shared/use-focus-invalid';
 
 type PresetError = { field: 'foodName' | 'quantity'; exists?: boolean };
@@ -126,7 +126,13 @@ export function MealPresets({ petId, petName }: { petId: string; petName: string
   const canDelete = useCanDelete('mealPreset');
   const canUpdate = useCan('update', 'mealPreset');
   const canCreate = useCan('create', 'mealPreset');
-  const remove = useRemoval();
+  // Focus goes to the restored row after the toast's Undo (UQ-10); null when the restore failed.
+  const undone = useRef<{ id: string | null } | null>(null);
+  const [, undoneTick] = useReducer((n: number) => n + 1, 0);
+  const remove = useCareRemoval((id) => {
+    undone.current = { id };
+    undoneTick();
+  });
   const [editing, setEditing] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -137,9 +143,50 @@ export function MealPresets({ petId, petName }: { petId: string; petName: string
   });
   const rows = presets.data ?? [];
   const presence = usePresence(rows, (p) => p.id);
+  const heading = useRef<HTMLHeadingElement>(null);
+  // Where focus goes when the control that had it is gone: Add a preset, else the section heading.
+  const focusNamed = () => {
+    const add = root.current?.querySelector<HTMLElement>('[data-preset-opener="add"]');
+    (add ?? heading.current)?.focus();
+  };
+  // A removed preset's row: focus goes to the next row's control, else the previous one's, else
+  // the named element (UQ-10), once the list has committed without it.
+  const gone = useRef<{ id: string; next: string | null } | null>(null);
+  useEffect(() => {
+    const pending = gone.current;
+    if (!pending || !presets.data || presets.data.some((p) => p.id === pending.id)) return;
+    gone.current = null;
+    const next = pending.next
+      ? root.current?.querySelector<HTMLElement>(`[data-preset-opener="${pending.next}"]`)
+      : null;
+    if (next) next.focus();
+    else focusNamed();
+  });
+  // After Undo: the restored row's control once it is back, else the named element.
+  useEffect(() => {
+    const back = undone.current;
+    if (!back) return;
+    // The restored preset is back once the list holds it; until then keep waiting.
+    if (back.id !== null && !presets.data?.some((p) => p.id === back.id)) return;
+    const row = back.id
+      ? root.current?.querySelector<HTMLElement>(`[data-preset-opener="${back.id}"]`)
+      : null;
+    if (row) row.focus();
+    else focusNamed();
+    undone.current = null;
+  });
+  const removePreset = async (p: StoredRecord) => {
+    const reachable = rows.filter((r) => canUpdate || canDelete(r.createdBy));
+    const i = reachable.findIndex((r) => r.id === p.id);
+    gone.current = { id: p.id, next: (reachable[i + 1] ?? reachable[i - 1])?.id ?? null };
+    if (!(await remove(p, t('feeding.presetName', { food: String(p.data.foodName) })))) {
+      gone.current = null;
+    }
+  };
   // The control that opened the editor that just closed: focus goes back to it (UQ-10).
   const opener = useRef<string | null>(null);
-  useEffect(() => {
+  // A layout effect: focus moves in the same commit that removes the editor, never via body (UQ-10).
+  useLayoutEffect(() => {
     const key = opener.current;
     if (key === null || editing !== null || adding) return;
     opener.current = null;
@@ -156,7 +203,11 @@ export function MealPresets({ petId, petName }: { petId: string; petName: string
 
   return (
     <div className="mealsec" ref={root}>
-      <SectionHeader title={t('feeding.presets')} level={3} />
+      <div className="sech">
+        <h3 ref={heading} tabIndex={-1}>
+          {t('feeding.presets')}
+        </h3>
+      </div>
       <p className="muted">{t('feeding.body')}</p>
       {presets.data && presence.rows.length === 0 && !adding ? (
         <EmptyState>{t('feeding.empty')}</EmptyState>
@@ -202,7 +253,8 @@ export function MealPresets({ petId, petName }: { petId: string; petName: string
                           type="button"
                           className="linkbtn"
                           aria-label={t('feeding.removeLabel', { food })}
-                          onClick={() => void remove(p, t('feeding.presetName', { food }))}
+                          data-preset-opener={canUpdate ? undefined : p.id}
+                          onClick={() => void removePreset(p)}
                         >
                           {t('feeding.remove')}
                         </button>
