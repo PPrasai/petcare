@@ -7,6 +7,8 @@ import type { Preferences } from '@petcare/domain';
 export interface PreferenceDevice {
   /** True in the demo: preferences stay on this device and nothing is sent. */
   localOnly(): boolean;
+  /** The fields of the account's preferences this bundle could not read; a written save empties it. */
+  unread(): readonly string[];
   /** Keeps the preferences on this device; `pending` marks them as not yet saved on the server. */
   write(preferences: Preferences, pending: boolean): Promise<void>;
   /** The preferences still waiting for the server, if any. */

@@ -7,27 +7,34 @@ import type { AccountApi } from './ports/account-api';
 import type { PreferenceDevice } from './ports/preference-device';
 
 /** An in-memory device: what was written, and what still waits for the server. */
-function fakeDevice(localOnly = false) {
+function fakeDevice(localOnly = false, unreadAtStart: string[] = []) {
   let current: Preferences | null = null;
   let waiting: Preferences | null = null;
+  let unread = [...unreadAtStart];
   const device: PreferenceDevice = {
     localOnly: () => localOnly,
+    unread: () => unread,
     write: async (p, pending) => {
       current = p;
       waiting = pending ? p : waiting;
+      unread = [];
     },
     pending: async () => waiting,
     settle: async (sent) => {
       if (waiting && JSON.stringify(waiting) === JSON.stringify(sent)) waiting = null;
     },
   };
-  return { device, current: () => current, waiting: () => waiting };
+  return { device, current: () => current, waiting: () => waiting, unread: () => unread };
 }
 
-function setup(save: AccountApi['savePreferences'] = async (p) => p, localOnly = false) {
+function setup(
+  save: AccountApi['savePreferences'] = async (p) => p,
+  localOnly = false,
+  unread: string[] = [],
+) {
   const savePreferences = vi.fn(save);
   const applied = vi.fn();
-  const fake = fakeDevice(localOnly);
+  const fake = fakeDevice(localOnly, unread);
   const api = { savePreferences } as unknown as AccountApi;
   const service = new AccountService(api, applied, fake.device);
   return { service, savePreferences, applied, fake };
@@ -102,5 +109,31 @@ describe('AccountService.savePreferences', () => {
     expect(savePreferences).not.toHaveBeenCalled();
     expect(applied).not.toHaveBeenCalled();
     expect(fake.current()).toBeNull();
+  });
+});
+
+describe('AccountService.savePreferences with a field unread', () => {
+  it('T1-4: with a field unread, a form save and a theme tap are refused as outdated and write and send nothing', async () => {
+    const { service, savePreferences, applied, fake } = setup(undefined, false, ['dateFormat']);
+    await expect(service.savePreferences(next)).rejects.toMatchObject({ kind: 'outdated' });
+    await expect(service.savePreferences(next, [])).rejects.toMatchObject({ kind: 'outdated' });
+    await expect(service.savePreferences(next, ['theme'])).rejects.toMatchObject({
+      kind: 'outdated',
+    });
+    expect(savePreferences).not.toHaveBeenCalled();
+    expect(applied).not.toHaveBeenCalled();
+    expect(fake.current()).toBeNull();
+    expect(fake.waiting()).toBeNull();
+    expect(fake.unread()).toEqual(['dateFormat']);
+  });
+
+  it('T1-4: with only theme unread, a theme tap saves and empties the list', async () => {
+    const { service, savePreferences, fake } = setup(undefined, false, ['theme']);
+    await expect(service.savePreferences(next, [])).rejects.toBeInstanceOf(AccountError);
+    expect(savePreferences).not.toHaveBeenCalled();
+    const saved = await service.savePreferences(next, ['theme']);
+    expect(saved.pending).toBe(false);
+    expect(savePreferences).toHaveBeenCalledWith(next);
+    expect(fake.unread()).toEqual([]);
   });
 });

@@ -35,6 +35,8 @@ interface SessionState {
   preferences: Preferences;
   /** True while saved preferences wait on this device to be sent to the server. */
   preferencesPending: boolean;
+  /** Fields of the account's preferences this bundle could not read (they hold defaults here). */
+  preferencesUnread: string[];
   /** True when start-up could not get a usable answer from the server and nothing is stored here. */
   startupProblem: boolean;
   /** Sign-in options from /api/config; null until loaded (or when offline). */
@@ -44,6 +46,7 @@ interface SessionState {
     households: SessionHousehold[],
     preferences: Preferences,
     demo?: boolean,
+    preferencesUnread?: string[],
   ) => void;
   setSignedOut: () => void;
   setHouseholds: (households: SessionHousehold[]) => void;
@@ -51,6 +54,7 @@ interface SessionState {
   setConfig: (config: PublicConfig | null) => void;
   setPreferences: (preferences: Preferences) => void;
   setPreferencesPending: (pending: boolean) => void;
+  setPreferencesUnread: (unread: string[]) => void;
   setStartupProblem: (problem: boolean) => void;
 }
 
@@ -72,9 +76,10 @@ export const useSessionStore = create<SessionState>()((set) => ({
   activeHouseholdId: null,
   preferences: DEFAULT_PREFERENCES,
   preferencesPending: false,
+  preferencesUnread: [],
   startupProblem: false,
   config: null,
-  setSignedIn: (user, households, preferences, demo = false) =>
+  setSignedIn: (user, households, preferences, demo = false, preferencesUnread = []) =>
     set({
       status: 'signedIn',
       demo,
@@ -82,6 +87,7 @@ export const useSessionStore = create<SessionState>()((set) => ({
       households,
       activeHouseholdId: demo ? null : remembered(),
       preferences,
+      preferencesUnread: demo ? [] : preferencesUnread,
       preferencesPending: false,
     }),
   setSignedOut: () =>
@@ -92,6 +98,7 @@ export const useSessionStore = create<SessionState>()((set) => ({
       households: [],
       activeHouseholdId: null,
       preferences: DEFAULT_PREFERENCES,
+      preferencesUnread: [],
       preferencesPending: false,
     }),
   setHouseholds: (households) => set({ households }),
@@ -106,6 +113,7 @@ export const useSessionStore = create<SessionState>()((set) => ({
   setConfig: (config) => set({ config }),
   setPreferences: (preferences) => set({ preferences }),
   setPreferencesPending: (preferencesPending) => set({ preferencesPending }),
+  setPreferencesUnread: (preferencesUnread) => set({ preferencesUnread }),
   setStartupProblem: (startupProblem) => set({ startupProblem }),
 }));
 

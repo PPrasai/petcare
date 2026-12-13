@@ -2,6 +2,25 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from './support/test';
 import type { Page } from './support/test';
 import { addPet, signUp } from './support/app';
+import { setAccountTheme } from './support/matrix';
+
+// Pinned to Match my device (SPEC-petcare-003 §5.11.1): the device is light, so these screens are checked in the light look at any hour.
+test.beforeEach(async ({ context }) => {
+  await context.addInitScript(() => {
+    try {
+      localStorage.setItem('petcare-theme', 'system');
+    } catch {
+      // No storage: the account's mode decides.
+    }
+  });
+});
+async function signUpPinned(page: Page, label: string) {
+  await signUp(page, label);
+  await setAccountTheme(page, 'system', 'light');
+  // The helper ends on Settings; the tests start where sign-up leaves them.
+  await page.goto('/');
+  await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
+}
 
 // QA-09: no serious or critical WCAG 2.1 AA violations on the main screens.
 async function expectAccessible(page: Page, screen: string) {
@@ -24,7 +43,7 @@ test('sign-in page', async ({ page }) => {
 });
 
 test('add pet, health, care, files, emergency, more and the log sheet', async ({ page }) => {
-  await signUp(page, 'a11y');
+  await signUpPinned(page, 'a11y');
   await page.getByRole('link', { name: 'Add a pet' }).first().click();
   await expect(page.getByLabel('Name', { exact: true })).toBeVisible();
   await expectAccessible(page, 'add pet, step 1');
@@ -84,7 +103,7 @@ test('demo banner and the demo Home page', async ({ page }) => {
 });
 
 test('settings', async ({ page }) => {
-  await signUp(page, 'a11y-settings');
+  await signUpPinned(page, 'a11y-settings');
   await addPet(page, 'Momo');
   await page.getByRole('link', { name: 'Settings' }).first().click();
   await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
@@ -92,7 +111,7 @@ test('settings', async ({ page }) => {
 });
 
 test('expenses, household and contacts', async ({ page }) => {
-  await signUp(page, 'a11y-people');
+  await signUpPinned(page, 'a11y-people');
   for (const [link, heading] of [
     ['Expenses', 'Expenses'],
     ['Household', 'Household'],

@@ -1070,6 +1070,20 @@
     cursor: default;
     opacity: 0.7;
   }
+  /* The Appearance block at the top of the Preferences card (SPEC-petcare-003 5.11.4): its parts are spaced, a line closes it off from the form */
+  .appearance {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding-bottom: 14px;
+    margin-bottom: 14px;
+    border-bottom: 1px solid var(--line);
+  }
+  .appearance h3 {
+    font-family: var(--fb);
+    font-size: 15px;
+    font-weight: 700;
+  }
   .modal {
     margin: auto;
     width: min(92vw, 28rem);
@@ -2537,6 +2551,19 @@
   *::after {
     transition: none !important;
     scroll-behavior: auto !important;
+  }
+}
+
+/* Theme fade (SPEC-petcare-004 5.3.1): the runtime adds html.theme-fade for 450 ms, only under no-preference. */
+@media (prefers-reduced-motion: no-preference) {
+  html.theme-fade,
+  html.theme-fade * {
+    transition:
+      background-color var(--dur-theme),
+      color var(--dur-theme),
+      border-color var(--dur-theme),
+      fill var(--dur-theme),
+      box-shadow var(--dur-theme);
   }
 }
 

@@ -4,6 +4,8 @@ export interface MeSnapshot {
   user: { id: string; name: string; email: string };
   households: { id: string; name: string; role: 'owner' | 'caretaker' | 'viewer' }[];
   preferences: Preferences;
+  /** Fields of `preferences` this bundle could not read: they hold defaults, not the account's values. */
+  preferencesUnread: string[];
 }
 
 export interface ClientConfig {

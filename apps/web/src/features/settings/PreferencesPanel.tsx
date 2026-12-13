@@ -6,6 +6,7 @@ import { AccountError } from '../../application/ports/account-api';
 import { t } from '../../i18n/t';
 import type { MessageKey } from '../../i18n/en';
 import { useSessionStore } from '../../state/session';
+import { useUiPreferences } from '../../state/ui-preferences';
 import {
   Banner,
   Button,
@@ -13,10 +14,10 @@ import {
   Disclosure,
   SectionHeader,
   SegmentedControl,
-  SelectField,
   TextField,
 } from '../../ui';
 import { useServices } from '../shared/services-context';
+import { AppearanceBlock } from './AppearanceBlock';
 
 const opts = (pairs: [string, string][]) => pairs.map(([value, label]) => ({ value, label }));
 
@@ -47,7 +48,6 @@ function PrefSegment({
 export function PreferencesPanel() {
   const { account } = useServices();
   const saved = useSessionStore((s) => s.preferences);
-  const waiting = useSessionStore((s) => s.preferencesPending);
   const [draft, setDraft] = useState<Preferences>(saved);
   const [note, setNote] = useState<{ tone: 'info' | 'warn'; text: string } | null>(null);
   // From 860 px the form scrolls inside its card with Save pinned to the bottom edge, so the note
@@ -68,11 +68,21 @@ export function PreferencesPanel() {
     }
     setBusy(true);
     try {
-      await account.savePreferences(draft);
+      // The demo copy's theme can be older than the device's mode: send the device's own, so only the
+      // Appearance block changes the look (IF-091). An account's saved theme already follows the device.
+      const { demo } = useSessionStore.getState();
+      const theme = demo ? useUiPreferences.getState().theme : saved.theme;
+      await account.savePreferences({ ...draft, theme }, []);
       setNote({ tone: 'info', text: t('settings.prefs.saved') });
     } catch (error) {
-      const offline = error instanceof AccountError && error.kind === 'offline';
-      setNote({ tone: 'warn', text: t(offline ? 'settings.offline' : 'settings.prefs.failed') });
+      const kind = error instanceof AccountError ? error.kind : null;
+      const key =
+        kind === 'offline'
+          ? 'settings.offline'
+          : kind === 'outdated'
+            ? 'settings.prefs.outdated'
+            : 'settings.prefs.failed';
+      setNote({ tone: 'warn', text: t(key) });
     } finally {
       setBusy(false);
     }
@@ -81,6 +91,7 @@ export function PreferencesPanel() {
   return (
     <Card data-area="prefs">
       <SectionHeader title={t('settings.prefs.title')} />
+      <AppearanceBlock />
       <form
         className="fstack"
         onSubmit={(e) => void submit(e)}
@@ -142,19 +153,6 @@ export function PreferencesPanel() {
             onChange={(e) => set({ currency: e.target.value.toUpperCase() })}
           />
         </div>
-        <SelectField
-          label={t('settings.prefs.theme')}
-          value={draft.theme}
-          options={opts([
-            ['system', t('theme.system')],
-            ['light', t('theme.light')],
-            ['dark', t('theme.dark')],
-          ])}
-          onChange={(e) => {
-            const v = e.target.value;
-            set({ theme: v === 'light' || v === 'dark' ? v : 'system' });
-          }}
-        />
         <Disclosure title={t('settings.prefs.timing')} hint={t('settings.prefs.timingHint')}>
           <fieldset className="checks">
             <legend>{t('settings.prefs.lead')}</legend>
@@ -209,7 +207,6 @@ export function PreferencesPanel() {
             {note.text}
           </Banner>
         ) : null}
-        {waiting ? <p className="muted">{t('settings.prefs.pending')}</p> : null}
       </form>
     </Card>
   );

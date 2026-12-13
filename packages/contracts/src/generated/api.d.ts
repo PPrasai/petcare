@@ -935,8 +935,11 @@ export interface components {
             /** @enum {unknown} */
             dateFormat: "iso" | "dmy" | "mdy";
             currency: string;
-            /** @enum {unknown} */
-            theme: "system" | "light" | "dark";
+            /**
+             * @description New accounts get time (v0.5.0). A client reads a value it does not know as time
+             * @enum {unknown}
+             */
+            theme: "time" | "system" | "light" | "dawn" | "dusk" | "dark";
             leadMinutes: {
                 vaccination: number;
                 medication: number;

@@ -1,7 +1,7 @@
 import type { Preferences } from '@petcare/domain';
 
 export type AccountErrorKind =
-  'offline' | 'invalid' | 'soleOwner' | 'rateLimited' | 'signedOut' | 'other';
+  'offline' | 'invalid' | 'outdated' | 'soleOwner' | 'rateLimited' | 'signedOut' | 'other';
 
 export class AccountError extends Error {
   constructor(readonly kind: AccountErrorKind) {

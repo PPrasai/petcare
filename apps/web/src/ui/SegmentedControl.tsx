@@ -7,6 +7,8 @@ interface SegmentedControlProps {
   label?: string;
   /** The id of the field's visible label: names the group through `aria-labelledby` (SPEC-petcare-003 5.10.6). */
   labelledBy?: string;
+  /** The id of a hint that describes the group without being part of its name (SPEC-petcare-003 5.11.4). */
+  describedBy?: string;
   options: { value: string; label: string }[];
   value: string;
   onChange: (value: string) => void;
@@ -24,6 +26,7 @@ interface SegmentedControlProps {
 export function SegmentedControl({
   label,
   labelledBy,
+  describedBy,
   options,
   value,
   onChange,
@@ -54,6 +57,7 @@ export function SegmentedControl({
       role="group"
       aria-label={labelledBy ? undefined : label}
       aria-labelledby={labelledBy}
+      aria-describedby={describedBy}
       onKeyDown={onKeyDown}
     >
       {options.map((o, i) => (

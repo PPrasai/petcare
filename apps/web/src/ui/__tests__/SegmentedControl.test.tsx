@@ -152,4 +152,30 @@ describe('SegmentedControl as a field (SPEC-petcare-003 5.10.6)', () => {
     for (const b of buttons) fireEvent.click(b);
     expect(onChange).not.toHaveBeenCalled();
   });
+
+  it('T3-1: describedBy sets aria-describedby and keeps the name', () => {
+    render(
+      <div className="fld">
+        <span className="label" id="theme-label">
+          Theme
+        </span>
+        <SegmentedControl
+          labelledBy="theme-label"
+          describedBy="theme-hint"
+          options={options}
+          value="month"
+          onChange={() => {}}
+        />
+        <p id="theme-hint">Now Dusk.</p>
+      </div>,
+    );
+    const group = screen.getByRole('group', { name: 'Theme' });
+    expect(group.getAttribute('aria-describedby')).toBe('theme-hint');
+    expect(group.getAttribute('aria-labelledby')).toBe('theme-label');
+    cleanup();
+    render(<SegmentedControl label="Period" options={options} value="" onChange={() => {}} />);
+    expect(screen.getByRole('group', { name: 'Period' }).hasAttribute('aria-describedby')).toBe(
+      false,
+    );
+  });
 });

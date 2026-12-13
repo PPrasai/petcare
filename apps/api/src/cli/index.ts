@@ -6,6 +6,7 @@ import { createLinkCipher, newLinkKey } from '../infra/link-cipher';
 import { generateVapidKeys } from '../infra/push-sender';
 import { createUnitOfWork } from '../repositories';
 import { regenerateAllLinks } from '../services/emergency-service';
+import { moveThemeToTime } from './move-theme';
 
 /**
  * Operator commands: `pnpm --filter @petcare/api cli <command>`.
@@ -13,10 +14,11 @@ import { regenerateAllLinks } from '../services/emergency-service';
  *   vapid                print a new VAPID key pair as .env lines (web push)
  *   link-key             print a new EMERGENCY_LINK_KEY as an .env line (emergency QR)
  *   regenerate-links     regenerate every emergency link once, at the DIS-013 deploy (prints a count)
+ *   move-theme-to-time   change every `system` theme to `time` once, after migration 0008 (I-31; prints a count)
  *   seed-envelope        fill an empty, migrated database with the QA-01 envelope
  */
 const USAGE =
-  'usage: cli reset-link <email> | cli vapid | cli link-key | cli regenerate-links | cli seed-envelope';
+  'usage: cli reset-link <email> | cli vapid | cli link-key | cli regenerate-links | cli move-theme-to-time | cli seed-envelope';
 
 async function resetLink(email: string | undefined): Promise<number> {
   if (!email) {
@@ -67,6 +69,20 @@ async function regenerateLinks(): Promise<number> {
   }
 }
 
+/** Prints a count only. Run once at the PR 3 deploy, never against anything but the target database. */
+async function moveTheme(): Promise<number> {
+  if (existsSync('.env')) process.loadEnvFile('.env');
+  const config = loadConfig();
+  const { db, pool } = createDb(config.databaseUrl);
+  try {
+    const count = await moveThemeToTime(db);
+    console.log(`moved ${count} themes to time`);
+    return 0;
+  } finally {
+    await pool.end();
+  }
+}
+
 const [command, ...args] = process.argv.slice(2);
 if (command === 'reset-link') {
   process.exitCode = await resetLink(args[0]);
@@ -74,6 +90,8 @@ if (command === 'reset-link') {
   process.exitCode = await seed();
 } else if (command === 'regenerate-links') {
   process.exitCode = await regenerateLinks();
+} else if (command === 'move-theme-to-time') {
+  process.exitCode = await moveTheme();
 } else if (command === 'vapid') {
   const keys = generateVapidKeys();
   console.log(`VAPID_PUBLIC_KEY=${keys.publicKey}`);

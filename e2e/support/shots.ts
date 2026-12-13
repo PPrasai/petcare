@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { test } from '@playwright/test';
 import type { Browser } from '@playwright/test';
-import { THEMES, forEachCell, walkScreens } from './matrix';
+import { A11Y_THEMES, forEachCell, walkScreens } from './matrix';
 import type { Cell } from './matrix';
 
 /**
@@ -47,12 +47,54 @@ const shoot = (cell: Cell, browser: Browser) =>
 
 // 390, 900 x 720 and 1280 x 720 come from the matrix; 1920 x 1080 is added for the desktop review.
 forEachCell('shots', shoot);
-for (const theme of THEMES) {
+for (const theme of A11Y_THEMES) {
   const cell: Cell = { width: { w: 1920, h: 1080, touch: false }, theme, label: `1920/${theme}` };
   test(`shots @${cell.label}`, async ({ browser }) => {
     test.setTimeout(900_000);
     await shoot(cell, browser);
   });
+}
+
+// PR 3 evidence (SPEC-petcare-003 5.11.7): with PR3_SHOTS_OUT set, every state is walked (later ones depend on earlier ones), only the four review screens are shot, at
+// 390, 820 and 1280, in the four looks, as viewport shots named pr3-<name>-<width>-<look>.png in that folder.
+const PR3_OUT = process.env.PR3_SHOTS_OUT;
+const PR3_SCREENS: Record<string, string> = {
+  'S-10 lost and news': 'home-lost-news',
+  'S-11 passed away': 'passed-halo',
+  'S-33 news': 'emergency',
+  'S-25 appearance choose': 'settings-appearance',
+};
+const PR3_SIZES = [
+  { w: 390, h: 844, touch: true },
+  { w: 820, h: 1180, touch: true },
+  { w: 1280, h: 800, touch: false },
+] as const;
+if (PR3_OUT) {
+  for (const width of PR3_SIZES) {
+    for (const theme of A11Y_THEMES) {
+      const cell: Cell = { width, theme, label: `${width.w}/${theme}` };
+      test(`pr3 shots @${cell.label}`, async ({ browser }) => {
+        test.setTimeout(900_000);
+        mkdirSync(PR3_OUT, { recursive: true });
+        await walkScreens(
+          cell,
+          browser,
+          async (page, screen) => {
+            const name = PR3_SCREENS[screen.id];
+            if (!name) return [];
+            await page.evaluate(() => document.fonts.ready);
+            await page.screenshot({
+              path: `${PR3_OUT}/pr3-${name}-${width.w}-${theme}.png`,
+            });
+            return [];
+          },
+          // 820 is not a matrix width, so the default filter matched no state and the cell took no
+          // shots. Below 860 px the layout is the phone's: walk the states the 390 cell walks.
+          width.w === 820 ? { include: (s) => (s.widths ?? [390, 900, 1280]).includes(390) } : {},
+        );
+      });
+    }
+  }
 }
 
 test.afterAll(() => {

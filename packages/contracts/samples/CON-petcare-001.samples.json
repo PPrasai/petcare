@@ -280,5 +280,52 @@
         "message": "Thank you! Please call me, I'm on my way."
       }
     ]
-  }
+  },
+  "Preferences": [
+    {
+      "weightUnit": "kg",
+      "lengthUnit": "cm",
+      "temperatureUnit": "c",
+      "timeZone": "UTC",
+      "dateFormat": "iso",
+      "currency": "USD",
+      "theme": "time",
+      "leadMinutes": {
+        "vaccination": 10080,
+        "medication": 0,
+        "careRoutine": 0,
+        "reminder": 0,
+        "vetVisit": 1440
+      },
+      "pushEnabled": true,
+      "pushTypes": [
+        "vaccination",
+        "medication",
+        "careRoutine",
+        "reminder",
+        "vetVisit"
+      ]
+    },
+    {
+      "weightUnit": "kg",
+      "lengthUnit": "cm",
+      "temperatureUnit": "c",
+      "timeZone": "Asia/Kathmandu",
+      "dateFormat": "dmy",
+      "currency": "NPR",
+      "theme": "dusk",
+      "leadMinutes": {
+        "vaccination": 10080,
+        "medication": 15,
+        "careRoutine": 0,
+        "reminder": 0,
+        "vetVisit": 1440
+      },
+      "pushEnabled": true,
+      "pushTypes": [
+        "vaccination",
+        "medication"
+      ]
+    }
+  ]
 }

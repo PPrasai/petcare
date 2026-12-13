@@ -13,18 +13,23 @@ export function deviceTimeZone(): string | null {
 
 /** True while every preference is still what a new account gets (including the UTC zone). */
 export function isUntouchedDefault(preferences: Preferences): boolean {
-  return JSON.stringify(preferences) === JSON.stringify(DEFAULT_PREFERENCES);
+  // `system` and `time` are the two defaults the theme has had: neither is a choice.
+  const theme = preferences.theme === 'system' ? DEFAULT_PREFERENCES.theme : preferences.theme;
+  return JSON.stringify({ ...preferences, theme }) === JSON.stringify(DEFAULT_PREFERENCES);
 }
 
 /**
  * The preferences to save so a new account uses this device's time zone: only when nothing was
- * ever changed, and only when the device zone is a different valid one. Otherwise null.
+ * ever changed, and only when the device zone is a different valid one. Otherwise null. While a
+ * field is unread, the save would send a default for it: nothing is adopted.
  */
 export function adoptDeviceTimeZone(
   preferences: Preferences,
+  unread: readonly string[],
   zone: string | null = deviceTimeZone(),
 ): Preferences | null {
   if (
+    unread.length > 0 ||
     !zone ||
     !isKnownTimeZone(zone) ||
     zone === preferences.timeZone ||

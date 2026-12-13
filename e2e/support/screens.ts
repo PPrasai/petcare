@@ -1551,6 +1551,52 @@ export const SCREENS: Screen[] = [
       await expect(page.locator('.emhero p.news')).toBeVisible();
     },
   },
+  // SPEC-petcare-003 5.11.6 (T3): the Appearance block on /settings, last in the account session. Neither
+  // state changes the look: Choose saves the look now showing, and the offline save sends the same values.
+  {
+    id: 'S-25 appearance choose',
+    desk: { layout: 'settings' },
+    path: '/settings',
+    session: 'account',
+    two: true,
+    ready: settingsReady,
+    open: async (page) => {
+      // Dawn and dusk cells already have Choose pressed (pressed follows the device's mode, 5.11.4).
+      const choose = segmentGroup(page, 'Theme').getByRole('button', {
+        name: 'Choose',
+        exact: true,
+      });
+      if ((await choose.getAttribute('aria-pressed')) !== 'true') await choose.click();
+      await expect(choose).toHaveAttribute('aria-pressed', 'true');
+      await expect(segmentGroup(page, 'Look')).toBeVisible();
+    },
+  },
+  // The context goes offline here; `enter` sets it online again before the next state (R-PR3-02: the
+  // start-up saves are done first, shown by no pending line before the tap).
+  {
+    id: 'S-25 appearance offline',
+    desk: { layout: 'settings' },
+    path: '/settings',
+    session: 'account',
+    two: true,
+    ready: settingsReady,
+    open: async (page) => {
+      const pending = page.getByText('Saved on this device. Will sync when online.');
+      await expect(pending).toHaveCount(0);
+      // DEF-068: the header chip is part of the fingerprint. A sync that started while online and
+      // succeeds after the switch sets the chip back to Online, so go offline only when no sync is
+      // running ('Online', not 'Syncing…'), and after the save prove the chip settled on Offline.
+      const chip = page.getByTestId('connectivity');
+      await expect(chip).toHaveText('Online');
+      await page.context().setOffline(true);
+      await page.getByRole('button', { name: 'Save preferences' }).click();
+      await expect(pending).toBeVisible();
+      await expect(async () => {
+        await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+        await expect(chip).toHaveText('Offline', { timeout: 1000 });
+      }).toPass({ timeout: 15_000 });
+    },
+  },
   // Last in the demo: ticking a task changes the order of the pets for the states after it.
   {
     id: 'S-08',

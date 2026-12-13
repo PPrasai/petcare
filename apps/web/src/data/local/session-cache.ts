@@ -1,4 +1,4 @@
-import { DEFAULT_PREFERENCES } from '@petcare/domain';
+import { readPreferences } from '@petcare/domain';
 import type { MeSnapshot } from '../../application/ports/auth-api';
 
 const KEY = 'petcare-last-session';
@@ -20,7 +20,9 @@ export function recalledSession(): MeSnapshot | null {
     const raw = localStorage.getItem(KEY);
     if (!raw) return null;
     const me = JSON.parse(raw) as MeSnapshot;
-    return { ...me, preferences: me.preferences ?? DEFAULT_PREFERENCES };
+    const { preferences, unread } = readPreferences(me.preferences);
+    const stored = Array.isArray(me.preferencesUnread) ? me.preferencesUnread : [];
+    return { ...me, preferences, preferencesUnread: [...new Set([...stored, ...unread])] };
   } catch {
     return null;
   }

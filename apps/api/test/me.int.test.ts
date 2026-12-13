@@ -55,6 +55,23 @@ describe('PUT /api/me/preferences', () => {
     expect((await c.get('/api/me')).json().preferences).toEqual(changed);
   });
 
+  it('T1-3: a PUT of each of the six modes returns 200 and getMe returns it, sepia is 400 invalid, and a new account gets time', async () => {
+    const fresh = await signedIn();
+    expect((await fresh.get('/api/me')).json().preferences.theme).toBe('time');
+    for (const theme of ['time', 'system', 'light', 'dawn', 'dusk', 'dark']) {
+      const c = await signedIn();
+      const put = await c.put('/api/me/preferences', { ...DEFAULT_PREFERENCES, theme });
+      expect(put.statusCode).toBe(200);
+      expect(put.json().theme).toBe(theme);
+      expect((await c.get('/api/me')).json().preferences.theme).toBe(theme);
+    }
+    const c = await signedIn();
+    const bad = await c.put('/api/me/preferences', { ...DEFAULT_PREFERENCES, theme: 'sepia' });
+    expect(bad.statusCode).toBe(400);
+    expect(bad.json().code).toBe('invalid');
+    expect((await c.get('/api/me')).json().preferences.theme).toBe('time');
+  });
+
   it('rejects unknown keys and out-of-range values with 400 invalid and JSON pointers', async () => {
     const c = await signedIn();
     const bad = await c.put('/api/me/preferences', {
