@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
-import type { AnimationEvent, RefObject } from 'react';
+import type { RefObject } from 'react';
 
 /** One row of a keyed list: the item, and whether it is leaving (kept for its exit). */
 export interface PresenceRow<T> {
@@ -116,8 +116,8 @@ export function usePresence<T>(
   { all, selector, ref: own }: PresenceOptions<T> = {},
 ): {
   rows: PresenceRow<T>[];
-  /** Spread on the list element: its ref, and the end of a row's exit. */
-  listProps: { ref: RefObject<never>; onAnimationEnd: (event: AnimationEvent) => void };
+  /** Spread on the list element: its ref. A row's exit ends on the list's own `animationend` listener. */
+  listProps: { ref: RefObject<never> };
 } {
   const mine = useRef<HTMLElement | null>(null);
   const ref = own ?? mine;
@@ -139,13 +139,26 @@ export function usePresence<T>(
     );
   }, []);
 
-  const onAnimationEnd = (event: AnimationEvent) => {
+  // A native listener, not React's onAnimationEnd: React picks that event's name once, at load, from
+  // what the DOM offers, and a DOM without AnimationEvent (jsdom) gets `webkitAnimationEnd`, which a
+  // plain `animationend` never reaches. The list can mount after the hook, so it is (re)bound per commit.
+  const onEnd = useRef<(event: Event) => void>(() => undefined);
+  const listener = useRef((event: Event) => onEnd.current(event));
+  const bound = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    onEnd.current = (event: Event) => {
+      const list = ref.current;
+      const el = event.target;
+      if (!list || !(el instanceof HTMLElement) || !el.classList.contains(LEAVE_CLASS)) return;
+      const row = latest.current[elementsOf(list, selector).indexOf(el)];
+      if (row?.leaving) drop(row.key);
+    };
     const list = ref.current;
-    const el = event.target as HTMLElement;
-    if (!list || !el.classList.contains(LEAVE_CLASS)) return;
-    const row = latest.current[elementsOf(list, selector).indexOf(el)];
-    if (row?.leaving) drop(row.key);
-  };
+    if (bound.current === list) return;
+    bound.current?.removeEventListener('animationend', listener.current);
+    list?.addEventListener('animationend', listener.current);
+    bound.current = list;
+  });
 
   // After every commit, on purpose: it marks the rows, measures them and keeps the last item of each
   // key. Its one state update only happens when a leaving row's item is older than the last seen.
@@ -205,11 +218,14 @@ export function usePresence<T>(
 
   useLayoutEffect(() => {
     const pending = timers.current;
+    const handle = listener.current;
     return () => {
       pending.forEach((id) => window.clearTimeout(id));
       pending.clear();
+      bound.current?.removeEventListener('animationend', handle);
+      bound.current = null;
     };
   }, []);
 
-  return { rows, listProps: { ref: ref as RefObject<never>, onAnimationEnd } };
+  return { rows, listProps: { ref: ref as RefObject<never> } };
 }
