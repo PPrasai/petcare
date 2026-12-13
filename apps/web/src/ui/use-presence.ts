@@ -38,12 +38,15 @@ export function mergeRows<T>(
   items: readonly T[],
   keyOf: (item: T) => string,
   hold: boolean,
+  all?: readonly T[],
 ): PresenceRow<T>[] {
   const next: PresenceRow<T>[] = items.map((item) => ({ key: keyOf(item), item, leaving: false }));
   if (!hold) return next;
   const present = new Set(next.map((r) => r.key));
+  // A key that is only filtered out of `items` still exists in `all`: it is hidden, not removed.
+  const exists = all ? new Set(all.map(keyOf)) : present;
   before.forEach((row, at) => {
-    if (present.has(row.key)) return;
+    if (present.has(row.key) || exists.has(row.key)) return;
     let index = 0;
     for (let i = at - 1; i >= 0; i--) {
       const previous = before[i];
@@ -88,12 +91,13 @@ function unmarkLeaving(el: HTMLElement): void {
  * each row renders exactly one element child of it, in order. A key that goes keeps its node for one
  * exit as `.leaving`, `inert` and `aria-hidden="true"`; the row ends on its animation (a timer is the
  * fallback, and waits while the animation is paused). A key that comes back during the exit cancels
- * it and keeps the same node. The rows below a gone row move to their places by FLIP: one measure,
+ * it and keeps the same node. `all` is the list before a filter: a key the filter hides is not removed. The rows below a gone row move to their places by FLIP: one measure,
  * then `translateY` to 0 with `element.animate`. Under reduce nothing is held and nothing moves.
  */
 export function usePresence<T>(
   items: readonly T[],
   keyOf: (item: T) => string,
+  all?: readonly T[],
 ): {
   rows: PresenceRow<T>[];
   /** Spread on the list element: its ref, and the end of a row's exit. */
@@ -105,7 +109,7 @@ export function usePresence<T>(
   const timers = useRef(new Map<string, number>());
   // What the page shows, with the rows that are leaving: it changes only when a key comes or goes.
   const [shown, setShown] = useState<PresenceRow<T>[]>(() => mergeRows([], items, keyOf, false));
-  const rows = mergeRows(shown, items, keyOf, !reduces());
+  const rows = mergeRows(shown, items, keyOf, !reduces(), all);
   if (!sameKeys(shown, rows)) setShown(rows);
 
   const drop = useCallback((key: string) => {

@@ -8,6 +8,7 @@ import { formatDate } from '../../lib/format';
 import { useFormStackStore } from '../../state/form-stack';
 import { useSessionStore } from '../../state/session';
 import { Button, Card, Chip, EmptyState, Line, Pill, SectionHeader, SheetHead } from '../../ui';
+import { usePresence } from '../../ui/use-presence';
 import type { Tone } from '../../ui';
 import { useContactName, useContactOptions } from '../contacts/hooks';
 import { EditButton, useEditTap } from '../shared/EditButton';
@@ -173,6 +174,7 @@ export function VaccinationsPanel({
   const canEdit = useCan('update', 'vaccination');
   const tap = useEditTap();
   const rows = list.data ?? [];
+  const presence = usePresence(rows, (v) => v.id);
 
   return (
     <Card data-area="vax">
@@ -188,10 +190,10 @@ export function VaccinationsPanel({
             }
           : {})}
       />
-      {rows.length === 0 ? <EmptyState>{t('empty.vaccines')}</EmptyState> : null}
-      {rows.length > 0 ? (
-        <ul aria-label={t('vaccine.title')}>
-          {rows.map((v) => {
+      {presence.rows.length === 0 ? <EmptyState>{t('empty.vaccines')}</EmptyState> : null}
+      {presence.rows.length > 0 ? (
+        <ul aria-label={t('vaccine.title')} {...presence.listProps}>
+          {presence.rows.map(({ item: v }) => {
             const badge = archived ? 'none' : vaccinationBadge(v, rows, today);
             const name = String(v.data.vaccineName);
             return (

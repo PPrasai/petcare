@@ -15,6 +15,7 @@ import {
   PageHeader,
   SectionHeader,
 } from '../../ui';
+import { usePresence } from '../../ui/use-presence';
 import { LoadError } from '../shared/LoadError';
 import { EditButton, useEditTap } from '../shared/EditButton';
 import { useCan, useCanDelete, useHouseholdId } from '../shared/permissions';
@@ -141,6 +142,7 @@ function ContactsDesktop({
       String(c.data.name).toLowerCase().includes(q) ||
       roleText(c).toLowerCase().includes(q),
   );
+  const presence = usePresence(shown, (c) => c.id, rows);
   const current = shown.find((c) => c.id === picked) ?? shown[0];
   const empty = !loading && rows.length === 0;
   const add = (
@@ -176,8 +178,8 @@ function ContactsDesktop({
               onChange={(e) => setQuery(e.target.value)}
             />
             {shown.length === 0 ? <p className="muted">{t('contacts.noMatch')}</p> : null}
-            <ul aria-label={t('contacts.list')}>
-              {shown.map((c) => {
+            <ul aria-label={t('contacts.list')} {...presence.listProps}>
+              {presence.rows.map(({ item: c }) => {
                 const name = String(c.data.name);
                 const phone = field(c, 'phone');
                 return (
@@ -240,6 +242,7 @@ export function ContactsPage() {
     enabled: householdId !== '',
   });
   const rows = list.data ?? [];
+  const presence = usePresence(rows, (c) => c.id);
   if (wide) {
     return (
       <>
@@ -276,12 +279,12 @@ export function ContactsPage() {
             : {})}
         />
         {list.isPending ? <EmptyState busy>{t('ui.loading')}</EmptyState> : null}
-        {list.isSuccess && rows.length === 0 ? (
+        {list.isSuccess && presence.rows.length === 0 ? (
           <EmptyState icon="vet">{t('empty.contacts')}</EmptyState>
         ) : null}
-        {rows.length > 0 ? (
-          <ul aria-label={t('contacts.list')}>
-            {rows.map((c) => {
+        {presence.rows.length > 0 ? (
+          <ul aria-label={t('contacts.list')} {...presence.listProps}>
+            {presence.rows.map(({ item: c }) => {
               const name = String(c.data.name);
               const phone = c.data.phone ? String(c.data.phone) : '';
               const email = c.data.email ? String(c.data.email) : '';

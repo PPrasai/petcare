@@ -18,6 +18,7 @@ import {
   SectionHeader,
   SegmentedControl,
 } from '../../ui';
+import { usePresence } from '../../ui/use-presence';
 import { FileViewButton } from '../files/FileViewButton';
 import { useToday } from '../health/hooks';
 import { LoadError } from '../shared/LoadError';
@@ -57,6 +58,7 @@ export function ExpensesPage() {
     String(petList.data?.find((p) => p.id === id)?.data.name ?? t('expenses.noPet'));
 
   const rows = (list.data ?? []).filter((x) => inPeriod(String(x.data.spentOn), today, period));
+  const presence = usePresence(rows, (x) => x.id, list.data);
   const lede =
     period === 'year'
       ? t('expenses.lede.year', { year: today.slice(0, 4) })
@@ -171,10 +173,10 @@ export function ExpensesPage() {
                 : {})}
             />
             {list.isPending ? <EmptyState busy>{t('ui.loading')}</EmptyState> : null}
-            {wide && list.isSuccess && rows.length === 0 ? (
+            {wide && list.isSuccess && presence.rows.length === 0 ? (
               <p className="muted">{t('expenses.summaryEmpty')}</p>
             ) : null}
-            {rows.length > 0 && wide ? (
+            {presence.rows.length > 0 && wide ? (
               <table className="ltable tx" aria-label={t('expenses.list')}>
                 <thead>
                   <tr>
@@ -188,11 +190,13 @@ export function ExpensesPage() {
                     <td />
                   </tr>
                 </thead>
-                <tbody>{rows.map(rowOf)}</tbody>
+                <tbody {...presence.listProps}>{presence.rows.map((r) => rowOf(r.item))}</tbody>
               </table>
             ) : null}
-            {rows.length > 0 && !wide ? (
-              <ul aria-label={t('expenses.list')}>{rows.map(rowOf)}</ul>
+            {presence.rows.length > 0 && !wide ? (
+              <ul aria-label={t('expenses.list')} {...presence.listProps}>
+                {presence.rows.map((r) => rowOf(r.item))}
+              </ul>
             ) : null}
             {canCreate || canEdit ? (
               <AddExpenseSheet
