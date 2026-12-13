@@ -1,6 +1,6 @@
 import { useForm } from '@tanstack/react-form';
 import { useQuery } from '@tanstack/react-query';
-import { Suspense, lazy, useRef, useState } from 'react';
+import { Suspense, useRef, useState } from 'react';
 import { can } from '@petcare/domain';
 import { MEASUREMENT_KINDS } from '../../application/measurement-service';
 import { InvalidInput } from '../../application/pet-service';
@@ -30,8 +30,7 @@ import { useServices } from '../shared/services-context';
 import { useWideScreen } from '../shared/use-wide-screen';
 import { useToastStore } from '../shared/toast';
 import { useFocusInvalid } from '../shared/use-focus-invalid';
-
-const WeightChart = lazy(() => import('./WeightChart'));
+import { WeightChart } from './lazy-panes';
 
 const nowLocal = () => {
   const d = new Date();

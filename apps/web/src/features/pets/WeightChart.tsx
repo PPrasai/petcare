@@ -98,7 +98,13 @@ export default function WeightChart({
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const measure = () => setSize({ w: el.clientWidth, h: el.clientHeight });
+    // The observer reports once on start too: the same size keeps the state, so the chart is not
+    // drawn twice (each draw is a long task on a slow phone, QA-80).
+    const measure = () => {
+      const w = el.clientWidth;
+      const h = el.clientHeight;
+      setSize((s) => (s.w === w && s.h === h ? s : { w, h }));
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(el);
