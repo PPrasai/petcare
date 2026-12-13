@@ -4128,3 +4128,65 @@
     animation: none;
   }
 }
+
+/* ===== M3 profile pane swipe (pr4-08-swipe; SPEC-petcare-004 "Profile pane", SPEC-petcare-003 5.12.3) =====
+   One block: the tab pane's enter, the neighbour skeleton and the sideways clip. The hook sets the
+   pane's `transform` and `transition` inline during a gesture and neither at rest. */
+@layer components {
+  .detail {
+    overflow-x: clip;
+  }
+  .tabpane[data-enter='start'] {
+    animation: pane-in-start var(--dur-2) var(--ease-out);
+  }
+  .tabpane[data-enter='end'] {
+    animation: pane-in-end var(--dur-2) var(--ease-out);
+  }
+  @keyframes pane-in-start {
+    from {
+      opacity: 0;
+      transform: translateX(-12px);
+    }
+    to {
+      opacity: 1;
+      transform: translateX(0);
+    }
+  }
+  @keyframes pane-in-end {
+    from {
+      opacity: 0;
+      transform: translateX(12px);
+    }
+    to {
+      opacity: 1;
+      transform: translateX(0);
+    }
+  }
+  @keyframes pane-fade {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  .tabpane.ghost {
+    position: absolute;
+    pointer-events: none;
+    overflow: hidden;
+  }
+  .ghostlabel {
+    font-weight: 800;
+    color: var(--muted);
+  }
+  .ghostcard {
+    height: 96px;
+    background: var(--sunk);
+    border-radius: var(--r);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tabpane[data-enter] {
+    animation: pane-fade var(--dur-fade) var(--ease-out);
+  }
+}
