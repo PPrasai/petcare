@@ -308,6 +308,8 @@ for (const width of [390, 1280]) {
             expect(seen.exit.during.open, 'no [open] while leaving').toBe(false);
             expect(seen.exit.during.inert, 'inert while leaving').toBe(true);
             expect(seen.exit.during.ariaHidden).toBe('true');
+            // A node out of the document reads display "" too, so being displayed needs it in the document.
+            expect(seen.exit.during.connected, 'still in the document during the exit').toBe(true);
             expect(seen.exit.during.display, 'still displayed during the exit').not.toBe('none');
             // A sheet whose caller drops its body on close still shows the old one while it leaves (F-03).
             // Soft, so the checks after it still run when a body is dropped early.
@@ -428,6 +430,11 @@ test('M2-5: the reunion dialog stays one node and keeps its text while leaving',
     }
     expect(now.text, 'the reunion text stays while it leaves').toBe(textBefore);
     await exitEnded(first, false);
+    // The reunion dialog stays one node, so when its exit ends it is hidden, not removed.
+    expect(
+      await first.evaluate((el) => (el.isConnected ? getComputedStyle(el).display : 'removed')),
+      'hidden once its exit ends',
+    ).toBe('none');
     const modals = page.locator('dialog.modal').filter({ hasText: 'Momo is home!' });
     await expect(modals).toHaveCount(1);
     // Lost mode is off now: mark lost again and turn it off, with no navigation (as the state's own steps do).
