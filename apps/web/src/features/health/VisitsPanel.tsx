@@ -7,6 +7,7 @@ import { formatDate } from '../../lib/format';
 import { useFormStackStore } from '../../state/form-stack';
 import { useSessionStore } from '../../state/session';
 import { Button, Disclosure, EmptyState, Icon, Line, SheetHead } from '../../ui';
+import { usePresence } from '../../ui/use-presence';
 import { useContactName, useContactOptions } from '../contacts/hooks';
 import { EditButton, useEditTap } from '../shared/EditButton';
 import { claimOpener } from '../shared/form-stack/opener';
@@ -170,6 +171,7 @@ function VisitList({ petId }: { petId: string }) {
   const rows = [...(list.data ?? [])].sort((a, b) =>
     String(b.data.visitedOn).localeCompare(String(a.data.visitedOn)),
   );
+  const presence = usePresence(rows, (v) => v.id);
 
   return (
     <>
@@ -179,10 +181,10 @@ function VisitList({ petId }: { petId: string }) {
           {t('visit.addLabel')}
         </button>
       ) : null}
-      {rows.length === 0 ? <EmptyState>{t('visit.empty')}</EmptyState> : null}
-      {rows.length > 0 ? (
-        <ul aria-label={t('visit.title')}>
-          {rows.map((v) => {
+      {presence.rows.length === 0 ? <EmptyState>{t('visit.empty')}</EmptyState> : null}
+      {presence.rows.length > 0 ? (
+        <ul aria-label={t('visit.title')} {...presence.listProps}>
+          {presence.rows.map(({ item: v }) => {
             const date = formatDate(String(v.data.visitedOn), prefs);
             const more = [
               v.data.findings ? String(v.data.findings) : '',

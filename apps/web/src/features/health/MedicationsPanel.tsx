@@ -23,6 +23,7 @@ import {
   SectionHeader,
   SheetHead,
 } from '../../ui';
+import { usePresence } from '../../ui/use-presence';
 import { EditButton, useEditTap } from '../shared/EditButton';
 import { useContactOptions, useContacts } from '../contacts/hooks';
 import { claimOpener } from '../shared/form-stack/opener';
@@ -298,6 +299,7 @@ export function MedicationsPanel({
   };
 
   const rows = meds.data ?? [];
+  const presence = usePresence(rows, (m) => m.id);
   return (
     <Card data-area="meds">
       <SectionHeader
@@ -312,10 +314,10 @@ export function MedicationsPanel({
             }
           : {})}
       />
-      {rows.length === 0 ? <EmptyState>{t('empty.medications')}</EmptyState> : null}
-      {rows.length > 0 ? (
-        <ul className="rows" aria-label={t('med.title')}>
-          {rows.map((m) => {
+      {presence.rows.length === 0 ? <EmptyState>{t('empty.medications')}</EmptyState> : null}
+      {presence.rows.length > 0 ? (
+        <ul className="rows" aria-label={t('med.title')} {...presence.listProps}>
+          {presence.rows.map(({ item: m }) => {
             const name = String(m.data.name);
             const ended = courseEnded(m, today);
             const slots = ended || archived ? [] : doseSlots(m, doses.data ?? [], new Date());
