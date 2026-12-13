@@ -95,6 +95,8 @@ test('M4-4: a path change crossfades the content only, and nothing under reduce'
   ).toBe('nav');
   await restore();
   await settleAnimations(page);
+  // The count is read again after the settle: the link made one call and no late second one (F-26).
+  expect(await calls(page), 'the bottom-bar link makes 1 call, and still 1 once settled').toBe(1);
 
   // Back is one call too (the browser has not animated it).
   await reset(page);
@@ -156,4 +158,64 @@ test('M4-5: navigation works without View Transition support', async ({ page }) 
   await expect(page).toHaveURL(/\/emergency/);
   expect(await page.evaluate(() => typeof document.startViewTransition)).toBe('undefined');
   expect(errors).toEqual([]);
+});
+
+// M3-1b (F-18, SPEC-petcare-003 5.12.3, SPEC-petcare-004 5.7.6): a tab tap or an arrow key slides the new pane in
+// from the side of the old tab. `.tabpane[data-enter='start' | 'end']` plays `pane-in-start` or `pane-in-end`
+// (and the bar's own `data-enter` follows); under reduce, only `pane-fade`.
+test('M3: a tab tap and an arrow key slide the pane in from the side of the old tab', async ({
+  page,
+}) => {
+  await signUp(page, 'enter');
+  await addPet(page, 'Momo');
+  const pane = page.getByRole('tabpanel');
+  const tabs = page.getByRole('tablist');
+  const tab = (name: string) => page.getByRole('tab', { name, exact: true });
+  await expect(tab('Overview')).toHaveAttribute('aria-selected', 'true');
+  await settleAnimations(page);
+
+  const entering = () =>
+    pane.evaluate((el) => ({
+      enter: el.getAttribute('data-enter'),
+      animations: el
+        .getAnimations()
+        .filter((a): a is CSSAnimation => a instanceof CSSAnimation)
+        .map((a) => a.animationName),
+    }));
+
+  /** Runs `change` with the exit of the slide slowed, so the animation is still running when it is read. */
+  const slid = async (change: () => Promise<void>, selected: string) => {
+    const restore = await slowAnimations(page);
+    try {
+      await change();
+      await expect(tab(selected)).toHaveAttribute('aria-selected', 'true');
+      return {
+        pane: await entering(),
+        bar: await tabs.getAttribute('data-enter'),
+      };
+    } finally {
+      await restore();
+      await settleAnimations(page);
+    }
+  };
+
+  // A tap on a tab to the right of the old one: the pane comes in from the start side.
+  const forward = await slid(() => tab('Health').click(), 'Health');
+  expect(forward.pane).toEqual({ enter: 'start', animations: ['pane-in-start'] });
+  expect(forward.bar, 'the tab bar follows the pane').toBe('start');
+
+  // A tap back: from the end side.
+  const back = await slid(() => tab('Overview').click(), 'Overview');
+  expect(back.pane).toEqual({ enter: 'end', animations: ['pane-in-end'] });
+  expect(back.bar).toBe('end');
+
+  // An arrow key moves to the next tab and slides the same way as a tap.
+  await tab('Overview').focus();
+  const arrow = await slid(() => page.keyboard.press('ArrowRight'), 'Health');
+  expect(arrow.pane).toEqual({ enter: 'start', animations: ['pane-in-start'] });
+
+  // Under reduce the pane only fades: no slide keyframes.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const reduced = await slid(() => tab('Overview').click(), 'Overview');
+  expect(reduced.pane).toEqual({ enter: 'end', animations: ['pane-fade'] });
 });

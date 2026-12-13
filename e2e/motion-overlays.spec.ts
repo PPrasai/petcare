@@ -2,7 +2,13 @@ import { expect, test } from './support/test';
 import type { Browser, ElementHandle, JSHandle, Locator, Page } from './support/test';
 import { addPet, signUp } from './support/app';
 import { appBaseURL } from './support/base-url';
-import { contactDialog, openVaccinationForm, pickNew, pickerTrigger } from './support/controls';
+import {
+  contactDialog,
+  openPicker,
+  openVaccinationForm,
+  pickNew,
+  pickerTrigger,
+} from './support/controls';
 import { enter } from './support/matrix';
 import { SCREENS } from './support/screens';
 import { settleAnimations, slowAnimations } from './support/motion';
@@ -119,6 +125,18 @@ const KINDS: Kind[] = [
     closeButton: (dialog) => dialog.getByRole('button', { name: 'Cancel' }),
     sheet: false,
   },
+  {
+    // The wide Log sheet: LogSheet drops its body on the render that closes it (F-03).
+    name: 'Log sheet',
+    open: async (page) => {
+      await page.goto('/');
+      await page.getByTestId('log-open').locator('visible=true').first().click();
+      return page.getByRole('dialog', { name: 'Log something' });
+    },
+    opener: (page) => page.getByTestId('log-open').locator('visible=true').first(),
+    closeButton: (dialog) => dialog.getByRole('button', { name: 'Close' }),
+    sheet: true,
+  },
 ];
 
 const HOW = ['Close', 'Escape', 'the backdrop'] as const;
@@ -143,6 +161,77 @@ const during = (handle: ElementHandle<HTMLElement>) =>
     };
   });
 
+/** `dialog[open]` in the page right now, read once: a closing dialog has no [open] at once (F-20). */
+const openDialogs = (page: Page) =>
+  page.evaluate(() => document.querySelectorAll('dialog[open]').length);
+
+/**
+ * Resolves when the exit of `handle` has ended: every finite animation on it and below has finished and, for a
+ * sheet, its body is gone. It waits on the animations' own `finished` and on a MutationObserver, never on a
+ * time (the product's own cap, 10 x --dur-3, ends a stuck exit; #settled).
+ */
+const exitEnded = (handle: ElementHandle<HTMLElement>, sheet: boolean) =>
+  handle.evaluate(async (el, isSheet) => {
+    // A drawer of the form stack leaves the document when its exit ends: nothing more to wait for.
+    if (!el.isConnected) return;
+    const finite = () =>
+      el
+        .getAnimations({ subtree: true })
+        .filter(
+          (a) =>
+            a.playState === 'running' && Number.isFinite(a.effect?.getComputedTiming().endTime),
+        );
+    for (let left = finite(); left.length > 0; left = finite()) {
+      await Promise.allSettled(left.map((a) => a.finished));
+    }
+    if (isSheet && el.isConnected && el.querySelector('.sheet')) {
+      await new Promise<void>((resolve) => {
+        const watcher = new MutationObserver(() => {
+          if (!el.querySelector('.sheet')) {
+            watcher.disconnect();
+            resolve();
+          }
+        });
+        watcher.observe(el, { childList: true, subtree: true });
+      });
+    }
+  }, sheet);
+
+/**
+ * Resolves when the dialog is out of reach (`inert`). The product sets it in the effect that follows the render of
+ * the close, so it can come a moment after `[open]` is gone; the exit is slowed, so the wait is inside the exit.
+ */
+const outOfReach = (handle: ElementHandle<HTMLElement>) =>
+  handle.evaluate(
+    (el) =>
+      new Promise<void>((resolve) => {
+        if (el.inert) return resolve();
+        const watcher = new MutationObserver(() => {
+          if (el.inert) {
+            watcher.disconnect();
+            resolve();
+          }
+        });
+        watcher.observe(el, { attributes: true, attributeFilter: ['inert'] });
+      }),
+  );
+
+/** Resolves when the node has left the document (a MutationObserver, no timer). */
+const removed = (handle: ElementHandle<HTMLElement>) =>
+  handle.evaluate(
+    (el) =>
+      new Promise<void>((resolve) => {
+        if (!el.isConnected) return resolve();
+        const watcher = new MutationObserver(() => {
+          if (!el.isConnected) {
+            watcher.disconnect();
+            resolve();
+          }
+        });
+        watcher.observe(document, { childList: true, subtree: true });
+      }),
+  );
+
 /** Closes `dialog` the way `how` says. The exit is already slowed when this runs. */
 async function close(page: Page, kind: Kind, dialog: Locator, how: How) {
   if (how === 'Close') await kind.closeButton(dialog).click();
@@ -158,6 +247,8 @@ async function close(page: Page, kind: Kind, dialog: Locator, how: How) {
 async function leaving(page: Page, browser: Browser, kind: Kind, how: How) {
   const dialog = await kind.open(page, browser);
   await expect(dialog).toBeVisible();
+  // A lazy body arrives after the dialog opens: wait for its text, then for the animations.
+  await expect(dialog).toContainText(/\S/);
   await settleAnimations(page);
   const handle = (await dialog.elementHandle()) as ElementHandle<HTMLElement> | null;
   if (!handle) throw new Error('the dialog has no element');
@@ -175,144 +266,182 @@ async function leaving(page: Page, browser: Browser, kind: Kind, how: How) {
   expect(textBefore.trim().length, 'the open dialog has text').toBeGreaterThan(0);
 
   const restore = await slowAnimations(page);
+  let exit;
   try {
     await close(page, kind, dialog, how);
-    // "dialog[open] count is 0 at once": a closing dialog has no [open] (SPEC-003 §5.12.2).
-    await expect(page.locator('dialog[open]')).toHaveCount(0);
+    // "dialog[open] count is 0 at once": a closing dialog has no [open] (SPEC-003 §5.12.2), read once.
+    const openCount = await openDialogs(page);
+    await outOfReach(handle);
     const now = await during(handle);
     // Focus is on the opener while the exit still runs.
-    const exit = {
+    exit = {
+      openCount,
       during: now,
       focusOnOpener: await kind.opener(page).evaluate((el) => el === document.activeElement),
     };
-    // The exit ends (its animation, or the 10 x --dur-3 cap, WAVES §9 S-37): wait for the state, not for a time.
-    await expect
-      .poll(() => handle.evaluate((el) => getComputedStyle(el).display), { timeout: 10_000 })
-      .toBe('none');
-    const after = await handle.evaluate((el) => ({
-      display: getComputedStyle(el).display,
-      text: (el.textContent ?? '').trim(),
-    }));
-    return { handle, textBefore, exit, after };
   } finally {
     await restore();
   }
+  // The exit ends (its animations finish and a sheet's body goes): wait for that, not for a time.
+  await exitEnded(handle, kind.sheet);
+  // A drawer of the form stack is dropped from the document at the end of its exit: gone, as `none` is.
+  const after = await handle.evaluate((el) => ({
+    display: el.isConnected ? getComputedStyle(el).display : 'none',
+    text: el.isConnected ? (el.textContent ?? '').trim() : '',
+  }));
+  return { handle, textBefore, exit, after };
 }
 
-test('M2-1: closing a sheet or dialog leaves with an exit while focus is on the opener', async ({
-  browser,
-}) => {
-  test.setTimeout(600_000);
-  for (const width of [390, 1280]) {
-    const { context, page } = await account(browser, width);
-    try {
-      // The pet and the S-33 states' own session steps are made by `enter`; the vaccination form needs the pet.
-      await enter(page, LINK_DIALOG, browser);
-      for (const kind of KINDS) {
+for (const width of [390, 1280]) {
+  for (const kind of KINDS) {
+    test(`M2-1: closing a ${kind.name} leaves with an exit while focus is on the opener, ${width}px`, async ({
+      browser,
+    }) => {
+      const { context, page } = await account(browser, width);
+      try {
+        // The pet and the S-33 states' own session steps are made by `enter`; the vaccination form needs the pet.
+        await enter(page, LINK_DIALOG, browser);
         for (const how of HOW) {
-          await test.step(`${width}px, ${kind.name}, closed by ${how}`, async () => {
+          await test.step(`${kind.name}, closed by ${how}`, async () => {
             const seen = await leaving(page, browser, kind, how);
+            expect(seen.exit.openCount, 'no dialog[open] at once').toBe(0);
             expect(seen.exit.during.open, 'no [open] while leaving').toBe(false);
             expect(seen.exit.during.inert, 'inert while leaving').toBe(true);
             expect(seen.exit.during.ariaHidden).toBe('true');
             expect(seen.exit.during.display, 'still displayed during the exit').not.toBe('none');
-            expect(seen.exit.during.text, 'its text is still there').toBe(seen.textBefore);
+            // A sheet whose caller drops its body on close still shows the old one while it leaves (F-03).
+            // Soft, so the checks after it still run when a body is dropped early.
+            expect.soft(seen.exit.during.text, 'its text is still there').toBe(seen.textBefore);
             expect(seen.exit.focusOnOpener, 'focus is on the opener during the exit').toBe(true);
             expect(seen.after.display).toBe('none');
             if (kind.sheet) expect(seen.after.text, 'a sheet body is gone').toBe('');
           });
         }
+      } finally {
+        await context.close();
       }
-    } finally {
-      await context.close();
-    }
+    });
   }
-});
+}
 
-test('M2-2: a closing dialog takes no pointer events', async ({ browser }) => {
-  test.setTimeout(300_000);
+test('M2-1: the picker panel keeps its content while it leaves', async ({ browser }) => {
   const { context, page } = await account(browser, 1280);
   try {
-    await enter(page, LINK_DIALOG, browser);
-    for (const kind of KINDS.filter((k) => !k.sheet || k.name.startsWith('dialog sheet'))) {
-      await test.step(kind.name, async () => {
-        const seen = await leaving(page, browser, kind, 'Escape');
-        expect(seen.exit.during.display).not.toBe('none');
-        expect(seen.exit.during.pointerEvents).toBe('none');
-        // The backdrop's centre is the viewport's centre: the page below answers there, not the dialog.
-        expect(seen.exit.during.centreInside).toBe(false);
-      });
+    await addPet(page, 'Momo');
+    await toHealth(page);
+    await openVaccinationForm(page);
+    const panel = await openPicker(page, 'Given by');
+    await settleAnimations(page);
+    const handle = (await panel.elementHandle()) as ElementHandle<HTMLElement> | null;
+    if (!handle) throw new Error('the picker panel has no element');
+    const textBefore = await handle.evaluate((el) => el.textContent ?? '');
+    expect(textBefore.trim().length, 'the open panel has text').toBeGreaterThan(0);
+    const restore = await slowAnimations(page);
+    let now;
+    try {
+      await page.keyboard.press('Escape');
+      now = await handle.evaluate((el) => ({
+        open: el.matches(':popover-open'),
+        text: el.textContent ?? '',
+      }));
+    } finally {
+      await restore();
     }
+    expect(now.open, 'the panel is closed').toBe(false);
+    expect(now.text, 'the panel is not emptied while it fades').toBe(textBefore);
+    await exitEnded(handle, false);
+    await expect(panel).toBeHidden();
   } finally {
     await context.close();
   }
 });
 
-test('M2-5: the confirmation and the reunion dialog stay one node and keep their text while leaving', async ({
+for (const kind of KINDS.filter((k) => !k.sheet || k.name.startsWith('dialog sheet'))) {
+  test(`M2-2: a closing ${kind.name} takes no pointer events`, async ({ browser }) => {
+    const { context, page } = await account(browser, 1280);
+    try {
+      await enter(page, LINK_DIALOG, browser);
+      const seen = await leaving(page, browser, kind, 'Escape');
+      expect(seen.exit.during.display).not.toBe('none');
+      expect(seen.exit.during.pointerEvents).toBe('none');
+      // Without a box the centre check below would pass for any dialog.
+      expect(seen.exit.during.hasBox, 'the leaving dialog has a box').toBe(true);
+      // The backdrop's centre is the viewport's centre: the page below answers there, not the dialog.
+      expect(seen.exit.during.centreInside).toBe(false);
+    } finally {
+      await context.close();
+    }
+  });
+}
+
+const sameNode = (page: Page, a: JSHandle, b: JSHandle) =>
+  page.evaluate(([x, y]) => x === y, [a, b] as const);
+
+test('M2-5: the found-pet confirmation stays one node and keeps its text while leaving', async ({
   browser,
 }) => {
-  test.setTimeout(300_000);
   const { context, page } = await account(browser, 390);
   try {
-    const sameNode = (a: JSHandle, b: JSHandle) =>
-      page.evaluate(([x, y]) => x === y, [a, b] as const);
+    const confirmation = KINDS.find((k) => k.name.startsWith('confirmation'));
+    if (!confirmation) throw new Error('no confirmation kind');
+    const seen = await leaving(page, browser, confirmation, 'Close');
+    const modals = page.locator('dialog.modal').filter({ hasText: 'Make a new link?' });
+    // While it left, its text was the one it opened with (the product keeps the last `confirming`).
+    expect(seen.exit.during.text).toBe(seen.textBefore);
+    expect(seen.exit.during.text).toContain('Make a new link?');
+    await expect(modals).toHaveCount(1);
+    // No navigation between: the opener of the same page opens the same node again.
+    await page.getByRole('button', { name: 'Make a new link' }).click();
+    const again = page.getByRole('dialog', { name: 'Make a new link?' });
+    await expect(again).toBeVisible();
+    await expect(modals).toHaveCount(1);
+    const second = await again.elementHandle();
+    if (!second) throw new Error('the reopened dialog has no element');
+    expect(await sameNode(page, seen.handle, second), 'one dialog.modal node').toBe(true);
+    await page.keyboard.press('Escape');
+    expect(await openDialogs(page)).toBe(0);
+  } finally {
+    await context.close();
+  }
+});
 
-    await test.step('the found-pet confirmation: open, close, open', async () => {
-      const confirmation = KINDS[2];
-      if (!confirmation) throw new Error('no confirmation kind');
-      const seen = await leaving(page, browser, confirmation, 'Close');
-      const modals = page.locator('dialog.modal').filter({ hasText: 'Make a new link?' });
-      // While it left, its text was the one it opened with (the product keeps the last `confirming`).
-      expect(seen.exit.during.text).toBe(seen.textBefore);
-      expect(seen.exit.during.text).toContain('Make a new link?');
-      await expect(modals).toHaveCount(1);
-      // No navigation between: the opener of the same page opens the same node again.
-      await page.getByRole('button', { name: 'Make a new link' }).click();
-      const again = page.getByRole('dialog', { name: 'Make a new link?' });
-      await expect(again).toBeVisible();
-      await expect(modals).toHaveCount(1);
-      const second = await again.elementHandle();
-      if (!second) throw new Error('the reopened dialog has no element');
-      expect(await sameNode(seen.handle, second), 'one dialog.modal node').toBe(true);
-      await page.keyboard.press('Escape');
-      await expect(page.locator('dialog[open]')).toHaveCount(0);
-    });
-
-    await test.step('the reunion dialog: open, close, open', async () => {
-      await enter(page, REUNION, browser);
-      const dialog = page.getByRole('dialog', { name: 'Momo is home!' });
-      await expect(dialog).toBeVisible();
-      await settleAnimations(page);
-      const first = (await dialog.elementHandle()) as ElementHandle<HTMLElement> | null;
-      if (!first) throw new Error('the reunion dialog has no element');
-      const textBefore = await first.evaluate((el) => el.textContent ?? '');
-      const restore = await slowAnimations(page);
-      try {
-        await dialog.getByRole('button', { name: 'Keep this link' }).click();
-        await expect(page.locator('dialog[open]')).toHaveCount(0);
-        const now = await during(first);
-        expect(now.text, 'the reunion text stays while it leaves').toBe(textBefore);
-        await expect
-          .poll(() => first.evaluate((el) => getComputedStyle(el).display), { timeout: 10_000 })
-          .toBe('none');
-      } finally {
-        await restore();
-      }
-      const modals = page.locator('dialog.modal').filter({ hasText: 'Momo is home!' });
-      await expect(modals).toHaveCount(1);
-      // Lost mode is off now: mark lost again and turn it off, with no navigation (as the state's own steps do).
-      await page.getByRole('button', { name: /^Mark .+ as lost$/ }).click();
-      await page.getByLabel('Message for a finder').fill('Please call me');
-      await page.getByRole('button', { name: 'Mark as lost', exact: true }).click();
-      await settleAnimations(page);
-      await page.getByRole('button', { name: 'Turn off lost mode' }).click();
-      const again = page.getByRole('dialog', { name: 'Momo is home!' });
-      await expect(again).toBeVisible();
-      await expect(modals).toHaveCount(1);
-      const second = await again.elementHandle();
-      if (!second) throw new Error('the reopened reunion dialog has no element');
-      expect(await sameNode(first, second), 'one dialog.modal node').toBe(true);
-    });
+test('M2-5: the reunion dialog stays one node and keeps its text while leaving', async ({
+  browser,
+}) => {
+  const { context, page } = await account(browser, 390);
+  try {
+    await enter(page, REUNION, browser);
+    const dialog = page.getByRole('dialog', { name: 'Momo is home!' });
+    await expect(dialog).toBeVisible();
+    await settleAnimations(page);
+    const first = (await dialog.elementHandle()) as ElementHandle<HTMLElement> | null;
+    if (!first) throw new Error('the reunion dialog has no element');
+    const textBefore = await first.evaluate((el) => el.textContent ?? '');
+    const restore = await slowAnimations(page);
+    let now;
+    try {
+      await dialog.getByRole('button', { name: 'Keep this link' }).click();
+      expect(await openDialogs(page), 'no dialog[open] at once').toBe(0);
+      now = await during(first);
+    } finally {
+      await restore();
+    }
+    expect(now.text, 'the reunion text stays while it leaves').toBe(textBefore);
+    await exitEnded(first, false);
+    const modals = page.locator('dialog.modal').filter({ hasText: 'Momo is home!' });
+    await expect(modals).toHaveCount(1);
+    // Lost mode is off now: mark lost again and turn it off, with no navigation (as the state's own steps do).
+    await page.getByRole('button', { name: /^Mark .+ as lost$/ }).click();
+    await page.getByLabel('Message for a finder').fill('Please call me');
+    await page.getByRole('button', { name: 'Mark as lost', exact: true }).click();
+    await settleAnimations(page);
+    await page.getByRole('button', { name: 'Turn off lost mode' }).click();
+    const again = page.getByRole('dialog', { name: 'Momo is home!' });
+    await expect(again).toBeVisible();
+    await expect(modals).toHaveCount(1);
+    const second = await again.elementHandle();
+    if (!second) throw new Error('the reopened reunion dialog has no element');
+    expect(await sameNode(page, first, second), 'one dialog.modal node').toBe(true);
   } finally {
     await context.close();
   }
@@ -352,26 +481,26 @@ async function nestedClose(browser: Browser, reducedMotion: 'reduce' | 'no-prefe
       return { active: await focused(page), exit: null as null | { text: string; open: boolean } };
     }
     const restore = await slowAnimations(page);
+    let now;
+    let active;
     try {
       await child.getByRole('button', { name: 'Close' }).click();
       // The nested dialog has no [open] and still shows its text; the lower form stays open.
       await expect(child).toBeHidden();
       await expect(lower).toBeVisible();
-      const now = await during(handle);
-      expect(now.open).toBe(false);
-      expect(now.display).not.toBe('none');
-      expect(now.text).toBe(textBefore);
-      const active = await focused(page);
-      // Then it leaves the DOM (the form stack drops the StackSheet on `onExited`).
-      await expect
-        .poll(() => handle.evaluate((el) => el.isConnected), { timeout: 10_000 })
-        .toBe(false);
-      await expect(lower).toBeVisible();
-      await expect(pickerTrigger(page, 'Given by')).toBeVisible();
-      return { active, exit: { text: now.text, open: now.open } };
+      now = await during(handle);
+      active = await focused(page);
     } finally {
       await restore();
     }
+    expect(now.open).toBe(false);
+    expect(now.display).not.toBe('none');
+    expect(now.text).toBe(textBefore);
+    // Then it leaves the DOM (the form stack drops the StackSheet on `onExited`).
+    await removed(handle);
+    await expect(lower).toBeVisible();
+    await expect(pickerTrigger(page, 'Given by')).toBeVisible();
+    return { active, exit: { text: now.text, open: now.open } };
   } finally {
     await context.close();
   }
@@ -380,7 +509,6 @@ async function nestedClose(browser: Browser, reducedMotion: 'reduce' | 'no-prefe
 test('M2-8: a nested form leaves with an exit and focus lands as under reduce', async ({
   browser,
 }) => {
-  test.setTimeout(300_000);
   const reduced = await nestedClose(browser, 'reduce');
   const slowed = await nestedClose(browser, 'no-preference');
   expect(reduced.active).not.toBe('body');

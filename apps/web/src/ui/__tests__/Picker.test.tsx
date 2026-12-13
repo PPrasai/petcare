@@ -834,6 +834,73 @@ describe('Picker exit hold (SPEC-petcare-003 5.12.2, F-03)', () => {
     expect(panel.hasAttribute('inert')).toBe(false);
   });
 
+  it('a cancelled exit transition whose replacement still runs does not drop the content', async () => {
+    let cancel: (reason: unknown) => void = () => undefined;
+    let settle: () => void = () => undefined;
+    const first = fake(
+      new Promise<void>((_, no) => {
+        cancel = no;
+      }),
+    );
+    const second = fake(
+      new Promise<void>((resolve) => {
+        settle = resolve;
+      }),
+    );
+    let animations: unknown[] = [first];
+    Object.defineProperty(HTMLElement.prototype, 'getAnimations', {
+      configurable: true,
+      value: () => animations,
+    });
+    render(<Harness {...base} />);
+    open();
+    const panel = document.querySelector('.pickpanel') as HTMLElement;
+    key('Escape');
+    await act(async () => {
+      animations = [second];
+      cancel(new DOMException('The animation was cancelled', 'AbortError'));
+    });
+    expect(panel.querySelectorAll('[role="option"]').length).toBe(3);
+    await act(async () => {
+      animations = [];
+      settle();
+    });
+    expect(panel.querySelector('[role="option"]')).toBeNull();
+  });
+
+  it('with no animation yet when it closes, the exit is read again on the next frame', async () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => frames.push(cb));
+    vi.stubGlobal('cancelAnimationFrame', () => undefined);
+    let animations: unknown[] = [];
+    Object.defineProperty(HTMLElement.prototype, 'getAnimations', {
+      configurable: true,
+      value: () => animations,
+    });
+    render(<Harness {...base} />);
+    open();
+    const panel = document.querySelector('.pickpanel') as HTMLElement;
+    key('Escape');
+    expect(panel.querySelectorAll('[role="option"]').length).toBe(3);
+    let settle: () => void = () => undefined;
+    await act(async () => {
+      animations = [
+        fake(
+          new Promise<void>((resolve) => {
+            settle = resolve;
+          }),
+        ),
+      ];
+      frames.splice(0).forEach((frame) => frame(0));
+    });
+    expect(panel.querySelectorAll('[role="option"]').length).toBe(3);
+    await act(async () => {
+      animations = [];
+      settle();
+    });
+    expect(panel.querySelector('[role="option"]')).toBeNull();
+  });
+
   it('keeps nothing under reduced motion', () => {
     vi.stubGlobal('matchMedia', (query: string) => ({
       matches: query.includes('reduce'),

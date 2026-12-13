@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode, SyntheticEvent } from 'react';
 import { useBackdropClose } from './backdrop';
+import { holdExit, reducedMotion as reduced } from './exit-hold';
 
 interface SheetProps {
   open: boolean;
@@ -17,9 +18,6 @@ interface SheetProps {
 }
 
 const blank = (node: ReactNode) => node === null || node === undefined || typeof node === 'boolean';
-const reduced = () =>
-  typeof window.matchMedia === 'function' &&
-  window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /**
  * A modal sheet on the native <dialog>: a bottom sheet below 860 px, where `variant` has no effect.
@@ -68,36 +66,12 @@ export function Sheet({
     dialog.setAttribute('inert', '');
     dialog.setAttribute('aria-hidden', 'true');
     if (!shown) return;
-    const exit = () => {
+    // The children go when the exit has ended (exit-hold.ts), at once under reduced motion.
+    return holdExit(dialog, () => {
       setShown(false);
       setKept({ body: null, label: '' });
       exited.current?.();
-    };
-    const running =
-      typeof dialog.getAnimations === 'function'
-        ? dialog
-            .getAnimations({ subtree: true })
-            .filter((a) => Number.isFinite(a.effect?.getComputedTiming().endTime))
-        : [];
-    if (running.length === 0 || reduced()) {
-      exit();
-      return;
-    }
-    let live = true;
-    const end = () => {
-      if (!live) return;
-      live = false;
-      exit();
-    };
-    const token = parseFloat(
-      getComputedStyle(document.documentElement).getPropertyValue('--dur-3'),
-    );
-    const timer = setTimeout(end, 10 * (Number.isFinite(token) ? token : 240));
-    void Promise.allSettled(running.map((a) => a.finished)).then(end);
-    return () => {
-      live = false;
-      clearTimeout(timer);
-    };
+    });
     // `shown` is read once per close; the effect runs on `open` only.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
