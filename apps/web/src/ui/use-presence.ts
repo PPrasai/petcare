@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
+import { durationMs } from './duration';
 
 /** One row of a keyed list: the item, and whether it is leaving (kept for its exit). */
 export interface PresenceRow<T> {
@@ -26,8 +27,7 @@ function token(name: string, fallback: string): string {
 
 /** How long to wait for the exit's own end: `--dur-2` plus 50 ms, for when no animation event comes. */
 function leaveMs(): number {
-  const dur = parseFloat(token('--dur-2', '160'));
-  return (Number.isFinite(dur) ? dur : 160) + 50;
+  return durationMs('--dur-2', 160) + 50;
 }
 
 /**
@@ -201,7 +201,7 @@ export function usePresence<T>(
                 drop(row.key);
                 return;
               }
-              const cap = (parseFloat(token('--dur-3', '240')) || 240) * 10;
+              const cap = (durationMs('--dur-3', 240) || 240) * 10;
               const capped = new Promise<void>((resolve) => window.setTimeout(resolve, cap));
               const done = Promise.allSettled(running.map((a) => a.finished)).then(() => undefined);
               void Promise.race([done, capped]).then(() => drop(row.key));
@@ -223,7 +223,7 @@ export function usePresence<T>(
     if (changed) tops.current = here;
     if (reduces() || typeof Element.prototype.animate !== 'function') return;
     const ease = token('--ease-out', 'ease-out');
-    const duration = parseFloat(token('--dur-2', '160')) || 160;
+    const duration = durationMs('--dur-2', 160) || 160;
     for (const [el, delta] of move) {
       el.animate([{ transform: `translateY(${delta}px)` }, { transform: 'translateY(0)' }], {
         duration,
