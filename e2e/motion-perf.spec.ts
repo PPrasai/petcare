@@ -3,6 +3,7 @@ import path from 'node:path';
 import { expect, test } from './support/test';
 import type { Page } from './support/test';
 import { addPet, addReminder, signUp } from './support/app';
+import { startSession } from './support/matrix';
 import { settleAnimations } from './support/motion';
 
 // PR 4, QA-80 (AS-002): the motion budget, Chromium at 390 x 844, touch, CPU slowed 4x. Window (b) is the
@@ -20,6 +21,290 @@ const FRAME_BUDGET_MS = 25;
 /** `features/shared/toast.ts` TOAST_MS: the Undo window, driven by `page.clock`, never waited for. */
 const TOAST_MS = 5000;
 const EVIDENCE = process.env.PR4_PERF_OUT ?? '.aeom/evidence/pr4-perf-m4.json';
+
+// ---- M3-6 (sprint 09t, slice M3: the swipe windows; AC-238, QA-80, WAVES section 9 S-42, S-43, S-45) ----
+//
+// Window (a), the gesture, from `pointerdown` to `pointerup`: no long task over 50 ms (`longtask` and
+// `long-animation-frame`) and at most one layout (the skeleton insert), from a `devtools.timeline` trace; the
+// layouts counted are the `Layout` events between a `performance.mark` before the first input and one after the
+// last, with no attribution (S-45). Window (b), after the commit: an init-script `MutationObserver` marks when
+// `aria-selected` changes; the frame intervals run from the `requestAnimationFrame` times after that mark until
+// `settleAnimations` returns, and their 95th percentile is at most 25 ms (S-43: a CI reading above it is a
+// Discovery, never a wider bound). The commit's own task is a reading, not gated. The finger is a run of
+// synthetic touch `PointerEvent`s with time stamps the spec sets (24 moves 16 ms apart, S-42).
+const EVIDENCE_M3 = process.env.PR4_PERF_M3_OUT ?? '.aeom/evidence/pr4-perf-m3.json';
+const LONG_TASK_MS = 50;
+const MOVES = 24;
+const MOVE_MS = 16;
+
+interface M3Recorder {
+  longtasks: { start: number; duration: number }[];
+  loaf: { start: number; duration: number }[];
+  times: number[];
+  selIdx: number;
+  selAt: number;
+  upAt: number;
+  armed: boolean;
+  on: boolean;
+  flush: () => void;
+  start: () => void;
+}
+type M3Window = Window & { __m3?: M3Recorder; __m3Target?: Element };
+
+/** Init script: observers for long tasks and long animation frames, the `aria-selected` mark and the frame recorder. */
+function m3Recorder() {
+  const rec: M3Recorder = {
+    longtasks: [],
+    loaf: [],
+    times: [],
+    selIdx: -1,
+    selAt: 0,
+    upAt: 0,
+    armed: false,
+    on: false,
+    flush: () => undefined,
+    start: () => undefined,
+  };
+  (window as M3Window).__m3 = rec;
+  const observers: PerformanceObserver[] = [];
+  const watchType = (type: string, into: { start: number; duration: number }[]) => {
+    try {
+      const observer = new PerformanceObserver((list) => {
+        for (const e of list.getEntries()) into.push({ start: e.startTime, duration: e.duration });
+      });
+      observer.observe({ type });
+      observers.push(observer);
+    } catch {
+      // The entry type is not supported here; the reading is then empty and the spec says so.
+    }
+  };
+  watchType('longtask', rec.longtasks);
+  watchType('long-animation-frame', rec.loaf);
+  rec.flush = () => {
+    for (const observer of observers)
+      for (const e of observer.takeRecords()) {
+        const into = e.entryType === 'longtask' ? rec.longtasks : rec.loaf;
+        into.push({ start: e.startTime, duration: e.duration });
+      }
+  };
+  const loop = () => {
+    if (!rec.on) return;
+    rec.times.push(performance.now());
+    requestAnimationFrame(loop);
+  };
+  rec.start = () => {
+    rec.on = true;
+    rec.upAt = performance.now();
+    requestAnimationFrame(loop);
+  };
+  new MutationObserver((records) => {
+    if (!rec.armed || rec.selIdx >= 0) return;
+    for (const r of records) {
+      const el = r.target as Element;
+      if (el.getAttribute('role') === 'tab' && el.getAttribute('aria-selected') === 'true') {
+        rec.selIdx = rec.times.length;
+        rec.selAt = performance.now();
+        return;
+      }
+    }
+  }).observe(document, { subtree: true, attributes: true, attributeFilter: ['aria-selected'] });
+}
+
+/** One synthetic touch `PointerEvent` with the spec's time stamp. `mark` is a `performance.mark` name. */
+const touchEvent = (
+  page: Page,
+  a: {
+    type: 'pointerdown' | 'pointermove' | 'pointerup';
+    x: number;
+    y: number;
+    t: number;
+    mark?: string;
+    arm?: boolean;
+  },
+) =>
+  page.evaluate((a) => {
+    const w = window as M3Window;
+    if (a.type === 'pointerdown') {
+      const hit = document.elementFromPoint(a.x, a.y);
+      if (!hit) throw new Error(`nothing under the finger at ${a.x},${a.y}`);
+      w.__m3Target = hit;
+    }
+    if (a.arm && w.__m3) {
+      w.__m3.armed = true;
+      w.__m3.start();
+    }
+    if (a.mark && a.type === 'pointerdown') performance.mark(a.mark);
+    const event = new PointerEvent(a.type, {
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+      pointerId: 1,
+      isPrimary: true,
+      pointerType: 'touch',
+      clientX: a.x,
+      clientY: a.y,
+      button: a.type === 'pointermove' ? -1 : 0,
+      buttons: a.type === 'pointerup' ? 0 : 1,
+    });
+    Object.defineProperty(event, 'timeStamp', { value: a.t });
+    w.__m3Target?.dispatchEvent(event);
+    if (a.mark && a.type === 'pointerup') performance.mark(a.mark);
+  }, a);
+
+interface TraceEvent {
+  name: string;
+  ph: string;
+  ts: number;
+  pid: number;
+  tid: number;
+}
+
+test('M3-6: the swipe stays within the frame budget', async ({ page, browser, browserName }) => {
+  test.skip(browserName !== 'chromium', 'QA-80 reads Chromium (CDP CPU throttle and trace)');
+  await page.addInitScript(m3Recorder);
+  await startSession(page, 'demo');
+  await page.getByTestId('pet-row').first().click();
+  const tab = (name: string) => page.getByRole('tab', { name, exact: true });
+  // Each lazy pane in once, so no placeholder stands in the pane and the swipe is the only work.
+  for (const name of ['Care', 'Health']) {
+    await tab(name).click();
+    await expect(tab(name)).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('[role="tabpanel"] [aria-busy="true"]')).toHaveCount(0);
+  }
+  await settleAnimations(page);
+
+  const box = await page.getByRole('tabpanel').boundingBox();
+  if (!box) throw new Error('the tab panel has no box');
+  const x0 = 340;
+  const y = await page.evaluate((x) => {
+    const panel = document.querySelector<HTMLElement>('[role="tabpanel"]');
+    if (!panel) throw new Error('no tab panel');
+    const ignored =
+      'dialog, [popover], input, textarea, select, [contenteditable], .copyable, [data-noswipe]';
+    for (
+      let yy = Math.max(panel.getBoundingClientRect().top + 40, 120);
+      yy < innerHeight - 80;
+      yy += 12
+    ) {
+      const hit = document.elementFromPoint(x, yy);
+      if (!hit || !panel.contains(hit) || hit.closest(ignored)) continue;
+      let sideways = false;
+      for (let el: Element | null = hit; el && el !== panel; el = el.parentElement)
+        if (el.scrollWidth > el.clientWidth) sideways = true;
+      if (!sideways) return yy;
+    }
+    throw new Error('no free start point');
+  }, x0);
+
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  await browser.startTracing(page, { categories: ['devtools.timeline', 'blink.user_timing'] });
+
+  // Health -> Care: 24 moves 16 ms apart, to 40 % of the pane's width, then the up.
+  let t = 5000;
+  await touchEvent(page, { type: 'pointerdown', x: x0, y, t, mark: 'm3-a-start' });
+  for (let i = 1; i <= MOVES; i++) {
+    t += MOVE_MS;
+    await touchEvent(page, { type: 'pointermove', x: x0 - (box.width * 0.4 * i) / MOVES, y, t });
+  }
+  await touchEvent(page, {
+    type: 'pointerup',
+    x: x0 - box.width * 0.4,
+    y,
+    t,
+    mark: 'm3-a-end',
+    arm: true,
+  });
+  await expect(tab('Care')).toHaveAttribute('aria-selected', 'true');
+  await settleAnimations(page);
+  const read = await page.evaluate(() => {
+    const rec = (window as M3Window).__m3;
+    if (!rec) throw new Error('the recorder is missing');
+    rec.on = false;
+    rec.flush();
+    const mark = (name: string) => performance.getEntriesByName(name)[0]?.startTime ?? -1;
+    return {
+      aStart: mark('m3-a-start'),
+      aEnd: mark('m3-a-end'),
+      longtasks: rec.longtasks,
+      loaf: rec.loaf,
+      times: rec.times,
+      selIdx: rec.selIdx,
+      selAt: rec.selAt,
+      upAt: rec.upAt,
+    };
+  });
+  const trace = JSON.parse((await browser.stopTracing()).toString()) as
+    { traceEvents: TraceEvent[] } | TraceEvent[];
+  const events = Array.isArray(trace) ? trace : trace.traceEvents;
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+
+  // Window (a): long tasks, long animation frames, layouts.
+  expect(read.aStart, 'the gesture start mark').toBeGreaterThanOrEqual(0);
+  expect(read.aEnd, 'the gesture end mark').toBeGreaterThan(read.aStart);
+  const inGesture = (e: { start: number; duration: number }) =>
+    e.start < read.aEnd && e.start + e.duration > read.aStart;
+  const gestureTasks = read.longtasks.filter(inGesture);
+  const gestureFrames = read.loaf.filter(inGesture);
+  const startMark = events.find((e) => e.name === 'm3-a-start');
+  const endMark = events.find((e) => e.name === 'm3-a-end');
+  expect(startMark && endMark, 'the trace holds both user-timing marks').toBeTruthy();
+  const layouts = events.filter(
+    (e) =>
+      e.name === 'Layout' &&
+      e.ph === 'X' &&
+      e.pid === startMark?.pid &&
+      e.tid === startMark?.tid &&
+      e.ts >= (startMark?.ts ?? Infinity) &&
+      e.ts <= (endMark?.ts ?? -Infinity),
+  ).length;
+
+  // Window (b): frame intervals from the first frame after the commit's mark until the settle returned.
+  expect(read.selIdx, 'aria-selected changed after the up').toBeGreaterThanOrEqual(0);
+  const settleTimes = read.times.slice(read.selIdx);
+  const intervals = settleTimes.slice(1).map((v, i) => v - (settleTimes[i] ?? v));
+  expect(intervals.length, 'the settle window held too few frames to read').toBeGreaterThan(0);
+  const p95 = (values: number[]): number => {
+    const sorted = [...values].sort((a, b) => a - b);
+    return sorted[Math.max(0, Math.ceil(sorted.length * 0.95) - 1)] ?? 0;
+  };
+  // The slide itself (the up to the commit) is read too, and not gated (the window above is the AS's).
+  const slideTimes = read.times.slice(0, read.selIdx + 1);
+  const slide = slideTimes.slice(1).map((v, i) => v - (slideTimes[i] ?? v));
+
+  const reading = {
+    slice: 'M3',
+    qa: 'QA-80',
+    budgetMs: FRAME_BUDGET_MS,
+    cpuThrottle: 4,
+    viewport: '390x844',
+    gesture: {
+      moves: MOVES,
+      moveMs: MOVE_MS,
+      longTasks: gestureTasks.length,
+      longAnimationFrames: gestureFrames.length,
+      longestTaskMs: Math.max(0, ...gestureTasks.map((e) => e.duration)),
+      layouts,
+    },
+    settle: {
+      frames: settleTimes.length,
+      p95Ms: p95(intervals),
+      maxMs: Math.max(0, ...intervals),
+    },
+    slide: { frames: slideTimes.length, p95Ms: p95(slide), maxMs: Math.max(0, ...slide) },
+    commit: { upToSelectedMs: read.selAt - read.upAt },
+  };
+  await mkdir(path.dirname(EVIDENCE_M3), { recursive: true });
+  await writeFile(EVIDENCE_M3, `${JSON.stringify(reading, null, 2)}\n`);
+
+  expect(gestureTasks.length, `a long task over ${LONG_TASK_MS} ms in the gesture`).toBe(0);
+  expect(gestureFrames.length, 'a long animation frame in the gesture').toBe(0);
+  expect(
+    layouts,
+    'more than one layout in the gesture (the skeleton insert is the one)',
+  ).toBeLessThanOrEqual(1);
+  expect(reading.settle.p95Ms).toBeLessThanOrEqual(FRAME_BUDGET_MS);
+});
 
 // ---- M3-6 (sprint 09t, slice M3: the swipe windows) goes above this line. ----
 
