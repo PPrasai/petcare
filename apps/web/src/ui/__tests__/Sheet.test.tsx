@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import type { SyntheticEvent } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Dialog } from '../Dialog';
@@ -68,5 +68,99 @@ describe('Sheet and Dialog placement (SPEC-petcare-004 5.6)', () => {
     );
     const dialog = screen.getByRole('dialog', { name: 'Receipt' });
     expect(dialog.getAttribute('data-size')).toBe('mid');
+  });
+});
+
+describe('Sheet exit hold (SPEC-petcare-003 5.12.2)', () => {
+  const proto = HTMLDialogElement.prototype;
+  const never = () => new Promise<void>(() => undefined);
+  const fake = (endTime: number, finished: Promise<unknown>) => ({
+    effect: { getComputedTiming: () => ({ endTime }) },
+    finished,
+  });
+
+  it('M2-4: the body stays through the exit, ends at the cap, and a reopen keeps the node', async () => {
+    const baseClose = proto.close;
+    const baseShow = proto.showModal;
+    const log: string[] = [];
+    proto.close = function close(this: HTMLDialogElement) {
+      log.push(`close inert=${this.hasAttribute('inert')}`);
+      baseClose.call(this);
+    };
+    proto.showModal = function showModal(this: HTMLDialogElement) {
+      log.push(`show inert=${this.hasAttribute('inert')}`);
+      baseShow.call(this);
+    };
+    let animations: unknown[] = [];
+    Object.defineProperty(proto, 'getAnimations', {
+      configurable: true,
+      value: () => animations,
+    });
+    try {
+      const onExited = vi.fn();
+      const sheet = (open: boolean) => (
+        <Sheet open={open} label="Hold" onClose={() => {}} onExited={onExited}>
+          <p>body</p>
+        </Sheet>
+      );
+
+      // A finite animation pending: the body stays, close() ran before inert, then it goes.
+      let settle: () => void = () => undefined;
+      animations = [
+        fake(
+          240,
+          new Promise<void>((resolve) => {
+            settle = resolve;
+          }),
+        ),
+        fake(Number.POSITIVE_INFINITY, never()),
+      ];
+      const { rerender, container } = render(sheet(true));
+      const dialog = container.querySelector('dialog') as HTMLDialogElement;
+      rerender(sheet(false));
+      expect(screen.queryByText('body')).not.toBeNull();
+      expect(dialog.hasAttribute('inert')).toBe(true);
+      expect(dialog.getAttribute('aria-hidden')).toBe('true');
+      expect(log).toContain('close inert=false');
+      expect(onExited).not.toHaveBeenCalled();
+      await act(async () => {
+        settle();
+      });
+      expect(screen.queryByText('body')).toBeNull();
+      expect(onExited).toHaveBeenCalledTimes(1);
+
+      // Reopening during the hold keeps the same node and clears inert before showModal.
+      animations = [fake(240, never())];
+      rerender(sheet(true));
+      const node = screen.getByText('body');
+      rerender(sheet(false));
+      expect(screen.getByText('body')).toBe(node);
+      log.length = 0;
+      rerender(sheet(true));
+      expect(screen.getByText('body')).toBe(node);
+      expect(dialog.hasAttribute('inert')).toBe(false);
+      expect(dialog.hasAttribute('aria-hidden')).toBe(false);
+      expect(log).toEqual(['show inert=false']);
+      expect(onExited).toHaveBeenCalledTimes(1);
+
+      // An animation that never settles ends at the cap: 10 x --dur-3 (240 ms without a token).
+      vi.useFakeTimers();
+      animations = [fake(240, never())];
+      rerender(sheet(false));
+      act(() => {
+        vi.advanceTimersByTime(2399);
+      });
+      expect(screen.queryByText('body')).not.toBeNull();
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(screen.queryByText('body')).toBeNull();
+      expect(onExited).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+      proto.close = baseClose;
+      proto.showModal = baseShow;
+      Reflect.deleteProperty(proto, 'getAnimations');
+    }
   });
 });
