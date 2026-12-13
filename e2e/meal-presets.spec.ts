@@ -15,19 +15,29 @@ const openMeal = async (page: Page) => {
   await sheet(page).getByRole('button', { name: 'Meal', exact: true }).first().click();
   await expect(sheet(page).getByRole('heading', { name: 'Meal for Momo' })).toBeVisible();
 };
-const logMeal = async (page: Page, food: string, quantity: string, unit = 'g') => {
+const logMeal = async (
+  page: Page,
+  food: string,
+  quantity: string,
+  unit = 'g',
+  options: { again?: boolean } = {},
+) => {
   await openMeal(page);
   await pick(page, 'Unit', new RegExp(`^${unit}(es|s)?$`));
   await sheet(page).getByLabel('Food').fill(food);
   await sheet(page).getByLabel('Quantity').fill(quantity);
   await sheet(page).getByRole('button', { name: 'Save meal' }).click();
+  // The same food within 30 minutes asks first (INC-petcare-002 Q2 c).
+  if (options.again) await sheet(page).getByRole('button', { name: 'Log another' }).click();
   await expect(sheet(page)).toHaveCount(0);
 };
 
-// QA-28: presets from "Remember as a preset", the four-preset limit, one-tap logging, the unit.
-test('meal presets: saved, limited to the four newest, logged in three taps, unit remembered', async ({
+// QA-28: presets from "Remember as a preset", four shown first and the rest behind More presets, one-tap logging, the unit.
+test('meal presets: saved, the four newest shown first and the rest behind More presets, logged in three taps, unit remembered', async ({
   page,
 }) => {
+  // The page clock runs from now; it moves on 31 minutes before the three-tap step, so no repeat ask applies there.
+  await page.clock.install();
   await signUp(page, 'presets');
   await addPet(page, 'Momo');
 
@@ -51,9 +61,10 @@ test('meal presets: saved, limited to the four newest, logged in three taps, uni
     /Food B\s*110 g/,
     /Food A\s*100 g/,
   ]);
+  await expect(sheet(page).getByRole('button', { name: /^More presets/ })).toHaveCount(0);
   await page.keyboard.press('Escape');
 
-  // The fifth hides the oldest, and the unit chosen last is remembered.
+  // The fifth goes behind More presets, and the unit chosen last is remembered.
   await openMeal(page);
   await sheet(page).getByLabel('Food').fill('Food E');
   await sheet(page).getByLabel('Quantity').fill('1');
@@ -68,15 +79,21 @@ test('meal presets: saved, limited to the four newest, logged in three taps, uni
     /Food B\s*110 g/,
   ]);
   await expect(pickerTrigger(sheet(page), 'Unit')).toContainText(/pouch/);
+  await sheet(page).getByRole('button', { name: 'More presets (1)' }).click();
+  await expect(sheet(page).getByTestId('meal-preset')).toHaveCount(5);
+  await expect(sheet(page).getByTestId('meal-preset').last()).toContainText(/Food A\s*100 g/);
   await page.keyboard.press('Escape');
 
-  // Saving the same meal again does not make a second preset.
-  await logMeal(page, 'Food D', '130');
+  // Saving the same meal again does not make a second preset. Food D was logged minutes ago, so it asks first.
+  await logMeal(page, 'Food D', '130', 'g', { again: true });
   await waitSynced(page);
   expect(await pulled(page, 'mealPreset')).toHaveLength(5);
   expect(await pulled(page, 'careLog')).toHaveLength(6);
 
-  // From another route, a preset logs in three interactions: Log, Meal, the preset.
+  // From another route, a preset logs in three interactions: Log, Meal, the preset. The clock moves 31 minutes on,
+  // so Food C (logged earlier) is out of the 30-minute window and nothing asks.
+  const now = await page.evaluate(() => Date.now());
+  await page.clock.setSystemTime(new Date(now + 31 * 60_000));
   await page.getByRole('link', { name: 'Expenses', exact: true }).first().click();
   await expect(page.getByRole('heading', { level: 1, name: 'Expenses' })).toBeVisible();
   await page.getByTestId('log-open').filter({ visible: true }).click();
@@ -104,7 +121,8 @@ test('meal presets: saved, limited to the four newest, logged in three taps, uni
   await page.getByRole('button', { name: 'Edit the Food B preset' }).click();
   const editor = page.getByRole('form', { name: 'Edit the Food B preset' });
   await editor.getByLabel('Food').fill('Food B2');
-  await editor.getByLabel('Quantity').fill('');
+  // An empty Quantity is now a food-only preset, so the invalid step is Quantity 0.
+  await editor.getByLabel('Quantity').fill('0');
   await editor.getByRole('button', { name: 'Save preset' }).click();
   await expect(editor.getByText('Check this value.')).toBeVisible();
   await editor.getByLabel('Quantity').fill('2');

@@ -5,15 +5,16 @@ import type { ReactNode } from 'react';
 import type { StoredRecord } from '../../application/ports/record-store';
 import { t } from '../../i18n/t';
 import { useSessionStore } from '../../state/session';
-import { Card, Disclosure, EmptyState, Line, SectionHeader, Switch } from '../../ui';
+import { Card, EmptyState, Line, SectionHeader, Switch } from '../../ui';
 import { useHealthList } from '../health/hooks';
 import { Flow } from '../shared/Flow';
 import type { FlowPlan } from '../shared/Flow';
 import { useCan, useHouseholdId } from '../shared/permissions';
 import { useServices } from '../shared/services-context';
 import { useToastStore } from '../shared/toast';
-import { useWideScreen } from '../shared/use-wide-screen';
+import { useLogSheet } from '../log/log-sheet';
 import { MealPresets } from './MealPresets';
+import { MealsList } from './MealsList';
 import { ReminderSheet } from './ReminderSheet';
 import { useAudienceLabel } from './audience';
 import type { ReminderTarget } from './ReminderSheet';
@@ -101,7 +102,7 @@ const CARE_PLAN: FlowPlan = {
  */
 export function CareLists({ pet, today }: { pet: StoredRecord; today: ReactNode }) {
   const householdId = useHouseholdId();
-  const wide = useWideScreen();
+  const logSheet = useLogSheet();
   const { health } = useServices();
   const canCreate = useCan('create', 'reminder');
   const [target, setTarget] = useState<ReminderTarget | null>(null);
@@ -126,7 +127,7 @@ export function CareLists({ pet, today }: { pet: StoredRecord; today: ReactNode 
 
   const feeding = (
     <>
-      <p className="muted">{t('feeding.body')}</p>
+      <MealsList petId={pet.id} petName={petName} />
       <MealPresets petId={pet.id} petName={petName} />
       {meals.length > 0 ? (
         <Rows rows={meals.sort(byTitle)} label={t('feeding.title')} onEdit={edit} />
@@ -155,15 +156,18 @@ export function CareLists({ pet, today }: { pet: StoredRecord; today: ReactNode 
       ) : null}
     </Card>
   );
-  const feedingCard = wide ? (
+  const feedingCard = (
     <Card data-area="feeding">
-      <SectionHeader title={t('feeding.title')} />
+      <SectionHeader
+        title={t('feeding.title')}
+        action={{
+          label: t('feeding.logMeal'),
+          ariaLabel: t('feeding.logMealLabel', { name: petName }),
+          onClick: () => logSheet.open({ petId: pet.id, kind: 'meal' }),
+        }}
+      />
       {feeding}
     </Card>
-  ) : (
-    <Disclosure title={t('feeding.title')} hint={t('feeding.hint')}>
-      {feeding}
-    </Disclosure>
   );
   const sheet = <ReminderSheet target={target} onClose={() => setTarget(null)} />;
   return (

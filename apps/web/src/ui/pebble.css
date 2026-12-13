@@ -2271,6 +2271,41 @@
     font-weight: 600;
     white-space: nowrap;
   }
+  /* INC-petcare-002 (04): the check mark on the preset of the last meal today, More presets, the repeat ask, Last fed. */
+  .preset.ticked {
+    border-width: 2px;
+  }
+  .preset.ticked b::before {
+    content: '\2713\00a0';
+    color: var(--accent);
+  }
+  .moresets {
+    align-self: flex-start;
+  }
+  .repeatask {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px 14px;
+    border-radius: var(--r);
+    border: 1px solid var(--line-strong);
+    background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+  }
+  .repeatask p {
+    margin: 0;
+    font-weight: 700;
+  }
+  .repeatask .repeatbtns {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .lastfed {
+    margin: 0;
+    color: var(--muted);
+    font-size: 14px;
+    font-weight: 600;
+  }
   .pchip {
     padding: 5px 14px 5px 5px;
   }
@@ -3357,6 +3392,40 @@
   }
   .two[data-layout='home'] > .fh > [data-area='recent'] {
     grid-area: recent;
+  }
+}
+/* INC-petcare-002 (05): Feeding's Meals (day groups, rows, the meal editor) and Presets (Add a preset). */
+@layer components {
+  [data-area='feeding'] .mealsec {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  [data-area='feeding'] .mealsec + .mealsec {
+    margin-top: 16px;
+  }
+  [data-area='feeding'] .mealsec .sech {
+    margin-bottom: 0;
+  }
+  [data-area='feeding'] .mealsec h3 {
+    margin: 0;
+  }
+  [data-area='feeding'] .mealday h4 {
+    margin: 4px 0 0;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--muted);
+  }
+  [data-area='feeding'] .mealday ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  [data-area='feeding'] .line .l b {
+    overflow-wrap: anywhere;
+  }
+  [data-area='feeding'] .presetedit .btn.danger {
+    align-self: flex-start;
   }
 }
 /* Expenses, Household and Contacts (SPEC-petcare-004 S-18, S-20, S-24, S-49). */

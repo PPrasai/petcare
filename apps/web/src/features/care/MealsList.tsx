@@ -1,0 +1,286 @@
+import { useQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
+import { QUANTITY_UNITS } from '@petcare/domain';
+import type { QuantityUnit } from '@petcare/domain';
+import { useEffect, useRef, useState } from 'react';
+import type { FormEvent } from 'react';
+import { dayGroups, lastFed } from '../../application/meals';
+import type { MealDay } from '../../application/meals';
+import { InvalidInput } from '../../application/pet-service';
+import type { StoredRecord } from '../../application/ports/record-store';
+import { t } from '../../i18n/t';
+import { useSessionStore } from '../../state/session';
+import { Button, Line, Picker, SectionHeader, TextField } from '../../ui';
+import { usePetMeals } from '../log/CareForms';
+import { amountOf, unitName } from '../log/quantity';
+import { listSearch } from '../lists/ShortList';
+import { lastFedText, mealName, mealText } from '../shared/activity-text';
+import { useCanDelete, useHouseholdId } from '../shared/permissions';
+import { useRemoval } from '../shared/removal';
+import { useSaveFailure } from '../shared/save-failure';
+import { useServices } from '../shared/services-context';
+import { useToastStore } from '../shared/toast';
+import { useFocusInvalid } from '../shared/use-focus-invalid';
+import { useNow } from '../shared/use-now';
+import { timeText } from '../shared/when';
+
+/** The time of day of an instant in the account's zone, as a time field holds it ("08:10"). */
+const timeOfDay = (iso: string, tz: string): string =>
+  new Intl.DateTimeFormat('en-GB', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+    timeZone: tz,
+  }).format(Date.parse(iso));
+
+/** What the saved meal reads as in the toast: its food and, when the field was filled, its amount. */
+function savedText(food: string, quantity: string, unit: QuantityUnit): string {
+  const amount = quantity.trim() === '' ? undefined : Number(quantity.trim().replace(',', '.'));
+  return mealText({
+    foodName: food.trim(),
+    ...(amount === undefined || !Number.isFinite(amount)
+      ? {}
+      : { quantity: amount, quantityUnit: unit }),
+  });
+}
+
+/** A meal's food, quantity, unit and time, edited in place (INC-petcare-002 Q4, Q-I, Q-J). */
+function MealEditor({
+  meal,
+  petName,
+  onCancel,
+  onSaved,
+  onDelete,
+}: {
+  meal: StoredRecord;
+  petName: string;
+  onCancel: () => void;
+  onSaved: () => void;
+  onDelete: () => void;
+}) {
+  const { log } = useServices();
+  const householdId = useHouseholdId();
+  const prefs = useSessionStore((s) => s.preferences);
+  const show = useToastStore((s) => s.show);
+  const amount = amountOf(meal.data);
+  const [food, setFood] = useState(String(meal.data.foodName ?? ''));
+  const [quantity, setQuantity] = useState(amount ? String(amount.quantity) : '');
+  const [unit, setUnit] = useState<QuantityUnit>(
+    QUANTITY_UNITS.find((u) => u === amount?.unit) ?? 'g',
+  );
+  const [time, setTime] = useState(timeOfDay(String(meal.data.occurredAt), prefs.timeZone));
+  const [error, setError] = useState<{ field: 'foodName' | 'quantity' } | null>(null);
+  const failure = useSaveFailure();
+  const form = useRef<HTMLFormElement>(null);
+  useFocusInvalid(form, error ?? {});
+  const label = t('feeding.mealEditLabel', {
+    meal: mealText(meal.data),
+    time: timeText(String(meal.data.occurredAt), prefs.timeZone),
+  });
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    failure.clear();
+    setError(null);
+    try {
+      await log.editMeal(householdId, meal, { food, quantity, unit, time }, prefs);
+      show(t('form.saved', { name: savedText(food, quantity, unit) }));
+      onSaved();
+    } catch (err) {
+      if (err instanceof InvalidInput && (err.path === 'foodName' || err.path === 'quantity')) {
+        setError({ field: err.path });
+      } else failure.fail(err);
+    }
+  };
+  return (
+    <li className="presetedit">
+      <form ref={form} aria-label={label} onSubmit={(e) => void save(e)} noValidate>
+        <TextField
+          label={t('log.meal.food')}
+          value={food}
+          onChange={(e) => setFood(e.target.value)}
+          error={error?.field === 'foodName' ? t('log.meal.error', { name: petName }) : undefined}
+        />
+        <div className="row2">
+          <TextField
+            label={t('log.meal.quantity')}
+            type="number"
+            inputMode="decimal"
+            step="any"
+            min="0"
+            value={quantity}
+            onChange={(e) => setQuantity(e.target.value)}
+            error={error?.field === 'quantity' ? t('log.meal.quantityError') : undefined}
+          />
+          <Picker
+            label={t('log.meal.unit')}
+            focusKey="meal-edit-unit"
+            value={unit}
+            onChange={(v) => {
+              if (typeof v === 'string') setUnit(v as QuantityUnit);
+            }}
+            emptyText=""
+            options={QUANTITY_UNITS.map((u) => ({ value: u, label: unitName(u, 2) }))}
+          />
+        </div>
+        <TextField
+          label={t('log.time')}
+          type="time"
+          value={time}
+          onChange={(e) => setTime(e.target.value)}
+        />
+        {failure.view}
+        <div className="row2">
+          <Button type="button" variant="secondary" onClick={onCancel}>
+            {t('ui.cancel')}
+          </Button>
+          <Button type="submit">{t('log.meal.save')}</Button>
+        </div>
+        <Button type="button" variant="danger" onClick={onDelete}>
+          {t('feeding.mealDelete')}
+        </Button>
+      </form>
+    </li>
+  );
+}
+
+const DAY_TITLES: Record<MealDay, 'task.tag.today' | 'list.yesterday'> = {
+  today: 'task.tag.today',
+  yesterday: 'list.yesterday',
+};
+
+/**
+ * Feeding's Last fed line and its meals: today's and yesterday's, newest first, with See all, an
+ * Edit on each meal the user may change and a Delete with Undo inside the editor (INC-petcare-002
+ * Q2, Q3, Q4, Q9, Q10).
+ */
+export function MealsList({ petId, petName }: { petId: string; petName: string }) {
+  const { households } = useServices();
+  const householdId = useHouseholdId();
+  const prefs = useSessionStore((s) => s.preferences);
+  const tz = prefs.timeZone;
+  const userId = useSessionStore((s) => s.user?.id ?? '');
+  const now = useNow();
+  const canDelete = useCanDelete('careLog');
+  const removeMeal = useRemoval();
+  const meals = usePetMeals(householdId, petId);
+  const members = useQuery({
+    queryKey: ['members', householdId],
+    queryFn: () => households.members(householdId),
+    enabled: householdId !== '',
+    retry: false,
+  });
+  const [editing, setEditing] = useState<string | null>(null);
+  const root = useRef<HTMLDivElement>(null);
+  // Where focus goes once the list no longer holds `gone` (Q4-f): a meal's Edit, or Log a meal.
+  const after = useRef<{ gone: string; focus: string | null } | null>(null);
+
+  const who = (id: string) =>
+    id === userId
+      ? t('activity.you')
+      : (members.data?.find((m) => m.userId === id)?.name ?? t('activity.someone'));
+
+  const all = meals.data ?? [];
+  const last = lastFed(all, petId, now);
+  const groups = dayGroups(all, petId, now, tz);
+  const shownMeals = groups.flatMap((g) => g.meals);
+
+  useEffect(() => {
+    const pending = after.current;
+    if (!pending || !meals.data || meals.data.some((m) => m.id === pending.gone)) return;
+    after.current = null;
+    const card = root.current?.closest('[data-area]') ?? root.current;
+    const logMeal = t('feeding.logMealLabel', { name: petName });
+    const target = pending.focus
+      ? root.current?.querySelector<HTMLElement>(`[data-meal-edit="${pending.focus}"]`)
+      : [...(card?.querySelectorAll<HTMLElement>('button') ?? [])].find(
+          (b) => b.getAttribute('aria-label') === logMeal,
+        );
+    target?.focus();
+  }, [meals.data, petName]);
+
+  /** The next editable meal's id after `meal`, else the previous one's, else none (Q4-f). */
+  const neighbour = (meal: StoredRecord): string | null => {
+    const editable = shownMeals.filter((m) => canDelete(m.createdBy));
+    const i = editable.findIndex((m) => m.id === meal.id);
+    return (editable[i + 1] ?? editable[i - 1])?.id ?? null;
+  };
+  const leave = (meal: StoredRecord) => {
+    after.current = { gone: meal.id, focus: neighbour(meal) };
+    setEditing(null);
+  };
+  const remove = async (meal: StoredRecord) => {
+    after.current = { gone: meal.id, focus: neighbour(meal) };
+    if (await removeMeal(meal, mealName(meal.data, tz))) setEditing(null);
+    else after.current = null;
+  };
+
+  return (
+    <div className="mealsec" ref={root}>
+      {meals.data ? (
+        <p className="lastfed">
+          {lastFedText(last, { tz, now, who: last ? who(last.createdBy) : '' })}
+        </p>
+      ) : null}
+      {all.length > 0 ? (
+        <SectionHeader
+          title={t('feeding.meals')}
+          level={3}
+          aside={
+            <Link to="/list" search={listSearch('done', petId)} className="linkbtn">
+              {t('home.seeAll')}
+            </Link>
+          }
+        />
+      ) : null}
+      {groups.map((g) => {
+        const title = `${t(DAY_TITLES[g.day])} ${t('list.groupCount', { total: g.meals.length })}`;
+        return (
+          <section key={g.day} className="mealday">
+            <h4>{title}</h4>
+            <ul aria-label={title}>
+              {g.meals.map((m) => {
+                if (editing === m.id) {
+                  return (
+                    <MealEditor
+                      key={m.id}
+                      meal={m}
+                      petName={petName}
+                      onCancel={() => setEditing(null)}
+                      onSaved={() => leave(m)}
+                      onDelete={() => void remove(m)}
+                    />
+                  );
+                }
+                const at = String(m.data.occurredAt);
+                return (
+                  <Line
+                    key={m.id}
+                    testId="meal-row"
+                    title={mealText(m.data)}
+                    sub={t('activity.sub', { when: timeText(at, tz), who: who(m.createdBy) })}
+                    actions={
+                      canDelete(m.createdBy) ? (
+                        <button
+                          type="button"
+                          className="linkbtn"
+                          data-meal-edit={m.id}
+                          aria-label={t('feeding.mealEditLabel', {
+                            meal: mealText(m.data),
+                            time: timeText(at, tz),
+                          })}
+                          onClick={() => setEditing(m.id)}
+                        >
+                          {t('feeding.edit')}
+                        </button>
+                      ) : null
+                    }
+                  />
+                );
+              })}
+            </ul>
+          </section>
+        );
+      })}
+    </div>
+  );
+}

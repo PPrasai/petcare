@@ -913,7 +913,7 @@ const ROWS: Row[] = [
       rec('mealPreset', 'm1', { petId: PET, foodName: 'Kibble', quantity: 100, quantityUnit: 'g' }),
     ],
     message: 'form.deleteFailed',
-    vars: { name: 'Kibble' },
+    vars: { name: 'the Kibble preset' },
     ui: <MealPresets petId={PET} petName="Momo" />,
     act: () => click('Remove the Kibble preset'),
   }),

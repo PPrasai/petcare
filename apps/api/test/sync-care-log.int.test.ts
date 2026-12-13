@@ -180,4 +180,170 @@ describe('mealPreset', () => {
     expect(updated.status).toBe('applied');
     expect(updated.record?.data).toMatchObject({ quantity: 2.5, quantityUnit: 'pouch' });
   });
+  it('a food-only meal preset round-trips, an amount clears, and half an amount is refused', async () => {
+    const { householdId, refs } = await world.household();
+    const owner = world.people().owner.client;
+    const petId = refs.petId;
+    const create = (fields: Record<string, unknown>, id = uid()) =>
+      pushOne(owner, mutation(householdId, 'mealPreset', 'create', { petId, ...fields }, { id }));
+    const noAmount = (data: Record<string, unknown> | undefined) => {
+      expect(data?.quantity ?? undefined).toBeUndefined();
+      expect(data?.quantityUnit ?? undefined).toBeUndefined();
+    };
+
+    const foodOnly = await create({ foodName: 'Treat' });
+    expect(foodOnly.status).toBe('applied');
+    noAmount(foodOnly.record?.data);
+    for (const half of [{ quantity: 1 }, { quantityUnit: 'cup' }]) {
+      const result = await create({ foodName: 'Half', ...half });
+      expect(result.status, JSON.stringify(half)).toBe('rejected');
+      expect(result.error?.code, JSON.stringify(half)).toBe('invalid');
+    }
+
+    const kibble = uid();
+    const other = uid();
+    await create({ foodName: 'Kibble', quantity: 120, quantityUnit: 'g' }, kibble);
+    await create({ foodName: 'Wet', quantity: 120, quantityUnit: 'g' }, other);
+
+    const cleared = await pushOne(
+      owner,
+      mutation(
+        householdId,
+        'mealPreset',
+        'update',
+        { quantity: null, quantityUnit: null },
+        { id: kibble, baseVersion: 1 },
+      ),
+    );
+    expect(cleared.status).toBe('applied');
+    noAmount(cleared.record?.data);
+
+    const halfClear = await pushOne(
+      owner,
+      mutation(
+        householdId,
+        'mealPreset',
+        'update',
+        { quantity: null },
+        { id: other, baseVersion: 1 },
+      ),
+    );
+    expect(halfClear.status).toBe('rejected');
+    expect(halfClear.error?.code).toBe('invalid');
+
+    const refilled = await pushOne(
+      owner,
+      mutation(
+        householdId,
+        'mealPreset',
+        'update',
+        { quantity: 150, quantityUnit: 'g' },
+        { id: kibble, baseVersion: 2 },
+      ),
+    );
+    expect(refilled.status).toBe('applied');
+
+    const { body } = await pull(world.people().caretaker.client);
+    const presets = new Map(
+      (body.changes as { id: string; type: string; data: Record<string, unknown> }[])
+        .filter((c) => c.type === 'mealPreset')
+        .map((c) => [c.id, c.data]),
+    );
+    expect(presets.get(kibble)).toMatchObject({ quantity: 150, quantityUnit: 'g' });
+    expect(presets.get(other)).toMatchObject({ quantity: 120, quantityUnit: 'g' });
+    noAmount(presets.get(foodOnly.record?.id ?? ''));
+  });
+
+  describe('a concurrent edit of a meal preset amount (I-32)', () => {
+    type Conflict = {
+      field: string;
+      kept_value: unknown;
+      replaced_value: unknown;
+      replaced_by: string;
+      winning_by: string;
+      created_at: Date;
+      reason: string;
+    };
+    const conflictsOf = (id: string) =>
+      world.query<Conflict>('SELECT * FROM conflicts WHERE record_id = $1 ORDER BY field', [id]);
+
+    async function storedAt120g() {
+      const { householdId, refs } = await world.household();
+      const { owner, caretaker } = world.people();
+      const id = uid();
+      await pushOne(
+        owner.client,
+        mutation(
+          householdId,
+          'mealPreset',
+          'create',
+          { petId: refs.petId, foodName: 'Kibble', quantity: 120, quantityUnit: 'g' },
+          { id },
+        ),
+      );
+      return { householdId, owner, caretaker, id };
+    }
+
+    it('I-32: a concurrent edit of a meal preset amount writes a conflict for both halves when the update changed both', async () => {
+      const { householdId, owner, caretaker, id } = await storedAt120g();
+      // B pushes (2, g) from the current base: only the quantity changes.
+      const b = await pushOne(
+        caretaker.client,
+        mutation(
+          householdId,
+          'mealPreset',
+          'update',
+          { quantity: 2, quantityUnit: 'g' },
+          { id, baseVersion: 1 },
+        ),
+      );
+      expect(b.status).toBe('applied');
+      // A pushes (150, cup) from the older base: both halves change.
+      const a = await pushOne(
+        owner.client,
+        mutation(
+          householdId,
+          'mealPreset',
+          'update',
+          { quantity: 150, quantityUnit: 'cup' },
+          { id, baseVersion: 1 },
+        ),
+      );
+      expect(a.status).toBe('merged');
+      expect(a.conflictIds).toHaveLength(2);
+      const rows = await conflictsOf(id);
+      expect(rows.map((r) => r.field)).toEqual(['quantity', 'quantityUnit']);
+      const [quantity, unit] = rows as [Conflict, Conflict];
+      expect(quantity).toMatchObject({
+        kept_value: 150,
+        replaced_value: 2,
+        replaced_by: caretaker.userId,
+        winning_by: owner.userId,
+        reason: 'concurrentFieldEdit',
+      });
+      expect(unit).toMatchObject({
+        kept_value: 'cup',
+        replaced_value: 'g',
+        replaced_by: quantity.replaced_by,
+        winning_by: quantity.winning_by,
+        reason: 'concurrentFieldEdit',
+      });
+      expect(unit.created_at.getTime()).toBe(quantity.created_at.getTime());
+    });
+
+    it('control: one half changed by both writers gives one conflict only', async () => {
+      const { householdId, owner, caretaker, id } = await storedAt120g();
+      await pushOne(
+        caretaker.client,
+        mutation(householdId, 'mealPreset', 'update', { quantity: 2 }, { id, baseVersion: 1 }),
+      );
+      const a = await pushOne(
+        owner.client,
+        mutation(householdId, 'mealPreset', 'update', { quantity: 150 }, { id, baseVersion: 1 }),
+      );
+      expect(a.conflictIds).toHaveLength(1);
+      const rows = await conflictsOf(id);
+      expect(rows.map((r) => r.field)).toEqual(['quantity']);
+    });
+  });
 });

@@ -11,7 +11,13 @@ const files = readdirSync(dir)
 const metaDir = join(dir, 'meta');
 
 interface Snapshot {
-  tables: Record<string, { checkConstraints?: Record<string, { value: string }> }>;
+  tables: Record<
+    string,
+    {
+      columns?: Record<string, { notNull?: boolean }>;
+      checkConstraints?: Record<string, { value: string }>;
+    }
+  >;
 }
 const journalTags: string[] = (
   JSON.parse(readFileSync(join(metaDir, '_journal.json'), 'utf8')) as {
@@ -35,6 +41,37 @@ const inList = (expr: string) => {
   return { table, column, values: [...list.matchAll(/'([^']*)'/g)].map((v) => v[1] ?? '') };
 };
 
+const DROP_NOT_NULL = /ALTER TABLE "(\w+)" ALTER COLUMN "(\w+)" DROP NOT NULL;/g;
+const PAIR_CHECK =
+  /ALTER TABLE "(\w+)" ADD CONSTRAINT "(\w+)" CHECK \(\("(\w+)"\."(\w+)" IS NULL\) = \("(\w+)"\."(\w+)" IS NULL\)\);/g;
+
+/**
+ * I-20 second exception (v0.10.0): each `DROP NOT NULL` needs exactly one pair CHECK in the same file,
+ * on the same table, over the two columns `a` and `b`; both are dropped, and the previous snapshot
+ * shows both `notNull: true`. Returns the reasons it fails.
+ */
+function dropNotNullViolations(sql: string, previous: Snapshot | null): string[] {
+  const drops = [...sql.matchAll(DROP_NOT_NULL)] as unknown as [string, string, string][];
+  if (drops.length === 0) return [];
+  const bad: string[] = [];
+  const checks = [...sql.matchAll(PAIR_CHECK)] as unknown as string[][];
+  if (checks.length !== 1) return ['DROP NOT NULL without exactly one pair CHECK in the same file'];
+  const [, table = '', , t1 = '', a = '', t2 = '', b = ''] = checks[0] ?? [];
+  if (t1 !== table || t2 !== table) bad.push('the pair CHECK is on another table');
+  const dropped = new Set(drops.filter((d) => d[1] === table).map((d) => d[2]));
+  if (drops.some((d) => d[1] !== table)) bad.push('DROP NOT NULL on a table other than the pair');
+  if (!dropped.has(a) || !dropped.has(b) || a === b) {
+    bad.push('both columns of the pair must lose NOT NULL');
+  }
+  if ([...dropped].some((c) => c !== a && c !== b)) bad.push('DROP NOT NULL on a non-pair column');
+  for (const c of [a, b]) {
+    if (previous?.tables[`public.${table}`]?.columns?.[c]?.notNull !== true) {
+      bad.push(`${c} is not NOT NULL in the previous snapshot`);
+    }
+  }
+  return bad;
+}
+
 /**
  * I-20 with its v0.8.0 exception: no DROP, ALTER ... TYPE, SET NOT NULL, UPDATE, DELETE or INSERT,
  * except `DROP CONSTRAINT c` of an `IN`-list CHECK that the same file re-adds once, on the same
@@ -46,7 +83,10 @@ function i20Violations(sql: string, previous: Snapshot | null): string[] {
   if (/SET\s+NOT\s+NULL/i.test(sql)) bad.push('SET NOT NULL');
   if (/^\s*(UPDATE|DELETE|INSERT)\b/im.test(sql)) bad.push('UPDATE, DELETE or INSERT');
   const constraintDrops = [...sql.matchAll(/ALTER TABLE "(\w+)" DROP CONSTRAINT "(\w+)";/g)];
-  const rest = sql.replace(/ALTER TABLE "\w+" DROP CONSTRAINT "\w+";/g, '');
+  const rest = sql
+    .replace(/ALTER TABLE "\w+" DROP CONSTRAINT "\w+";/g, '')
+    .replace(DROP_NOT_NULL, '');
+  bad.push(...dropNotNullViolations(sql, previous));
   if (/\bDROP\b/i.test(rest)) bad.push('DROP other than a CHECK constraint');
   for (const [, table, name] of constraintDrops as unknown as [string, string, string][]) {
     const old = previous?.tables[`public.${table}`]?.checkConstraints?.[name]?.value;
@@ -76,8 +116,8 @@ const read = (prefix: string) => {
 };
 
 describe('migrations from 0002 on are expand-only (I-20)', () => {
-  it('includes 0002 to 0008', () => {
-    for (const prefix of ['0002_', '0003_', '0004_', '0005_', '0006_', '0007_', '0008_']) {
+  it('includes 0002 to 0009', () => {
+    for (const prefix of ['0002_', '0003_', '0004_', '0005_', '0006_', '0007_', '0008_', '0009_']) {
       expect(
         files.some((f) => f.startsWith(prefix)),
         prefix,
@@ -124,6 +164,33 @@ describe('migrations from 0002 on are expand-only (I-20)', () => {
       ['an UPDATE', `${ok}\nUPDATE "t" SET "col" = 'c';`],
     ])('%s', (_name, sql) => {
       expect(i20Violations(sql, prev)).not.toEqual([]);
+    });
+  });
+
+  describe('the I-20 second exception (DROP NOT NULL of an amount pair) rejects each way to fail', () => {
+    const col = (notNull: boolean) => ({ notNull });
+    const prevPair: Snapshot = {
+      tables: { 'public.m': { columns: { q: col(true), u: col(true) } } },
+    };
+    const dq = 'ALTER TABLE "m" ALTER COLUMN "q" DROP NOT NULL;\n';
+    const du = 'ALTER TABLE "m" ALTER COLUMN "u" DROP NOT NULL;\n';
+    const pair = (t = 'm') =>
+      `ALTER TABLE "${t}" ADD CONSTRAINT "m_pair" CHECK (("${t}"."q" IS NULL) = ("${t}"."u" IS NULL));`;
+    it('accepts both columns dropped with the pair CHECK (control)', () => {
+      expect(i20Violations(dq + du + pair(), prevPair)).toEqual([]);
+    });
+    it.each([
+      ['a DROP NOT NULL alone', dq],
+      ['a pair CHECK on another table', dq + du + pair('other')],
+      ['one column of the pair left NOT NULL', dq + pair()],
+    ])('%s', (_name, sql) => {
+      expect(i20Violations(sql, prevPair)).not.toEqual([]);
+    });
+    it('a pair whose previous snapshot has one column already nullable', () => {
+      const prev: Snapshot = {
+        tables: { 'public.m': { columns: { q: col(true), u: col(false) } } },
+      };
+      expect(i20Violations(dq + du + pair(), prev)).not.toEqual([]);
     });
   });
 
@@ -178,6 +245,17 @@ describe('migrations from 0002 on are expand-only (I-20)', () => {
       `ALTER TABLE "user_preferences" ADD CONSTRAINT "user_preferences_theme_check" CHECK ("user_preferences"."theme" IN ('time','system','light','dawn','dusk','dark'));`,
     );
     expect(sql.match(/DROP/g)).toHaveLength(1);
+    expect(sql.match(/ALTER TABLE/g)).toHaveLength(3);
+    expect(sql).not.toMatch(/^\s*(UPDATE|DELETE|INSERT)\b/im);
+  });
+
+  it('0009 drops NOT NULL from the meal preset amount pair under the I-20 second exception', () => {
+    const sql = read('0009_');
+    expect(sql).toContain('ALTER TABLE "meal_presets" ALTER COLUMN "quantity" DROP NOT NULL;');
+    expect(sql).toContain('ALTER TABLE "meal_presets" ALTER COLUMN "quantity_unit" DROP NOT NULL;');
+    expect(sql).toContain(
+      'ALTER TABLE "meal_presets" ADD CONSTRAINT "meal_presets_amount_pair" CHECK (("meal_presets"."quantity" IS NULL) = ("meal_presets"."quantity_unit" IS NULL));',
+    );
     expect(sql.match(/ALTER TABLE/g)).toHaveLength(3);
     expect(sql).not.toMatch(/^\s*(UPDATE|DELETE|INSERT)\b/im);
   });

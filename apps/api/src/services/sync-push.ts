@@ -7,7 +7,7 @@ import {
   toEnvelope,
   typesWithPetId,
 } from '../repositories';
-import type { Repositories, Role } from '../repositories';
+import type { ConflictRow, Repositories, Role } from '../repositories';
 import { checkReferences } from './sync-references';
 import {
   MAX_FIELDS_BYTES,
@@ -215,6 +215,7 @@ export function createPushProcessor(deps: SyncServiceDeps) {
 
     const since = await tx.sync.changesAfter(m.id, baseVersion);
     const conflictIds: string[] = [];
+    const conflictByKey = new Map<string, ConflictRow>();
     for (const key of changedKeys) {
       const lastSetter = since.find(
         (c) => c.changedFields.includes(key) || c.changedFields.includes('*'),
@@ -234,6 +235,35 @@ export function createPushProcessor(deps: SyncServiceDeps) {
       );
       pending.conflicts.push(conflict);
       conflictIds.push(conflict.id);
+      conflictByKey.set(key, conflict);
+    }
+    // CON-petcare-003 2.2 "Restoring a conflict keeps the pair": a conflict on one half of a meal
+    // preset amount, from an update that changed both halves, gets a twin on the other half, with
+    // the same actors and the same createdAt, so the client can match them.
+    if (m.type === 'mealPreset') {
+      for (const [one, other] of [
+        ['quantity', 'quantityUnit'],
+        ['quantityUnit', 'quantity'],
+      ] as const) {
+        const first = conflictByKey.get(one);
+        const otherColumn = columns[other];
+        if (!first || conflictByKey.has(other) || !changedKeys.includes(other)) continue;
+        const twin = newConflict(
+          ids,
+          m,
+          existing.householdId,
+          other,
+          m.fields[other],
+          otherColumn ? fromColumnValue(otherColumn, existing[other] ?? null) : null,
+          first.replacedBy,
+          first.winningBy,
+          'concurrentFieldEdit',
+        );
+        twin.createdAt = first.createdAt;
+        pending.conflicts.push(twin);
+        conflictIds.push(twin.id);
+        conflictByKey.set(other, twin);
+      }
     }
 
     const row = await tx.records.update(m.type, m.id, {

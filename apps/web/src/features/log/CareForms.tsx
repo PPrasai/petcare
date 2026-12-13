@@ -1,4 +1,4 @@
-import { instantToLocalDate, QUANTITY_UNITS } from '@petcare/domain';
+import { instantToLocalDate, localToInstant, QUANTITY_UNITS } from '@petcare/domain';
 import type { QuantityUnit } from '@petcare/domain';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState } from 'react';
@@ -11,6 +11,7 @@ import {
 } from '../../application/log-service';
 import type { GroomingTask } from '../../application/log-service';
 import { addDays, courseEnded } from '../../application/health-logic';
+import { findRepeat, lastFed, tickedPreset } from '../../application/meals';
 import { InvalidInput } from '../../application/pet-service';
 import type { StoredRecord } from '../../application/ports/record-store';
 import { t } from '../../i18n/t';
@@ -24,7 +25,10 @@ import { useSaveFailure } from '../shared/save-failure';
 import { useFocusInvalid } from '../shared/use-focus-invalid';
 import { undoAction } from '../shared/undo-action';
 import { useServices } from '../shared/services-context';
-import { amountText, rememberUnit, rememberedUnit, unitName } from './quantity';
+import { useNow } from '../shared/use-now';
+import { timeText } from '../shared/when';
+import { lastFedText } from '../shared/activity-text';
+import { amountTextOf, rememberUnit, rememberedUnit, unitName } from './quantity';
 
 /** Everything a form needs from the sheet around it. */
 export interface CareFormProps {
@@ -78,18 +82,39 @@ function againNote(days: number | null, tz: string, now: Date): string {
   });
 }
 
-export function MealForm({ petId, petName, done }: CareFormProps) {
+/** What a repeat ask holds: the meal that triggers it and the write to run on "Log another". */
+interface RepeatAsk {
+  existing: StoredRecord;
+  run: () => Promise<void>;
+}
+
+/** A pet's live meals, newest first: Last fed, the check mark and the repeat ask (INC-petcare-002 Q2); Feeding reads the same query. */
+export function usePetMeals(householdId: string, petId: string) {
   const { log } = useServices();
+  return useQuery({
+    queryKey: ['careLog', householdId, 'meals', petId],
+    queryFn: () => log.meals(householdId, petId),
+    enabled: householdId !== '',
+  });
+}
+
+export function MealForm({ petId, petName, done }: CareFormProps) {
+  const { log, households } = useServices();
   const householdId = useHouseholdId();
   const prefs = useSessionStore((s) => s.preferences);
+  const tz = prefs.timeZone;
   const userId = useSessionStore((s) => s.user?.id ?? '');
+  const now = useNow();
   const [food, setFood] = useState('');
   const [quantity, setQuantity] = useState('');
   const [unit, setUnit] = useState<QuantityUnit>(() => rememberedUnit(userId));
   const [time, setTime] = useState('');
   const [savePreset, setSavePreset] = useState(true);
   const [error, setError] = useState<{ field: 'food' | 'quantity'; message: string } | null>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [ask, setAsk] = useState<RepeatAsk | null>(null);
   const form = useRef<HTMLFormElement>(null);
+  const askOrigin = useRef<Element | null>(null);
   useFocusInvalid(form, error ?? NO_ERRORS);
   const failure = useSaveFailure();
   const presets = useQuery({
@@ -97,7 +122,34 @@ export function MealForm({ petId, petName, done }: CareFormProps) {
     queryFn: () => log.presets(householdId, petId),
     enabled: householdId !== '',
   });
-  const shown = (presets.data ?? []).slice(0, PRESETS_SHOWN);
+  const meals = usePetMeals(householdId, petId);
+  const members = useQuery({
+    queryKey: ['members', householdId],
+    queryFn: () => households.members(householdId),
+    enabled: householdId !== '',
+    retry: false,
+  });
+  const who = (id: string) =>
+    id === userId
+      ? t('activity.you')
+      : (members.data?.find((m) => m.userId === id)?.name ?? t('activity.someone'));
+
+  const allPresets = presets.data ?? [];
+  const shown = expanded ? allPresets : allPresets.slice(0, PRESETS_SHOWN);
+  const hidden = allPresets.length - shown.length;
+  const allMeals = meals.data ?? [];
+  const last = lastFed(allMeals, petId, now);
+  const ticked = tickedPreset(allPresets, allMeals, petId, now, tz);
+
+  // "More presets" removes its own button, so focus goes to the first preset it revealed (Q1 c).
+  useEffect(() => {
+    if (!expanded) return;
+    const buttons = form.current?.querySelectorAll<HTMLElement>('[data-testid="meal-preset"]');
+    buttons?.[PRESETS_SHOWN]?.focus();
+  }, [expanded]);
+  useEffect(() => {
+    if (ask) form.current?.querySelector<HTMLElement>('.repeatask button')?.focus();
+  }, [ask]);
 
   const finish = (message: string, written: StoredRecord[]) =>
     done(
@@ -105,64 +157,123 @@ export function MealForm({ petId, petName, done }: CareFormProps) {
       undoAction(() => log.undo(written)),
     );
 
-  const tap = async (preset: StoredRecord) => {
-    failure.clear();
-    try {
-      const written = await log.mealFromPreset(householdId, preset, new Date());
-      const amount = amountText(Number(preset.data.quantity), String(preset.data.quantityUnit));
-      finish(
-        t('log.meal.presetToast', { food: String(preset.data.foodName), amount, name: petName }),
-        written,
-      );
-    } catch (e) {
-      failure.fail(e);
+  /** Runs `run` at once, or asks first when the pet had the same food logged within 30 minutes (Q2 c). */
+  const guard = (foodName: string, at: Date, run: () => Promise<void>) => {
+    const existing = findRepeat(allMeals, petId, foodName, at);
+    if (!existing) {
+      setAsk(null);
+      void run();
+      return;
     }
+    askOrigin.current = document.activeElement;
+    setAsk({ existing, run });
+  };
+  const cancelAsk = () => {
+    setAsk(null);
+    const origin = askOrigin.current;
+    if (origin instanceof HTMLElement && origin.isConnected) origin.focus();
+  };
+  const edited = () => setAsk(null);
+
+  const tap = (preset: StoredRecord) => {
+    failure.clear();
+    const at = new Date();
+    guard(String(preset.data.foodName), at, async () => {
+      try {
+        const written = await log.mealFromPreset(householdId, preset, at);
+        const amount = amountTextOf(preset.data);
+        const params = { food: String(preset.data.foodName), name: petName };
+        finish(
+          amount === undefined
+            ? t('log.meal.presetToastFood', params)
+            : t('log.meal.presetToast', { ...params, amount }),
+          written,
+        );
+      } catch (e) {
+        failure.fail(e);
+      }
+    });
   };
 
-  const save = async (event: FormEvent) => {
+  const save = (event: FormEvent) => {
     event.preventDefault();
     failure.clear();
-    try {
-      const written = await log.meal(
-        householdId,
-        { petId, food, quantity, unit, time, savePreset },
-        prefs,
-        new Date(),
-      );
-      rememberUnit(userId, unit);
-      finish(t('log.meal.toast', { name: petName }), written);
-    } catch (e) {
-      if (!(e instanceof InvalidInput)) {
-        failure.fail(e);
-        return;
+    const at = new Date();
+    const when = time === '' ? at : localToInstant(instantToLocalDate(at.getTime(), tz), time, tz);
+    const run = async () => {
+      try {
+        const result = await log.meal(
+          householdId,
+          { petId, food, quantity, unit, time, savePreset },
+          prefs,
+          at,
+        );
+        rememberUnit(userId, unit);
+        finish(
+          t(result.presetSaved ? 'log.meal.toastPreset' : 'log.meal.toast', { name: petName }),
+          result.records,
+        );
+      } catch (e) {
+        setAsk(null);
+        if (!(e instanceof InvalidInput)) {
+          failure.fail(e);
+          return;
+        }
+        setError(
+          e.path === 'quantity'
+            ? { field: 'quantity', message: t('log.meal.quantityError') }
+            : { field: 'food', message: t('log.meal.error', { name: petName }) },
+        );
       }
-      setError(
-        e.path === 'quantity'
-          ? { field: 'quantity', message: t('log.meal.quantityError') }
-          : { field: 'food', message: t('log.meal.error', { name: petName }) },
-      );
+    };
+    // An input the save would refuse shows its message first; the ask is for a meal that would be written.
+    const q = quantity.trim();
+    if (food.trim() === '' || (q !== '' && !(Number(q) > 0))) {
+      setAsk(null);
+      void run();
+      return;
     }
+    guard(food, when, run);
   };
 
   return (
-    <form ref={form} onSubmit={(e) => void save(e)} className="stack" style={{ gap: 14 }}>
+    <form ref={form} onSubmit={save} className="stack" style={{ gap: 14 }}>
+      {meals.data ? (
+        <p className="lastfed">
+          {lastFedText(last, { tz, now, who: last ? who(last.createdBy) : '' })}
+        </p>
+      ) : null}
       {shown.length > 0 ? (
         <>
           <div className="fld">
             <span className="label">{t('log.meal.quick')}</span>
             <div className="presets">
-              {shown.map((p) => (
+              {shown.map((p) => {
+                const amount = amountTextOf(p.data);
+                const isTicked = ticked?.id === p.id;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    className={isTicked ? 'preset ticked' : 'preset'}
+                    data-testid="meal-preset"
+                    onClick={() => tap(p)}
+                  >
+                    <b>{String(p.data.foodName)}</b>
+                    {amount === undefined ? null : <span>{amount}</span>}
+                    {isTicked ? <span className="vh">{t('log.meal.lastToday')}</span> : null}
+                  </button>
+                );
+              })}
+              {hidden > 0 ? (
                 <button
-                  key={p.id}
                   type="button"
-                  className="preset"
-                  data-testid="meal-preset"
-                  onClick={() => void tap(p)}
+                  className="linkbtn moresets"
+                  onClick={() => setExpanded(true)}
                 >
-                  <b>{String(p.data.foodName)}</b>
-                  <span>{amountText(Number(p.data.quantity), String(p.data.quantityUnit))}</span>
+                  {t('log.meal.morePresets', { rest: hidden })}
                 </button>
-              ))}
+              ) : null}
             </div>
           </div>
           <span className="label">{t('log.meal.other')}</span>
@@ -173,7 +284,10 @@ export function MealForm({ petId, petName, done }: CareFormProps) {
         autoComplete="off"
         placeholder={t('log.meal.foodPlaceholder', { name: petName })}
         value={food}
-        onChange={(e) => setFood(e.target.value)}
+        onChange={(e) => {
+          edited();
+          setFood(e.target.value);
+        }}
         error={error?.field === 'food' ? error.message : undefined}
       />
       <div className="row2">
@@ -185,7 +299,10 @@ export function MealForm({ petId, petName, done }: CareFormProps) {
           min="0"
           placeholder={t('log.meal.quantityPlaceholder')}
           value={quantity}
-          onChange={(e) => setQuantity(e.target.value)}
+          onChange={(e) => {
+            edited();
+            setQuantity(e.target.value);
+          }}
           error={error?.field === 'quantity' ? error.message : undefined}
         />
         <Picker
@@ -203,7 +320,10 @@ export function MealForm({ petId, petName, done }: CareFormProps) {
         label={t('log.time')}
         type="time"
         value={time}
-        onChange={(e) => setTime(e.target.value)}
+        onChange={(e) => {
+          edited();
+          setTime(e.target.value);
+        }}
       />
       <Chip
         pressed={savePreset}
@@ -213,6 +333,24 @@ export function MealForm({ petId, petName, done }: CareFormProps) {
         {t('log.meal.savePreset')}
       </Chip>
       {failure.view}
+      {ask ? (
+        <div className="repeatask" role="group" aria-label={t('log.meal.logAnother')}>
+          <p>
+            {t(ask.existing.createdBy === userId ? 'log.meal.repeatYou' : 'log.meal.repeatOther', {
+              who: who(ask.existing.createdBy),
+              food: String(ask.existing.data.foodName ?? ''),
+              name: petName,
+              time: timeText(String(ask.existing.data.occurredAt ?? ''), tz),
+            })}
+          </p>
+          <div className="repeatbtns">
+            <Button onClick={() => void ask.run()}>{t('log.meal.logAnother')}</Button>
+            <Button variant="secondary" onClick={cancelAsk}>
+              {t('ui.cancel')}
+            </Button>
+          </div>
+        </div>
+      ) : null}
       <Button type="submit">{t('log.meal.save')}</Button>
     </form>
   );

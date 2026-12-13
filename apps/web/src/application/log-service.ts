@@ -9,12 +9,14 @@ import type { DocumentService } from './document-service';
 import type { ExpenseService } from './expense-service';
 import { addDays } from './health-logic';
 import type { HealthService } from './health-service';
+import { amountOf, liveMeals, sameCombination } from './meals';
 import { matchMedicationTask } from './medication-match';
 import type { MeasurementService } from './measurement-service';
 import { InvalidInput } from './pet-service';
 import type { FileGateway } from './ports/file-gateway';
 import type { ImageReducer } from './ports/image-reducer';
-import type { NewRecord, RecordStore, StoredRecord } from './ports/record-store';
+import type { NewRecord, RecordStore, StoredRecord, WriteOp } from './ports/record-store';
+import { changedFields, checkRecord } from './record-checks';
 import type { TodayItem } from './today';
 import type { TodayService } from './today-service';
 
@@ -39,7 +41,7 @@ export const GROOMING_TASKS = ['bath', 'brushing', 'nailTrim', 'haircut', 'teeth
 export type GroomingTask = (typeof GROOMING_TASKS)[number];
 /** "Remind me again" choices, in days. */
 export const AGAIN_DAYS = [1, 7, 14, 30, 90] as const;
-/** How many presets the meal form shows: the most recently updated ones. */
+/** How many presets the meal form shows first: the most recently updated ones (the rest sit behind "More presets"). */
 export const PRESETS_SHOWN = 4;
 
 /** The expense categories offered as chips on the sheet; the Expenses page has all nine. */
@@ -53,10 +55,42 @@ export const LOG_EXPENSE_MORE = [
   'other',
 ] as const;
 
+/** An identical preset exists already (Q1 e): the field message "This preset already exists". */
+export class PresetExists extends InvalidInput {
+  constructor() {
+    super('foodName');
+    this.name = 'PresetExists';
+  }
+}
+
+/** A meal's or preset's amount as typed: empty is no amount, else a number above zero. */
+function parseAmount(raw: string): number | undefined {
+  const text = raw.trim();
+  if (text === '') return undefined;
+  const quantity = Number(text.replace(',', '.'));
+  if (!(Number.isFinite(quantity) && quantity > 0)) throw new InvalidInput('quantity');
+  return quantity;
+}
+
 type LogPrefs = Pick<
   Preferences,
   'weightUnit' | 'lengthUnit' | 'temperatureUnit' | 'timeZone' | 'currency'
 >;
+
+const mealFields = (food: string, quantity: number | undefined, unit: QuantityUnit) => ({
+  foodName: food,
+  ...(quantity === undefined ? {} : { quantity, quantityUnit: unit }),
+});
+
+const presetData = (
+  petId: string,
+  food: string,
+  quantity: number | undefined,
+  unit: QuantityUnit,
+) => ({
+  petId,
+  ...mealFields(food, quantity, unit),
+});
 
 /** One-step logging for the Log sheet. It writes the same records as the full forms do. */
 export class LogService {
@@ -77,6 +111,11 @@ export class LogService {
     return rows
       .filter((r) => r.deletedAt === null && r.data.petId === petId)
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.id.localeCompare(a.id));
+  }
+
+  /** A pet's live meals (careLog kind meal) of every member, newest first (Last fed, Feeding's list). */
+  async meals(householdId: string, petId: string): Promise<StoredRecord[]> {
+    return liveMeals(await this.records.list('careLog', householdId), petId);
   }
 
   /** The live records that make up activity: logs, completions, notes and what they refer to. */
@@ -111,27 +150,58 @@ export class LogService {
     return this.records.remove('mealPreset', id);
   }
 
-  /** Changes a preset's food, quantity and unit (DIS-petcare-009). */
+  /**
+   * Changes a preset's food, quantity and unit (DIS-petcare-009). An empty quantity clears the
+   * amount: both it and the unit go (sent as `null`). The pair is one merge unit (CON-003 2.2,
+   * I-32): whenever one of the two changes, the update holds both.
+   */
   async updatePreset(
     id: string,
     input: { food: string; quantity: string; unit: QuantityUnit },
   ): Promise<StoredRecord> {
     const food = input.food.trim();
     if (food === '') throw new InvalidInput('foodName');
-    const quantity = Number(input.quantity.trim().replace(',', '.'));
-    if (input.quantity.trim() === '' || !(Number.isFinite(quantity) && quantity > 0)) {
-      throw new InvalidInput('quantity');
-    }
-    return this.records.update('mealPreset', id, {
+    const quantity = parseAmount(input.quantity);
+    const current = await this.records.get('mealPreset', id);
+    if (!current || current.deletedAt !== null) throw new InvalidInput('id');
+    const next: Record<string, unknown> = {
       foodName: food,
-      quantity,
-      quantityUnit: input.unit,
-    });
+      ...(quantity === undefined ? {} : { quantity, quantityUnit: input.unit }),
+    };
+    checkRecord('mealPreset', { ...current.data, ...next });
+    const fields = changedFields(current.data, next, ['foodName', 'quantity', 'quantityUnit']);
+    if ('quantity' in fields || 'quantityUnit' in fields) {
+      fields.quantity = next.quantity ?? null;
+      fields.quantityUnit = next.quantityUnit ?? null;
+    }
+    if (Object.keys(fields).length === 0) return current;
+    return this.records.update('mealPreset', id, fields);
   }
 
   /**
-   * A meal with an optional quantity and time. With `savePreset`, a quantity and no identical
-   * preset yet, the meal is also remembered as a preset (both written together).
+   * Adds a preset on its own (Q1 b). The quantity may be empty: a food-only preset. Throws
+   * `PresetExists` when an identical one exists (Q1 e), `InvalidInput` for a bad field.
+   */
+  async addPreset(
+    householdId: string,
+    input: { petId: string; food: string; quantity: string; unit: QuantityUnit },
+  ): Promise<StoredRecord> {
+    const food = input.food.trim();
+    if (food === '') throw new InvalidInput('foodName');
+    const quantity = parseAmount(input.quantity);
+    const data = presetData(input.petId, food, quantity, input.unit);
+    if ((await this.presets(householdId, input.petId)).some((p) => sameCombination(p.data, data))) {
+      throw new PresetExists();
+    }
+    const [saved] = await this.write(householdId, [{ type: 'mealPreset', data }]);
+    if (!saved) throw new Error('preset was not written');
+    return saved;
+  }
+
+  /**
+   * A meal with an optional quantity and time. With `savePreset` and no identical preset yet, the
+   * meal is also remembered as a preset, with its amount or food only (both written together).
+   * `presetSaved` says whether a preset was written (the toast, Q1-t).
    */
   async meal(
     householdId: string,
@@ -146,14 +216,10 @@ export class LogService {
     },
     prefs: Pick<Preferences, 'timeZone'>,
     now: Date,
-  ): Promise<StoredRecord[]> {
+  ): Promise<{ records: StoredRecord[]; presetSaved: boolean }> {
     const food = input.food.trim();
     if (food === '') throw new InvalidInput('foodName');
-    const raw = input.quantity.trim();
-    const quantity = raw === '' ? undefined : Number(raw.replace(',', '.'));
-    if (quantity !== undefined && !(Number.isFinite(quantity) && quantity > 0)) {
-      throw new InvalidInput('quantity');
-    }
+    const quantity = parseAmount(input.quantity);
     const items: NewRecord[] = [
       {
         type: 'careLog',
@@ -161,31 +227,27 @@ export class LogService {
           kind: 'meal',
           petId: input.petId,
           occurredAt: this.occurredAt(input.time, prefs.timeZone, now),
-          foodName: food,
-          ...(quantity === undefined ? {} : { quantity, quantityUnit: input.unit }),
+          ...mealFields(food, quantity, input.unit),
         },
       },
     ];
-    if (input.savePreset && quantity !== undefined) {
-      const same = (await this.presets(householdId, input.petId)).some(
-        (p) =>
-          p.data.foodName === food &&
-          p.data.quantity === quantity &&
-          p.data.quantityUnit === input.unit,
+    if (input.savePreset) {
+      const data = presetData(input.petId, food, quantity, input.unit);
+      const same = (await this.presets(householdId, input.petId)).some((p) =>
+        sameCombination(p.data, data),
       );
-      if (!same) {
-        items.push({
-          type: 'mealPreset',
-          data: { petId: input.petId, foodName: food, quantity, quantityUnit: input.unit },
-        });
-      }
+      if (!same) items.push({ type: 'mealPreset', data });
     }
-    return this.write(householdId, items);
+    return {
+      records: await this.write(householdId, items),
+      presetSaved: items.length > 1,
+    };
   }
 
   /** One tap on a preset logs that meal now. */
   mealFromPreset(householdId: string, preset: StoredRecord, now: Date): Promise<StoredRecord[]> {
     const d = preset.data;
+    const amount = amountOf(d);
     return this.write(householdId, [
       {
         type: 'careLog',
@@ -194,11 +256,50 @@ export class LogService {
           petId: d.petId,
           occurredAt: now.toISOString(),
           foodName: d.foodName,
-          quantity: d.quantity,
-          quantityUnit: d.quantityUnit,
+          ...(amount ? { quantity: amount.quantity, quantityUnit: amount.unit } : {}),
         },
       },
     ]);
+  }
+
+  /**
+   * Edits a meal (Q4). A careLog cannot be updated (CON-003 2.2, I-15), so the edit is a
+   * replacement in one local transaction: the new meal is created first, then the old one is
+   * deleted. The new meal keeps the old one's local date; `time` (HH:MM) changes the time of day
+   * (empty keeps it). Returns the new meal's id.
+   */
+  async editMeal(
+    householdId: string,
+    old: StoredRecord,
+    input: { food: string; quantity: string; unit: QuantityUnit; time: string },
+    prefs: Pick<Preferences, 'timeZone'>,
+  ): Promise<string> {
+    if (old.type !== 'careLog' || old.deletedAt !== null || old.data.kind !== 'meal') {
+      throw new InvalidInput('id');
+    }
+    const food = input.food.trim();
+    if (food === '') throw new InvalidInput('foodName');
+    const quantity = parseAmount(input.quantity);
+    const tz = prefs.timeZone;
+    const was = String(old.data.occurredAt);
+    const occurredAt =
+      input.time === ''
+        ? was
+        : localToInstant(instantToLocalDate(Date.parse(was), tz), input.time, tz).toISOString();
+    const data = {
+      kind: 'meal',
+      petId: old.data.petId,
+      occurredAt,
+      ...mealFields(food, quantity, input.unit),
+    };
+    checkRecord('careLog', data);
+    const ops: WriteOp[] = [
+      { op: 'create', type: 'careLog', data },
+      { op: 'delete', type: 'careLog', id: old.id },
+    ];
+    const [id] = await this.records.writeMany(householdId, ops);
+    if (!id) throw new Error('meal was not written');
+    return id;
   }
 
   walk(householdId: string, petId: string, minutes: number, now: Date): Promise<StoredRecord[]> {

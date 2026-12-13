@@ -1,4 +1,4 @@
--- PetCare Postgres schema (CON-petcare-003 v0.8.0, normative; supersedes CON-petcare-002, expand-only deltas; v0.2.0 adds the DIS-petcare-010 emergency link, scans and replies; v0.3.0 adds the DIS-petcare-013 message board; v0.4.0 adds DIS-petcare-015 seen times; v0.5.0 adds DIS-petcare-016 health links and the passed-away date; v0.7.0 adds the medication link lists; v0.8.0 widens the theme preference). Target: PostgreSQL 17, database "petcare".
+-- PetCare Postgres schema (CON-petcare-003 v0.10.0, normative; supersedes CON-petcare-002, expand-only deltas; v0.2.0 adds the DIS-petcare-010 emergency link, scans and replies; v0.3.0 adds the DIS-petcare-013 message board; v0.4.0 adds DIS-petcare-015 seen times; v0.5.0 adds DIS-petcare-016 health links and the passed-away date; v0.7.0 adds the medication link lists; v0.8.0 widens the theme preference; v0.10.0 makes a meal preset's amount optional, both or neither). Target: PostgreSQL 17, database "petcare".
 -- Implementation expresses this in Drizzle (apps/api/src/db/schema/*.ts); the generated migration must produce
 -- an equivalent schema (checked by the schema-diff test, SPEC §5). Better Auth's own tables (user, session,
 -- account, verification) are created by its Drizzle adapter schema and are NOT redefined here; "user".id is text.
@@ -221,7 +221,8 @@ CREATE TABLE meal_presets (
   id uuid PRIMARY KEY, household_id uuid NOT NULL REFERENCES households(id) ON DELETE CASCADE,
   version integer NOT NULL CHECK (version >= 1), created_at timestamptz NOT NULL, created_by text NOT NULL,
   updated_at timestamptz NOT NULL, updated_by text NOT NULL, deleted_at timestamptz,
-  pet_id uuid NOT NULL, food_name text NOT NULL, quantity numeric(12,4) NOT NULL CHECK (quantity > 0), quantity_unit text NOT NULL
+  pet_id uuid NOT NULL, food_name text NOT NULL, quantity numeric(12,4) CHECK (quantity > 0), quantity_unit text,
+  CONSTRAINT meal_presets_amount_pair CHECK ((quantity IS NULL) = (quantity_unit IS NULL))
 );
 CREATE INDEX meal_presets_pet_idx ON meal_presets (pet_id);
 
