@@ -785,3 +785,70 @@ describe('panelSpot (the panel lies inside the viewport from 860 px)', () => {
     }
   });
 });
+
+describe('Picker exit hold (SPEC-petcare-003 5.12.2, F-03)', () => {
+  const never = () => new Promise<void>(() => undefined);
+  const fake = (finished: Promise<unknown>) => ({
+    effect: { getComputedTiming: () => ({ endTime: 160 }) },
+    finished,
+  });
+  afterEach(() => {
+    Reflect.deleteProperty(HTMLElement.prototype, 'getAnimations');
+    vi.unstubAllGlobals();
+  });
+
+  it('keeps the panel content, inert and hidden, while the exit runs, then drops it', async () => {
+    let settle: () => void = () => undefined;
+    let pending = true;
+    Object.defineProperty(HTMLElement.prototype, 'getAnimations', {
+      configurable: true,
+      value: () =>
+        pending
+          ? [
+              fake(
+                new Promise<void>((resolve) => {
+                  settle = resolve;
+                }),
+              ),
+            ]
+          : [],
+    });
+    render(<Harness {...base} />);
+    open();
+    fireEvent.change(search(), { target: { value: 'sha' } });
+    const panel = document.querySelector('.pickpanel') as HTMLElement;
+    key('Escape');
+    expect(panel.querySelectorAll('[role="option"]').length).toBe(2);
+    expect((panel.querySelector('input') as HTMLInputElement).value).toBe('sha');
+    expect(panel.hasAttribute('inert')).toBe(true);
+    expect(panel.getAttribute('aria-hidden')).toBe('true');
+    await act(async () => {
+      pending = false;
+      settle();
+    });
+    expect(panel.querySelector('[role="option"]')).toBeNull();
+    expect(panel.hasAttribute('inert')).toBe(true);
+    // Opened again: the query is empty and the panel is reachable.
+    open();
+    expect((search() as HTMLInputElement).value).toBe('');
+    expect(panel.hasAttribute('inert')).toBe(false);
+  });
+
+  it('keeps nothing under reduced motion', () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('reduce'),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    Object.defineProperty(HTMLElement.prototype, 'getAnimations', {
+      configurable: true,
+      value: () => [fake(never())],
+    });
+    render(<Harness {...base} />);
+    open();
+    const panel = document.querySelector('.pickpanel') as HTMLElement;
+    key('Escape');
+    expect(panel.querySelector('[role="option"]')).toBeNull();
+  });
+});

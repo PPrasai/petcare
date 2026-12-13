@@ -80,7 +80,7 @@ function leaveMs(): number {
 
 /**
  * The old toast, drawn for the exit. Inert and hidden from assistive tech, and outside the live
- * region, so it neither takes focus nor is announced (WAVES 1.5). Gone on its animation or timer.
+ * region, so it neither takes focus nor is announced (WAVES 1.5). Gone on its own animation or transition end (a child's does not count) or on the timer.
  */
 function LeavingToast({ toast, onDone }: { toast: Shown; onDone: (serial: number) => void }) {
   const { serial } = toast;
@@ -93,8 +93,12 @@ function LeavingToast({ toast, onDone }: { toast: Shown; onDone: (serial: number
       className="toast leaving"
       inert
       aria-hidden="true"
-      onAnimationEnd={() => onDone(serial)}
-      onTransitionEnd={() => onDone(serial)}
+      onAnimationEnd={(event) => {
+        if (event.target === event.currentTarget) onDone(serial);
+      }}
+      onTransitionEnd={(event) => {
+        if (event.target === event.currentTarget) onDone(serial);
+      }}
     >
       <span>{toast.message}</span>
       {toast.undo ? <button type="button">{t('toast.undo')}</button> : null}
