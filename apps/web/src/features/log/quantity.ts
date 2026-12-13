@@ -1,5 +1,6 @@
 import type { QuantityUnit } from '@petcare/domain';
 import { QUANTITY_UNITS } from '@petcare/domain';
+import { amountOf } from '../../application/meals';
 import { en } from '../../i18n/en';
 import type { MessageKey } from '../../i18n/en';
 import type { PluralBase } from '../../i18n/t';
@@ -14,6 +15,19 @@ export function unitName(unit: string, quantity: number): string {
 /** "300 g", "1 pouch". */
 export const amountText = (quantity: number, unit: string): string =>
   t('qty.amount', { value: quantity, unit: unitName(unit, quantity) });
+
+/**
+ * The amount of a meal or a preset, only when `quantity` is a number (INC-petcare-002 Q1 f). It is
+ * defined once, in `application/meals.ts` (the application layer may not import features, and
+ * it needs the rule too), and read here by every screen.
+ */
+export { amountOf } from '../../application/meals';
+
+/** "300 g" for a record that has an amount, else `undefined`. */
+export function amountTextOf(data: Record<string, unknown>): string | undefined {
+  const amount = amountOf(data);
+  return amount ? amountText(amount.quantity, amount.unit) : undefined;
+}
 
 const storageKey = (userId: string) => `petcare.mealUnit.${userId}`;
 
