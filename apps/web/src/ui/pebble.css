@@ -4306,3 +4306,74 @@
     transition-duration: 0s;
   }
 }
+
+/* ===== M4 rows leave and routes crossfade (pr4-12-presence; SPEC-petcare-004 5.7.6, SPEC-petcare-003 5.12.4) =====
+   A removed row (ui/use-presence) keeps its node for one exit: a fade and a 16 px slide over --dur-2. It is
+   inert and hidden from assistive tech by the hook, and takes no pointer. The route crossfade captures only
+   #content; the bottom bar and the current toast get their own names and no animation, so they paint above
+   the content and stay still. Names sit on only while a `route` transition runs, so they never change the
+   page's stacking at rest. The sidebar does not overlap the content and is not captured. */
+@layer components {
+  .leaving:not(.toast) {
+    pointer-events: none;
+    animation: row-leave var(--dur-2) var(--ease-in) both;
+  }
+  @keyframes row-leave {
+    from {
+      opacity: 1;
+      transform: translateY(0);
+    }
+    to {
+      opacity: 0;
+      transform: translateY(16px);
+    }
+  }
+  :root:active-view-transition-type(route) #content {
+    view-transition-name: content;
+  }
+  :root:active-view-transition-type(route) .nav {
+    view-transition-name: nav;
+  }
+  :root:active-view-transition-type(route) .toast:not(.leaving) {
+    view-transition-name: toast;
+  }
+  :root:active-view-transition-type(route)::view-transition-group(root),
+  :root:active-view-transition-type(route)::view-transition-group(nav),
+  :root:active-view-transition-type(route)::view-transition-group(toast),
+  :root:active-view-transition-type(route)::view-transition-old(root),
+  :root:active-view-transition-type(route)::view-transition-new(root),
+  :root:active-view-transition-type(route)::view-transition-new(nav),
+  :root:active-view-transition-type(route)::view-transition-new(toast) {
+    animation: none;
+  }
+  :root:active-view-transition-type(route)::view-transition-old(nav),
+  :root:active-view-transition-type(route)::view-transition-old(toast) {
+    display: none;
+  }
+  :root:active-view-transition-type(route)::view-transition-old(content) {
+    mix-blend-mode: normal;
+    animation: content-out var(--dur-2) var(--ease-in) both;
+  }
+  :root:active-view-transition-type(route)::view-transition-new(content) {
+    mix-blend-mode: normal;
+    animation: content-in var(--dur-3) var(--ease-out) both;
+  }
+  @keyframes content-out {
+    from {
+      opacity: 1;
+    }
+    to {
+      opacity: 0;
+    }
+  }
+  @keyframes content-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+}

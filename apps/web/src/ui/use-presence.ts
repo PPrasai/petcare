@@ -1,0 +1,185 @@
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import type { AnimationEvent, RefObject } from 'react';
+
+/** One row of a keyed list: the item, and whether it is leaving (kept for its exit). */
+export interface PresenceRow<T> {
+  key: string;
+  item: T;
+  leaving: boolean;
+}
+
+const LEAVE_CLASS = 'leaving';
+const LEAVE_ANIMATION = 'row-leave';
+
+const reduces = (): boolean =>
+  typeof window !== 'undefined' &&
+  typeof window.matchMedia === 'function' &&
+  window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/** A token of the page (`--dur-2`, `--ease-out`), or `fallback` where there is no style. */
+function token(name: string, fallback: string): string {
+  if (typeof document === 'undefined') return fallback;
+  const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  return value === '' ? fallback : value;
+}
+
+/** How long to wait for the exit's own end: `--dur-2` plus 50 ms, for when no animation event comes. */
+function leaveMs(): number {
+  const dur = parseFloat(token('--dur-2', '160'));
+  return (Number.isFinite(dur) ? dur : 160) + 50;
+}
+
+/**
+ * Merges the rows still on the page with the list as it is now: every current item, in order, and
+ * each key that went kept as leaving, after the key that was before it (SPEC-petcare-003 5.12.4).
+ */
+export function mergeRows<T>(
+  before: readonly PresenceRow<T>[],
+  items: readonly T[],
+  keyOf: (item: T) => string,
+  hold: boolean,
+): PresenceRow<T>[] {
+  const next: PresenceRow<T>[] = items.map((item) => ({ key: keyOf(item), item, leaving: false }));
+  if (!hold) return next;
+  const present = new Set(next.map((r) => r.key));
+  before.forEach((row, at) => {
+    if (present.has(row.key)) return;
+    let index = 0;
+    for (let i = at - 1; i >= 0; i--) {
+      const previous = before[i];
+      const found = previous ? next.findIndex((r) => r.key === previous.key) : -1;
+      if (found >= 0) {
+        index = found + 1;
+        break;
+      }
+    }
+    next.splice(index, 0, { ...row, leaving: true });
+    present.add(row.key);
+  });
+  return next;
+}
+
+const sameKeys = <T>(a: readonly PresenceRow<T>[], b: readonly PresenceRow<T>[]): boolean =>
+  a.length === b.length && a.every((r, i) => r.key === b[i]?.key && r.leaving === b[i]?.leaving);
+
+/** The row elements of a list: its element children, in the order of `rows`. */
+const elementsOf = (list: HTMLElement): HTMLElement[] => Array.from(list.children) as HTMLElement[];
+
+function markLeaving(el: HTMLElement): void {
+  el.classList.add(LEAVE_CLASS);
+  el.setAttribute('inert', '');
+  el.setAttribute('aria-hidden', 'true');
+}
+
+/** A key that came back: the exit is cancelled and the same node is live again. */
+function unmarkLeaving(el: HTMLElement): void {
+  if (!el.classList.contains(LEAVE_CLASS)) return;
+  el.getAnimations?.().forEach((a) => {
+    if ((a as Animation & { animationName?: string }).animationName === LEAVE_ANIMATION) a.cancel();
+  });
+  el.classList.remove(LEAVE_CLASS);
+  el.removeAttribute('inert');
+  el.removeAttribute('aria-hidden');
+}
+
+/**
+ * A keyed list that lets a removed row leave (SPEC-petcare-003 5.12.4, M4). Render `rows` (every
+ * current item plus each one that is leaving, its last item) inside the element that gets `ref`;
+ * each row renders exactly one element child of it, in order. A key that goes keeps its node for one
+ * exit as `.leaving`, `inert` and `aria-hidden="true"`; the row ends on its animation (a timer is the
+ * fallback, and waits while the animation is paused). A key that comes back during the exit cancels
+ * it and keeps the same node. The rows below a gone row move to their places by FLIP: one measure,
+ * then `translateY` to 0 with `element.animate`. Under reduce nothing is held and nothing moves.
+ */
+export function usePresence<T>(
+  items: readonly T[],
+  keyOf: (item: T) => string,
+): {
+  rows: PresenceRow<T>[];
+  /** Spread on the list element: its ref, and the end of a row's exit. */
+  listProps: { ref: RefObject<never>; onAnimationEnd: (event: AnimationEvent) => void };
+} {
+  const ref = useRef<HTMLElement | null>(null);
+  const latest = useRef<PresenceRow<T>[]>([]);
+  const tops = useRef(new Map<string, number>());
+  const timers = useRef(new Map<string, number>());
+  // What the page shows, with the rows that are leaving: it changes only when a key comes or goes.
+  const [shown, setShown] = useState<PresenceRow<T>[]>(() => mergeRows([], items, keyOf, false));
+  const rows = mergeRows(shown, items, keyOf, !reduces());
+  if (!sameKeys(shown, rows)) setShown(rows);
+
+  const drop = useCallback((key: string) => {
+    window.clearTimeout(timers.current.get(key));
+    timers.current.delete(key);
+    setShown((cur) =>
+      cur.some((r) => r.key === key && r.leaving) ? cur.filter((r) => r.key !== key) : cur,
+    );
+  }, []);
+
+  const onAnimationEnd = useCallback(
+    (event: AnimationEvent) => {
+      const list = ref.current;
+      const el = event.target as HTMLElement;
+      if (!list || el.parentElement !== list || !el.classList.contains(LEAVE_CLASS)) return;
+      const row = latest.current[elementsOf(list).indexOf(el)];
+      if (row?.leaving) drop(row.key);
+    },
+    [drop],
+  );
+
+  useLayoutEffect(() => {
+    latest.current = rows;
+    const list = ref.current;
+    if (!list) return;
+    const els = elementsOf(list);
+    const here = new Map<string, number>();
+    const move: [HTMLElement, number][] = [];
+    rows.forEach((row, i) => {
+      const el = els[i];
+      if (!el) return;
+      if (row.leaving) {
+        if (!el.classList.contains(LEAVE_CLASS)) markLeaving(el);
+        if (!timers.current.has(row.key)) {
+          timers.current.set(
+            row.key,
+            window.setTimeout(() => {
+              timers.current.delete(row.key);
+              // A held (paused) exit is not over: its animation event ends the row.
+              const held = el.getAnimations?.().some((a) => a.playState === 'paused') ?? false;
+              if (held) return;
+              drop(row.key);
+            }, leaveMs()),
+          );
+        }
+        return;
+      }
+      if (el.classList.contains(LEAVE_CLASS)) unmarkLeaving(el);
+      window.clearTimeout(timers.current.get(row.key));
+      timers.current.delete(row.key);
+      const at = el.offsetTop;
+      here.set(row.key, at);
+      const was = tops.current.get(row.key);
+      if (was !== undefined && Math.abs(was - at) > 1) move.push([el, was - at]);
+    });
+    tops.current = here;
+    if (reduces() || typeof Element.prototype.animate !== 'function') return;
+    const ease = token('--ease-out', 'ease-out');
+    const duration = parseFloat(token('--dur-2', '160')) || 160;
+    for (const [el, delta] of move) {
+      el.animate([{ transform: `translateY(${delta}px)` }, { transform: 'translateY(0)' }], {
+        duration,
+        easing: ease,
+      });
+    }
+  });
+
+  useLayoutEffect(() => {
+    const pending = timers.current;
+    return () => {
+      pending.forEach((id) => window.clearTimeout(id));
+      pending.clear();
+    };
+  }, []);
+
+  return { rows, listProps: { ref: ref as RefObject<never>, onAnimationEnd } };
+}
