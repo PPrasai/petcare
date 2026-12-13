@@ -314,3 +314,63 @@ describe('--halo-glow', () => {
     expect(autoGlow).toBe(darkGlow);
   });
 });
+
+// PR 4 M1-5 (SPEC-petcare-004 5.7.6 "Tokens" and "Reduced motion"): the motion tokens.
+describe('motion tokens', () => {
+  const REDUCE = '@media (prefers-reduced-motion: reduce)';
+  const SUPPORTS = '@supports (transition-timing-function: linear(0, 1))';
+  const reduceAt = css.indexOf(REDUCE);
+  const supportsAt = css.indexOf(SUPPORTS);
+  /** Every declaration of `key` in the file, with the index it starts at. */
+  const decls = (key: string) =>
+    [...css.matchAll(new RegExp(`${key}\s*:\s*([^;]+);`, 'g'))].map((m) => ({
+      at: m.index ?? -1,
+      value: (m[1] ?? '').trim(),
+    }));
+  const firstRoot = rawDeclared(':root {');
+  const VALUES: Record<string, string> = {
+    '--dur-1': '90ms',
+    '--dur-2': '160ms',
+    '--dur-3': '240ms',
+    '--dur-4': '280ms',
+    '--dur-fade': '120ms',
+    '--ease-out': 'cubic-bezier(0.2, 0.8, 0.2, 1)',
+    '--ease-in': 'cubic-bezier(0.4, 0, 1, 1)',
+  };
+  const norm = (v: string) => v.replace(/(^|[^\d])\./g, '$10.').replace(/\s+/g, ' ');
+
+  it('M1-5: motion tokens are declared once, zeroed under reduce, and absent from every theme block', () => {
+    // Each key once in the file outside the reduce block, in the first :root block.
+    for (const [key, value] of Object.entries(VALUES)) {
+      const outside = decls(key).filter((d) => d.at < reduceAt);
+      expect(outside, key).toHaveLength(1);
+      expect(norm(firstRoot[key] ?? ''), key).toBe(value);
+    }
+    expect(decls('--dur-theme').filter((d) => d.at < reduceAt)).toHaveLength(1);
+    expect(firstRoot['--dur-theme']).toBe('400ms');
+    // --ease-spring: var(--ease-out) in the first :root and once more in the one @supports block.
+    expect(firstRoot['--ease-spring']).toBe('var(--ease-out)');
+    const spring = decls('--ease-spring');
+    expect(spring).toHaveLength(2);
+    expect(spring[1]?.value).toMatch(/^linear\(.+\)$/);
+    expect(css.split(SUPPORTS)).toHaveLength(2);
+    expect(spring[1]?.at).toBeGreaterThan(supportsAt);
+    // The reduce block (the last in the file) zeroes --dur-1..4 and --dur-theme, and leaves --dur-fade.
+    expect(reduceAt).toBeGreaterThan(css.lastIndexOf(":root[data-theme='dusk']"));
+    expect(css.split(REDUCE)).toHaveLength(2);
+    const reduced = decls('--dur-[\w-]+').filter((d) => d.at > reduceAt);
+    expect(reduced).toHaveLength(5);
+    for (const d of reduced) expect(d.value).toBe('0ms');
+    expect(css.slice(reduceAt)).not.toContain('--dur-fade');
+    // No theme block declares a motion key.
+    for (const sel of [
+      ':root:not([data-theme])',
+      ":root[data-theme='dark']",
+      ":root[data-theme='dawn']",
+      ":root[data-theme='dusk']",
+    ]) {
+      for (const key of Object.keys(rawDeclared(sel)))
+        expect(key, sel).not.toMatch(/^--(dur|ease)-/);
+    }
+  });
+});
