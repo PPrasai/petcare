@@ -4303,7 +4303,7 @@
 }
 
 /* ===== M4 rows leave and routes crossfade (pr4-12-presence; SPEC-petcare-004 5.7.6, SPEC-petcare-003 5.12.4) =====
-   A removed row (ui/use-presence) keeps its node for one exit: a fade and a 16 px slide over --dur-2. It is
+   A removed row (ui/use-presence) keeps its node for one exit: a fade and a 16 px slide to the left over --dur-2. It is
    inert and hidden from assistive tech by the hook, and takes no pointer. The route crossfade captures only
    #content; the bottom bar and the current toast get their own names and no animation, so they paint above
    the content and stay still. Names sit on only while a `route` transition runs, so they never change the
@@ -4316,12 +4316,15 @@
   @keyframes row-leave {
     from {
       opacity: 1;
-      transform: translateY(0);
+      transform: translateX(0);
     }
     to {
       opacity: 0;
-      transform: translateY(16px);
+      transform: translateX(-16px);
     }
+  }
+  :root:active-view-transition-type(route) {
+    view-transition-name: none;
   }
   :root:active-view-transition-type(route) #content {
     view-transition-name: content;
@@ -4332,43 +4335,39 @@
   :root:active-view-transition-type(route) .toast:not(.leaving) {
     view-transition-name: toast;
   }
-  :root:active-view-transition-type(route)::view-transition-group(root),
-  :root:active-view-transition-type(route)::view-transition-group(nav),
-  :root:active-view-transition-type(route)::view-transition-group(toast),
-  :root:active-view-transition-type(route)::view-transition-old(root),
-  :root:active-view-transition-type(route)::view-transition-new(root),
-  :root:active-view-transition-type(route)::view-transition-new(nav),
-  :root:active-view-transition-type(route)::view-transition-new(toast) {
+  ::view-transition-group(nav),
+  ::view-transition-group(toast) {
     animation: none;
   }
-  :root:active-view-transition-type(route)::view-transition-old(nav),
-  :root:active-view-transition-type(route)::view-transition-old(toast) {
+  /* Not in the frozen block, and needed: the UA fades a new image in over 0.25 s, and the spec says the bar and
+     the toast "paint above the content, still, with no animation". */
+  ::view-transition-new(nav),
+  ::view-transition-new(toast) {
+    animation: none;
+  }
+  ::view-transition-old(nav),
+  ::view-transition-old(toast) {
     display: none;
   }
-  :root:active-view-transition-type(route)::view-transition-old(content) {
-    mix-blend-mode: normal;
-    animation: content-out var(--dur-2) var(--ease-in) both;
+  /* Without this the UA morphs the group's width, height and transform from the old box to the new one. */
+  ::view-transition-group(content) {
+    animation: none;
   }
-  :root:active-view-transition-type(route)::view-transition-new(content) {
-    mix-blend-mode: normal;
-    animation: content-in var(--dur-3) var(--ease-out) both;
+  ::view-transition-old(content) {
+    animation: vt-out var(--dur-2) var(--ease-in) both;
   }
-  @keyframes content-out {
-    from {
-      opacity: 1;
-    }
+  ::view-transition-new(content) {
+    animation: vt-in var(--dur-4) var(--ease-out) both;
+  }
+  @keyframes vt-out {
     to {
       opacity: 0;
     }
   }
-  @keyframes content-in {
+  @keyframes vt-in {
     from {
       opacity: 0;
       transform: translateY(8px);
-    }
-    to {
-      opacity: 1;
-      transform: translateY(0);
     }
   }
 }
@@ -4424,6 +4423,69 @@
 .tabs button:active:not([aria-selected='true']) {
   background: var(--sunk);
 }
+/* Press and hover for the links, icon buttons and rows (the component table of SPEC-petcare-004 5.7.6). */
+.linkbtn,
+.iconbtn,
+.eyebtn,
+.back,
+.rowmain,
+.line,
+.strip a,
+.kinds button,
+.lnk {
+  transition:
+    background-color var(--dur-1) var(--ease-out),
+    color var(--dur-1) var(--ease-out),
+    opacity var(--dur-1) var(--ease-out);
+}
+.linkbtn:active:not(:disabled),
+.iconbtn:active:not(:disabled),
+.eyebtn:active:not(:disabled),
+.back:active:not(:disabled) {
+  opacity: 0.7;
+}
+.rowmain:active,
+.line:active,
+.strip a:not([aria-current='true']):not([aria-current='page']):active,
+.kinds button:not([aria-current='true']):not([aria-current='page']):active,
+.lnk:not(.log):not([aria-current='true']):not([aria-current='page']):active {
+  background: var(--sunk);
+}
+/* The switch track fades; the thumb's spring is at its own rule. */
+.sw::before {
+  transition: background-color var(--dur-1) var(--ease-out);
+}
+/* The check draws in (the svg is mounted only when checked), and the "done" line fades. */
+.chk[aria-pressed='true'] svg path {
+  stroke-dasharray: 26;
+  animation: chk-draw var(--dur-2) var(--ease-out) both;
+}
+.prow.checked .l2.ok {
+  animation: done-in var(--dur-2) var(--ease-out) both;
+}
+/* The tab underline is ::after, so the border no longer swaps; it grows (no-preference) or fades. */
+.tabs button {
+  position: relative;
+}
+.tabs button[aria-selected='true'] {
+  border-bottom-color: transparent;
+}
+.tabs button::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -2.5px;
+  height: 2.5px;
+  background: var(--accent);
+  opacity: 0;
+  transition:
+    opacity var(--dur-2) var(--ease-out),
+    transform var(--dur-2) var(--ease-out);
+}
+.tabs button[aria-selected='true']::after {
+  opacity: 1;
+}
 @media (prefers-reduced-motion: no-preference) {
   .btn:active:not(:disabled) {
     transform: scale(0.97);
@@ -4432,21 +4494,77 @@
     transform: scale(0.96);
   }
   .chk:active {
-    transform: scale(0.88);
+    transform: scale(0.9);
   }
-  .prow:active {
-    transform: scale(0.985);
+  /* The selected chip pops with the spring when it becomes pressed (it also plays once on a mount). */
+  .chip[aria-pressed='true'] {
+    animation: chip-pop var(--dur-2) var(--ease-spring);
+  }
+  /* The tab underline grows from the side the pane came from (data-enter 'start' = from the start side). */
+  .tabs button::after {
+    opacity: 1;
+    transform: scaleX(0);
+    transform-origin: right;
+  }
+  .tabs button[aria-selected='true']::after {
+    transform: scaleX(1);
+    transform-origin: left;
+  }
+  .tabs[data-enter='end'] button::after {
+    transform-origin: left;
+  }
+  .tabs[data-enter='end'] button[aria-selected='true']::after {
+    transform-origin: right;
+  }
+  /* The news dot appears once, with a scale pulse. */
+  .ndot {
+    animation: ndot-pulse var(--dur-3) var(--ease-out);
+  }
+}
+@keyframes chip-pop {
+  from {
+    transform: scale(0.9);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+@keyframes ndot-pulse {
+  from {
+    scale: 0.5;
+  }
+  55% {
+    scale: 1.3;
+  }
+  to {
+    scale: 1;
+  }
+}
+@keyframes chk-draw {
+  from {
+    stroke-dashoffset: 26;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes done-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
   }
 }
 @media (hover: hover) {
   .btn:hover:not(:disabled):not(:active) {
-    background: var(--sunk);
+    background: color-mix(in srgb, var(--ink) 6%, var(--surface));
   }
   .btn.primary:hover:not(:disabled):not(:active) {
-    background: color-mix(in srgb, var(--accent) 90%, var(--ink));
+    background: color-mix(in srgb, var(--ink) 6%, var(--accent));
   }
   .btn.danger:hover:not(:disabled):not(:active) {
-    background: color-mix(in srgb, var(--bad) 8%, var(--surface));
+    background: color-mix(in srgb, var(--ink) 6%, var(--surface));
   }
   .chip:hover:not([aria-pressed='true']):not(:active) {
     background: var(--sunk);
@@ -4457,8 +4575,19 @@
   .chk:hover:not([aria-pressed='true']):not(:active) {
     border-color: var(--accent);
   }
-  .prow:hover:not(:active) {
+  .prow:hover:not(:active),
+  .rowmain:hover:not(:active),
+  .line:hover:not(:active),
+  .strip a:not([aria-current='true']):not([aria-current='page']):hover:not(:active),
+  .kinds button:not([aria-current='true']):not([aria-current='page']):hover:not(:active),
+  .lnk:not(.log):not([aria-current='true']):not([aria-current='page']):hover:not(:active) {
     background: color-mix(in srgb, var(--sunk) 55%, var(--surface));
+  }
+  .linkbtn:hover:not(:disabled):not(:active) {
+    color: color-mix(in srgb, var(--ink) 20%, var(--accent));
+  }
+  .back:hover:not(:disabled):not(:active) {
+    color: var(--ink);
   }
   .seg button:hover:not([aria-pressed='true']):not(:active),
   .tabs button:hover:not([aria-selected='true']):not(:active) {
