@@ -3,55 +3,82 @@ import { QUANTITY_UNITS } from '@petcare/domain';
 import type { QuantityUnit } from '@petcare/domain';
 import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
+import { amountOf } from '../../application/meals';
 import { InvalidInput } from '../../application/pet-service';
+import { PresetExists } from '../../application/log-service';
 import type { StoredRecord } from '../../application/ports/record-store';
 import { t } from '../../i18n/t';
-import { Button, EmptyState, Icon, Line, Picker, TextField } from '../../ui';
-import { useLogSheet } from '../log/log-sheet';
+import { Button, EmptyState, Icon, Line, Picker, SectionHeader, TextField } from '../../ui';
 import { amountText, unitName } from '../log/quantity';
 import { useCan, useCanDelete, useHouseholdId } from '../shared/permissions';
+import { useRemoval } from '../shared/removal';
 import { useSaveFailure } from '../shared/save-failure';
 import { useServices } from '../shared/services-context';
 import { useFocusInvalid } from '../shared/use-focus-invalid';
-import { useToastStore } from '../shared/toast';
 
-/** A preset's food, quantity and unit, edited in place (DIS-petcare-009). */
-function PresetEditor({ preset, onDone }: { preset: StoredRecord; onDone: () => void }) {
+type PresetError = { field: 'foodName' | 'quantity'; exists?: boolean };
+
+/**
+ * A preset's food, quantity and unit, in place: edits `preset` (DIS-petcare-009), or adds one for
+ * `petId` when no preset is given (INC-petcare-002 Q1 b). An empty quantity is a food-only preset.
+ */
+function PresetEditor({
+  preset,
+  petId,
+  petName,
+  onDone,
+}: {
+  preset?: StoredRecord;
+  petId: string;
+  petName: string;
+  onDone: () => void;
+}) {
   const { log } = useServices();
-  const food0 = String(preset.data.foodName);
+  const householdId = useHouseholdId();
+  const amount = preset ? amountOf(preset.data) : undefined;
+  const food0 = preset ? String(preset.data.foodName) : '';
   const [food, setFood] = useState(food0);
-  const [quantity, setQuantity] = useState(String(preset.data.quantity));
+  const [quantity, setQuantity] = useState(amount ? String(amount.quantity) : '');
   const [unit, setUnit] = useState<QuantityUnit>(
-    QUANTITY_UNITS.find((u) => u === preset.data.quantityUnit) ?? 'g',
+    QUANTITY_UNITS.find((u) => u === amount?.unit) ?? 'g',
   );
-  const [error, setError] = useState<{ field: string } | null>(null);
+  const [error, setError] = useState<PresetError | null>(null);
   const failure = useSaveFailure();
   const form = useRef<HTMLFormElement>(null);
   useFocusInvalid(form, error ?? {});
   const save = async (e: FormEvent) => {
     e.preventDefault();
     failure.clear();
+    setError(null);
     try {
-      await log.updatePreset(preset.id, { food, quantity, unit });
+      if (preset) await log.updatePreset(preset.id, { food, quantity, unit });
+      else await log.addPreset(householdId, { petId, food, quantity, unit });
       onDone();
     } catch (err) {
-      if (err instanceof InvalidInput) setError({ field: err.path });
-      else failure.fail(err);
+      if (err instanceof InvalidInput && (err.path === 'foodName' || err.path === 'quantity')) {
+        setError({ field: err.path, ...(err instanceof PresetExists ? { exists: true } : {}) });
+      } else failure.fail(err);
     }
   };
   return (
     <li className="presetedit">
       <form
         ref={form}
-        aria-label={t('feeding.editLabel', { food: food0 })}
+        aria-label={preset ? t('feeding.editLabel', { food: food0 }) : t('feeding.addPreset')}
         onSubmit={(e) => void save(e)}
         noValidate
       >
         <TextField
           label={t('log.meal.food')}
+          autoComplete="off"
+          placeholder={t('log.meal.foodPlaceholder', { name: petName })}
           value={food}
           onChange={(e) => setFood(e.target.value)}
-          error={error?.field === 'foodName' ? t('form.invalid') : undefined}
+          error={
+            error?.field === 'foodName'
+              ? t(error.exists ? 'feeding.presetExists' : 'form.invalid')
+              : undefined
+          }
         />
         <div className="row2">
           <TextField
@@ -66,7 +93,7 @@ function PresetEditor({ preset, onDone }: { preset: StoredRecord; onDone: () => 
           />
           <Picker
             label={t('log.meal.unit')}
-            focusKey="meal-preset-unit"
+            focusKey={preset ? 'meal-preset-unit' : 'meal-preset-add-unit'}
             value={unit}
             onChange={(v) => {
               if (typeof v === 'string') setUnit(v as QuantityUnit);
@@ -87,15 +114,16 @@ function PresetEditor({ preset, onDone }: { preset: StoredRecord; onDone: () => 
   );
 }
 
-/** The Feeding disclosure's presets: the usual meals of one pet, editable, removable, and a way to log one. */
+/** The Feeding card's presets: the usual meals of one pet, added, edited and removed in place. */
 export function MealPresets({ petId, petName }: { petId: string; petName: string }) {
   const { log } = useServices();
-  const show = useToastStore((s) => s.show);
   const householdId = useHouseholdId();
   const canDelete = useCanDelete('mealPreset');
   const canUpdate = useCan('update', 'mealPreset');
+  const canCreate = useCan('create', 'mealPreset');
+  const remove = useRemoval();
   const [editing, setEditing] = useState<string | null>(null);
-  const sheet = useLogSheet();
+  const [adding, setAdding] = useState(false);
   const presets = useQuery({
     queryKey: ['mealPreset', householdId, { petId }],
     queryFn: () => log.presets(householdId, petId),
@@ -104,21 +132,34 @@ export function MealPresets({ petId, petName }: { petId: string; petName: string
   const rows = presets.data ?? [];
 
   return (
-    <>
-      {presets.data && rows.length === 0 ? <EmptyState>{t('feeding.empty')}</EmptyState> : null}
-      {rows.length > 0 ? (
+    <div className="mealsec">
+      <SectionHeader title={t('feeding.presets')} level={3} />
+      <p className="muted">{t('feeding.body')}</p>
+      {presets.data && rows.length === 0 && !adding ? (
+        <EmptyState>{t('feeding.empty')}</EmptyState>
+      ) : null}
+      {rows.length > 0 || adding ? (
         <ul aria-label={t('feeding.presetsLabel')}>
           {rows.map((p) => {
             const food = String(p.data.foodName);
             if (editing === p.id) {
-              return <PresetEditor key={p.id} preset={p} onDone={() => setEditing(null)} />;
+              return (
+                <PresetEditor
+                  key={p.id}
+                  preset={p}
+                  petId={petId}
+                  petName={petName}
+                  onDone={() => setEditing(null)}
+                />
+              );
             }
+            const amount = amountOf(p.data);
             return (
               <Line
                 key={p.id}
                 testId="meal-preset-row"
                 title={food}
-                sub={amountText(Number(p.data.quantity), String(p.data.quantityUnit))}
+                sub={amount ? amountText(amount.quantity, amount.unit) : undefined}
                 actions={
                   canUpdate || canDelete(p.createdBy) ? (
                     <>
@@ -137,11 +178,7 @@ export function MealPresets({ petId, petName }: { petId: string; petName: string
                           type="button"
                           className="linkbtn"
                           aria-label={t('feeding.removeLabel', { food })}
-                          onClick={() =>
-                            void log
-                              .removePreset(p.id)
-                              .catch(() => show(t('form.deleteFailed', { name: food })))
-                          }
+                          onClick={() => void remove(p, t('feeding.presetName', { food }))}
                         >
                           {t('feeding.remove')}
                         </button>
@@ -152,16 +189,21 @@ export function MealPresets({ petId, petName }: { petId: string; petName: string
               />
             );
           })}
+          {adding ? (
+            <PresetEditor petId={petId} petName={petName} onDone={() => setAdding(false)} />
+          ) : null}
         </ul>
       ) : null}
-      <button
-        type="button"
-        className="linkbtn"
-        aria-label={t('feeding.logMealLabel', { name: petName })}
-        onClick={() => sheet.open({ petId, kind: 'meal' })}
-      >
-        <Icon name="plus" /> {t('feeding.logMeal')}
-      </button>
-    </>
+      {canCreate && !adding ? (
+        <button
+          type="button"
+          className="linkbtn"
+          aria-label={t('feeding.addPresetLabel', { name: petName })}
+          onClick={() => setAdding(true)}
+        >
+          <Icon name="plus" /> {t('feeding.addPreset')}
+        </button>
+      ) : null}
+    </div>
   );
 }
