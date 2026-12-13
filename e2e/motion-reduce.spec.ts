@@ -225,3 +225,147 @@ test('M2-6: under reduce overlays only fade in and close at once', async ({ brow
     }
   }
 });
+
+// ---- M3-5 (sprint 09t, slice M3: the swipe under reduce; AC-237, QA-76, UQ-13) ----
+
+type TouchWindow = Window & { __m3Target?: Element };
+
+/**
+ * One synthetic touch `PointerEvent` (`pointerId: 1`, `isPrimary`, `pointerType: 'touch'`) with a time stamp of
+ * the spec's own, so the speed of the drag is the spec's and no wait is made (WAVES section 1.4, 1.14). The
+ * target is what lies under the finger at the `pointerdown`.
+ */
+const touch = (
+  page: Page,
+  type: 'pointerdown' | 'pointermove' | 'pointerup',
+  x: number,
+  y: number,
+  t: number,
+) =>
+  page.evaluate(
+    ({ type, x, y, t }) => {
+      const w = window as TouchWindow;
+      if (type === 'pointerdown') {
+        const hit = document.elementFromPoint(x, y);
+        if (!hit) throw new Error(`nothing under the finger at ${x},${y}`);
+        w.__m3Target = hit;
+      }
+      const event = new PointerEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        composed: true,
+        pointerId: 1,
+        isPrimary: true,
+        pointerType: 'touch',
+        clientX: x,
+        clientY: y,
+        button: type === 'pointermove' ? -1 : 0,
+        buttons: type === 'pointerup' ? 0 : 1,
+      });
+      Object.defineProperty(event, 'timeStamp', { value: t });
+      w.__m3Target?.dispatchEvent(event);
+    },
+    { type, x, y, t },
+  );
+
+test('M3-5: under reduce a swipe changes the tab without moving the page', async ({ browser }) => {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    reducedMotion: 'reduce',
+    baseURL: appBaseURL(),
+  });
+  context.setDefaultTimeout(15_000);
+  const page = await context.newPage();
+  try {
+    await page.goto('/sign-in');
+    await page.getByRole('button', { name: 'Try the demo' }).click();
+    await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
+    await page.getByTestId('pet-row').first().click();
+    const tab = (name: string) => page.getByRole('tab', { name, exact: true });
+    // Each lazy pane in once, so no placeholder stands in the pane while it is dragged.
+    for (const name of ['Care', 'Health']) {
+      await tab(name).click();
+      await expect(tab(name)).toHaveAttribute('aria-selected', 'true');
+      await expect(page.locator('[role="tabpanel"] [aria-busy="true"]')).toHaveCount(0);
+    }
+    const pane = page.getByRole('tabpanel');
+    const box = await pane.boundingBox();
+    if (!box) throw new Error('the tab panel has no box');
+    const x0 = 340;
+    // A start where no ignored element lies (a button or a link is fine; a field, a dialog or a scroller is not).
+    const y = await page.evaluate((x) => {
+      const panel = document.querySelector<HTMLElement>('[role="tabpanel"]');
+      if (!panel) throw new Error('no tab panel');
+      const ignored =
+        'dialog, [popover], input, textarea, select, [contenteditable], .copyable, [data-noswipe]';
+      for (
+        let yy = Math.max(panel.getBoundingClientRect().top + 40, 120);
+        yy < innerHeight - 80;
+        yy += 12
+      ) {
+        const hit = document.elementFromPoint(x, yy);
+        if (!hit || !panel.contains(hit) || hit.closest(ignored)) continue;
+        let sideways = false;
+        for (let el: Element | null = hit; el && el !== panel; el = el.parentElement)
+          if (el.scrollWidth > el.clientWidth) sideways = true;
+        if (!sideways) return yy;
+      }
+      throw new Error('no free start point');
+    }, x0);
+
+    const frames = () =>
+      page.evaluate(
+        () =>
+          new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))),
+      );
+    const state = () =>
+      page.evaluate(() => {
+        const el = document.querySelector<HTMLElement>('[role="tabpanel"]');
+        return {
+          transform: el ? getComputedStyle(el).transform : 'missing',
+          inline: el?.style.transform ?? 'missing',
+          ghosts: document.querySelectorAll('.tabpane.ghost').length,
+        };
+      });
+    /** A drag by `fraction` of the pane's width to the left, in 6 moves 16 ms apart, read before the up. */
+    const drag = async (fraction: number) => {
+      let t = 5000;
+      await touch(page, 'pointerdown', x0, y, t);
+      for (let i = 1; i <= 6; i++) {
+        t += 16;
+        await touch(page, 'pointermove', x0 - (box.width * fraction * i) / 6, y, t);
+      }
+      await frames();
+      const during = await state();
+      expect(during.transform, `${fraction}: the pane does not move`).toBe('none');
+      expect(during.ghosts, `${fraction}: no skeleton`).toBe(0);
+      await touch(page, 'pointerup', x0 - box.width * fraction, y, t);
+    };
+
+    await watch(page);
+
+    // Under the threshold: nothing happens, now or later.
+    await drag(0.15);
+    await frames();
+    expect(await state(), 'under the threshold: still and untouched').toEqual({
+      transform: 'none',
+      inline: '',
+      ghosts: 0,
+    });
+    await expect(tab('Health')).toHaveAttribute('aria-selected', 'true');
+
+    // Past it: the tab changes, and the page never moved.
+    await drag(0.4);
+    await expect(tab('Care')).toHaveAttribute('aria-selected', 'true');
+    await frames();
+    expect(await state(), 'after the change: still and untouched').toEqual({
+      transform: 'none',
+      inline: '',
+      ghosts: 0,
+    });
+    expect(await verdict(page), 'a swipe under reduce: only opacity animates').toEqual([]);
+  } finally {
+    await context.close();
+  }
+});
