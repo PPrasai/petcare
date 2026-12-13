@@ -27,7 +27,7 @@ function setup(
   local: Record<string, unknown> = {},
 ) {
   const update = vi.fn(async () => ({}) as never);
-  const markResolved = vi.fn(async (_id: string, _at: string) => undefined);
+  const markResolved = vi.fn<(id: string, at: string) => Promise<void>>(async () => undefined);
   const get = vi.fn(async () => ({ id: 'm1', data: local }) as never);
   const service = new ConflictService(
     { list: async () => all, markResolved },
