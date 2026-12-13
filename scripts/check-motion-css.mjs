@@ -4,7 +4,11 @@
 //  - a transitioned property outside TRANSITION_PROPS (`all` included);
 //  - a @keyframes property outside KEYFRAME_PROPS;
 //  - a duration or delay that is not var(--dur-...), 0s, 0ms or max(var(--dur-...), var(--dur-fade)),
-//    or an easing that is not var(--ease-...) or `linear`.
+//    or an easing that is not var(--ease-...) or `linear`;
+//  - a scale or movement (transform, scale, translate) in an `:active` rule outside
+//    `@media (prefers-reduced-motion: no-preference)` (a press never moves under reduced motion);
+//  - any animation but `none` on a `::view-transition-group(...)` (the UA would morph the group's size
+//    and position from the old box to the new one).
 // `none`, `allow-discrete` and declarations inside @starting-style pass. The named EXCEPTIONS are
 // matched by selector and value; each has a passing fixture in scripts/fixtures/motion-css/.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -106,6 +110,9 @@ function* declarations(css) {
     selector: squash([...stack].reverse().find((b) => !b.prelude.startsWith('@'))?.prelude ?? ''),
     keyframes: stack.some((b) => /^@(-\w+-)?keyframes\b/.test(b.prelude)),
     starting: stack.some((b) => b.prelude.startsWith('@starting-style')),
+    noPreference: stack.some((b) =>
+      /^@media\b.*\(\s*prefers-reduced-motion\s*:\s*no-preference\s*\)/.test(b.prelude),
+    ),
   });
   function* flush() {
     const decl = buf.trim();
@@ -246,6 +253,25 @@ export function lintCss(css) {
       errors = list(d.value, checkTime);
     else if (/^(transition|animation)-timing-function$/.test(d.prop))
       errors = list(d.value, checkEase);
+    if (
+      !d.keyframes &&
+      !d.noPreference &&
+      /^(transform|scale|translate|rotate)$/.test(d.prop) &&
+      d.value !== 'none' &&
+      /:active\b/.test(d.selector)
+    )
+      errors.push(
+        `\`${d.prop}\` in an :active rule must sit under prefers-reduced-motion: no-preference`,
+      );
+    if (
+      !d.keyframes &&
+      /::view-transition-group\(/.test(d.selector) &&
+      /^animation(-name)?$/.test(d.prop) &&
+      d.value !== 'none'
+    )
+      errors.push(
+        'a ::view-transition-group must have `animation: none`, or it morphs size and position',
+      );
     for (const message of errors)
       problems.push({
         line: d.line,
