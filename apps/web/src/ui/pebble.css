@@ -1024,7 +1024,6 @@
     color: var(--muted);
     cursor: pointer;
   }
-  .eyebtn:hover,
   .eyebtn[aria-pressed='true'] {
     color: var(--ink);
   }
@@ -2789,10 +2788,6 @@
   padding: 0;
   text-decoration: none;
 }
-.iconbtn:hover {
-  background: var(--sunk);
-  color: var(--ink);
-}
 .iconbtn.sm {
   width: 28px;
   height: 28px;
@@ -4375,5 +4370,109 @@
       opacity: 1;
       transform: translateY(0);
     }
+  }
+}
+
+/* ===== M5 polish: press, hover, selected and focus states (pr4-10-polish; SPEC-petcare-004 5.7.6, SPEC-petcare-003 5.12.5) =====
+   Press is :active. A press scales only under no-preference; its colour change stays under reduce. Hover tints only
+   under (hover: hover), so a touch screen never keeps a sticky hover. Every duration is a token (0 s under reduce).
+   Transforms leave the layout box alone, so hit targets are measured at rest. The focus ring (base :focus-visible)
+   is never transitioned: no rule here lists outline. Unlayered on purpose, so these states beat the layered bases. */
+.btn,
+.chip,
+.chk,
+.prow {
+  transition:
+    transform var(--dur-1) var(--ease-out),
+    background-color var(--dur-1) var(--ease-out),
+    border-color var(--dur-1) var(--ease-out),
+    color var(--dur-1) var(--ease-out);
+}
+.seg button,
+.tabs button {
+  transition:
+    background-color var(--dur-2) var(--ease-out),
+    border-color var(--dur-2) var(--ease-out),
+    color var(--dur-2) var(--ease-out);
+}
+.btn:active:not(:disabled) {
+  background: var(--sunk);
+}
+.btn.primary:active:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 82%, var(--ink));
+}
+.btn.danger:active:not(:disabled) {
+  background: color-mix(in srgb, var(--bad) 14%, var(--surface));
+}
+.chip:active {
+  background: var(--sunk);
+}
+.chip[aria-pressed='true']:active {
+  background: color-mix(in srgb, var(--accent) 82%, var(--ink));
+}
+.chk:active:not([aria-pressed='true']) {
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface));
+  border-color: var(--accent);
+}
+.chk[aria-pressed='true']:active {
+  background: color-mix(in srgb, var(--accent) 82%, var(--ink));
+}
+.prow:active {
+  background: var(--sunk);
+}
+.seg button:active:not([aria-pressed='true']),
+.tabs button:active:not([aria-selected='true']) {
+  background: var(--sunk);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .btn:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+  .chip:active {
+    transform: scale(0.96);
+  }
+  .chk:active {
+    transform: scale(0.88);
+  }
+  .prow:active {
+    transform: scale(0.985);
+  }
+}
+@media (hover: hover) {
+  .btn:hover:not(:disabled):not(:active) {
+    background: var(--sunk);
+  }
+  .btn.primary:hover:not(:disabled):not(:active) {
+    background: color-mix(in srgb, var(--accent) 90%, var(--ink));
+  }
+  .btn.danger:hover:not(:disabled):not(:active) {
+    background: color-mix(in srgb, var(--bad) 8%, var(--surface));
+  }
+  .chip:hover:not([aria-pressed='true']):not(:active) {
+    background: var(--sunk);
+  }
+  .chip[aria-pressed='true']:hover:not(:active) {
+    background: color-mix(in srgb, var(--accent) 90%, var(--ink));
+  }
+  .chk:hover:not([aria-pressed='true']):not(:active) {
+    border-color: var(--accent);
+  }
+  .prow:hover:not(:active) {
+    background: color-mix(in srgb, var(--sunk) 55%, var(--surface));
+  }
+  .seg button:hover:not([aria-pressed='true']):not(:active),
+  .tabs button:hover:not([aria-selected='true']):not(:active) {
+    color: var(--ink);
+  }
+  .tabs button:hover:not([aria-selected='true']):not(:active) {
+    background: var(--sunk);
+  }
+  /* The hovers that sat in the base rules (.eyebtn, .iconbtn), now only where hover exists. */
+  .eyebtn:hover {
+    color: var(--ink);
+  }
+  .iconbtn:hover {
+    background: var(--sunk);
+    color: var(--ink);
   }
 }
