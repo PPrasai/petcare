@@ -123,6 +123,26 @@ describe('ConflictService', () => {
     expect(await whole.service.restorable(q)).toBe(true);
   });
 
+  it('F-04: restoreValue re-checks the pair and never sends half an amount', async () => {
+    const q = conflict({
+      id: 'cq',
+      recordType: 'mealPreset',
+      recordId: 'm1',
+      field: 'quantity',
+      keptValue: 150,
+      replacedValue: 2,
+    });
+    // The record was cleared after the check said yes: (2, null) would be half set.
+    const { service, update, markResolved } = setup(undefined, [q], {
+      quantity: null,
+      quantityUnit: null,
+    });
+    await expect(service.restoreValue(q)).rejects.toThrow();
+    await expect(service.restore(q)).rejects.toThrow();
+    expect(update).not.toHaveBeenCalled();
+    expect(markResolved).not.toHaveBeenCalled();
+  });
+
   it('other record types and fields restore one field as before', async () => {
     const { service, update } = setup();
     await service.restoreValue(

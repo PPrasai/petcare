@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mutation, pull, pushOne, uid } from './support/sync-helpers';
+import { mutation, pull, pullAll, pushOne, uid } from './support/sync-helpers';
 import { useSyncWorld } from './support/sync-world';
 
 // CON-petcare-003 I-15: careLog per-kind rules and append-only; mealPreset round-trips.
@@ -186,14 +186,26 @@ describe('mealPreset', () => {
     const petId = refs.petId;
     const create = (fields: Record<string, unknown>, id = uid()) =>
       pushOne(owner, mutation(householdId, 'mealPreset', 'create', { petId, ...fields }, { id }));
+    // The envelope leaves the keys out (CON-petcare-003 2.2): a missing row or a null both fail.
     const noAmount = (data: Record<string, unknown> | undefined) => {
-      expect(data?.quantity ?? undefined).toBeUndefined();
-      expect(data?.quantityUnit ?? undefined).toBeUndefined();
+      expect(data).toBeDefined();
+      expect(data).not.toHaveProperty('quantity');
+      expect(data).not.toHaveProperty('quantityUnit');
+    };
+    const pulled = async () => {
+      const { changes } = await pullAll(world.people().caretaker.client);
+      return new Map(
+        (changes as unknown as { id: string; type: string; data: Record<string, unknown> }[])
+          .filter((c) => c.type === 'mealPreset')
+          .map((c) => [c.id, c.data]),
+      );
     };
 
     const foodOnly = await create({ foodName: 'Treat' });
     expect(foodOnly.status).toBe('applied');
     noAmount(foodOnly.record?.data);
+    const foodOnlyId = foodOnly.record?.id ?? '';
+    expect(foodOnlyId).not.toBe('');
     for (const half of [{ quantity: 1 }, { quantityUnit: 'cup' }]) {
       const result = await create({ foodName: 'Half', ...half });
       expect(result.status, JSON.stringify(half)).toBe('rejected');
@@ -216,7 +228,10 @@ describe('mealPreset', () => {
       ),
     );
     expect(cleared.status).toBe('applied');
-    noAmount(cleared.record?.data);
+    // The cleared preset is read through a pull, not the push response.
+    const afterClear = await pulled();
+    expect(afterClear.has(kibble)).toBe(true);
+    noAmount(afterClear.get(kibble));
 
     const halfClear = await pushOne(
       owner,
@@ -243,15 +258,11 @@ describe('mealPreset', () => {
     );
     expect(refilled.status).toBe('applied');
 
-    const { body } = await pull(world.people().caretaker.client);
-    const presets = new Map(
-      (body.changes as { id: string; type: string; data: Record<string, unknown> }[])
-        .filter((c) => c.type === 'mealPreset')
-        .map((c) => [c.id, c.data]),
-    );
+    const presets = await pulled();
+    expect(presets.has(foodOnlyId)).toBe(true);
     expect(presets.get(kibble)).toMatchObject({ quantity: 150, quantityUnit: 'g' });
     expect(presets.get(other)).toMatchObject({ quantity: 120, quantityUnit: 'g' });
-    noAmount(presets.get(foodOnly.record?.id ?? ''));
+    noAmount(presets.get(foodOnlyId));
   });
 
   describe('a concurrent edit of a meal preset amount (I-32)', () => {
