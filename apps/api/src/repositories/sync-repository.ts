@@ -139,11 +139,21 @@ export function createSyncRepository(db: Db) {
 
     async insertConflicts(
       rows: Omit<ConflictRow, 'createdAt' | 'resolvedAt' | 'resolvedBy'>[],
+      sameTime: readonly (readonly [string, string])[] = [],
     ): Promise<void> {
       if (rows.length === 0) return;
       await db
         .insert(conflicts)
         .values(rows.map((r) => ({ ...r, createdAt: sql`clock_timestamp()` })));
+      // Each row reads the clock on its own; a pair (CON-petcare-003 2.2) shares the first row's time.
+      for (const [first, twin] of sameTime) {
+        await db
+          .update(conflicts)
+          .set({
+            createdAt: sql`(select f.created_at from conflicts f where f.id = ${first})`,
+          })
+          .where(eq(conflicts.id, twin));
+      }
     },
 
     async unresolvedConflicts(householdIds: string[], since: Date | null): Promise<ConflictRow[]> {

@@ -241,6 +241,12 @@ export function createPushProcessor(deps: SyncServiceDeps) {
     // preset amount, from an update that changed both halves, gets a twin on the other half, with
     // the same actors and the same createdAt, so the client can match them.
     if (m.type === 'mealPreset') {
+      // Both halves may conflict on their own (each had a later setter): still one time for the pair.
+      const quantityConflict = conflictByKey.get('quantity');
+      const unitConflict = conflictByKey.get('quantityUnit');
+      if (quantityConflict && unitConflict) {
+        (pending.sameTime ??= []).push([quantityConflict.id, unitConflict.id]);
+      }
       for (const [one, other] of [
         ['quantity', 'quantityUnit'],
         ['quantityUnit', 'quantity'],
@@ -259,7 +265,7 @@ export function createPushProcessor(deps: SyncServiceDeps) {
           first.winningBy,
           'concurrentFieldEdit',
         );
-        twin.createdAt = first.createdAt;
+        (pending.sameTime ??= []).push([first.id, twin.id]);
         pending.conflicts.push(twin);
         conflictIds.push(twin.id);
         conflictByKey.set(other, twin);
@@ -332,7 +338,7 @@ export function createPushProcessor(deps: SyncServiceDeps) {
       if (pending.changes.length > 0 || pending.conflicts.length > 0) {
         // seq order must equal commit order, or a pull could skip a change that commits late.
         await tx.sync.lockChangeLog();
-        await tx.sync.insertConflicts(pending.conflicts);
+        await tx.sync.insertConflicts(pending.conflicts, pending.sameTime);
         await tx.sync.appendChanges(pending.changes);
       }
       return result;
