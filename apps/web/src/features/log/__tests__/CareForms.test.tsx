@@ -15,13 +15,14 @@ vi.mock('@tanstack/react-router', () => ({
 import { DEFAULT_PREFERENCES } from '@petcare/domain';
 import { InvalidInput } from '../../../application/pet-service';
 import { HealthService } from '../../../application/health-service';
+import type { StoredRecord } from '../../../application/ports/record-store';
 import type { Services } from '../../../application/services';
 import { useFormStackStore } from '../../../state/form-stack';
 import { useSessionStore } from '../../../state/session';
 import { memoryStore } from '../../health/__tests__/memory-store';
 import { FormStackHost } from '../../shared/form-stack/FormStackHost';
 import { ServicesProvider } from '../../shared/services-context';
-import { MedicationForm } from '../CareForms';
+import { MealForm, MedicationForm } from '../CareForms';
 
 // SPEC-petcare-003 5.10.5 S4-2 and S4-4: the Log medication picker. The Log sheet is not a stack entry:
 // the medication form opens over it and the new medication reaches the field through the results channel.
@@ -239,5 +240,149 @@ describe('S4-2 the Log medication picker', () => {
     mount(false);
     expect(trigger().textContent).not.toContain('Not mine');
     useFormStackStore.setState({ results: null });
+  });
+});
+
+// INC-petcare-002 Q1 (c, f), Q1-t, Q2 (a-c): the meal form (04). The unit-level half of AC-247, AC-249, AC-251, AC-252.
+describe('INC-002 the meal form', () => {
+  const stored = (
+    id: string,
+    type: 'mealPreset' | 'careLog',
+    data: Record<string, unknown>,
+    extra: Partial<StoredRecord> = {},
+  ): StoredRecord => ({
+    id,
+    type,
+    householdId: 'h1',
+    version: 1,
+    createdBy: 'u1',
+    updatedAt: '2026-12-17T08:00:00Z',
+    deletedAt: null,
+    pending: false,
+    data,
+    ...extra,
+  });
+  const preset = (n: number, food: string, amount = true) =>
+    stored(
+      `p${n}`,
+      'mealPreset',
+      { petId: PET, foodName: food, ...(amount ? { quantity: 100, quantityUnit: 'g' } : {}) },
+      { updatedAt: `2026-12-17T08:0${n}:00Z` },
+    );
+  const recent = (food: string, minutesAgo: number) =>
+    stored('m1', 'careLog', {
+      petId: PET,
+      kind: 'meal',
+      foodName: food,
+      occurredAt: new Date(Date.now() - minutesAgo * 60_000).toISOString(),
+    });
+
+  const meal = vi.fn();
+  const mealFromPreset = vi.fn();
+  function mountMeal(presets: StoredRecord[], meals: StoredRecord[] = []) {
+    meal.mockReset();
+    meal.mockResolvedValue({ records: [], presetSaved: false });
+    mealFromPreset.mockReset();
+    mealFromPreset.mockResolvedValue([]);
+    const sorted = [...presets].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    const services = {
+      log: { presets: () => Promise.resolve(sorted), meal, mealFromPreset, undo: vi.fn() },
+      health: { all: () => Promise.resolve(meals) },
+      households: { members: () => Promise.resolve([{ userId: 'u2', name: 'Sita' }]) },
+    } as unknown as Services;
+    render(
+      <QueryClientProvider client={client}>
+        <ServicesProvider value={services}>
+          <MealForm petId={PET} petName="Momo" done={done} />
+        </ServicesProvider>
+      </QueryClientProvider>,
+    );
+  }
+  const presetButtons = () => screen.queryAllByTestId('meal-preset');
+
+  it('More presets moves focus to the 5th preset', async () => {
+    mountMeal([1, 2, 3, 4, 5, 6].map((n) => preset(n, `Food ${n}`)));
+    await waitFor(() => expect(presetButtons()).toHaveLength(4));
+    fireEvent.click(screen.getByRole('button', { name: 'More presets (2)' }));
+    await waitFor(() => expect(presetButtons()).toHaveLength(6));
+    expect(document.activeElement).toBe(presetButtons()[4]);
+    expect(screen.queryByRole('button', { name: /^More presets/ })).toBeNull();
+  });
+
+  it('four presets or fewer have no More presets button', async () => {
+    mountMeal([1, 2, 3, 4].map((n) => preset(n, `Food ${n}`)));
+    await waitFor(() => expect(presetButtons()).toHaveLength(4));
+    expect(screen.queryByRole('button', { name: /^More presets/ })).toBeNull();
+  });
+
+  it('A food-only preset button has no amount text and no empty element', async () => {
+    mountMeal([preset(1, 'Chicken', false)]);
+    await waitFor(() => expect(presetButtons()).toHaveLength(1));
+    const button = presetButtons()[0] as HTMLElement;
+    expect(button.textContent).toBe('Chicken');
+    expect(button.querySelectorAll('span')).toHaveLength(0);
+    expect(button.textContent).not.toMatch(/NaN|undefined/);
+    fireEvent.click(button);
+    await waitFor(() => expect(done).toHaveBeenCalledTimes(1));
+    expect(done.mock.calls[0]?.[0]).toBe('Logged Chicken for Momo');
+  });
+
+  it('a preset with an amount keeps its one-tap toast', async () => {
+    mountMeal([preset(1, 'Kibble')]);
+    await waitFor(() => expect(presetButtons()).toHaveLength(1));
+    fireEvent.click(presetButtons()[0] as HTMLElement);
+    await waitFor(() => expect(done).toHaveBeenCalledTimes(1));
+    expect(done.mock.calls[0]?.[0]).toBe('Logged Kibble, 100 g for Momo');
+  });
+
+  it('the toast says so when the meal was also saved as a preset', async () => {
+    meal.mockReset();
+    mountMeal([]);
+    meal.mockResolvedValue({ records: [], presetSaved: true });
+    fireEvent.change(screen.getByLabelText('Food'), { target: { value: 'Chicken' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save meal' }));
+    await waitFor(() => expect(done).toHaveBeenCalledTimes(1));
+    expect(done.mock.calls[0]?.[0]).toBe('Logged a meal for Momo and saved it as a preset');
+  });
+
+  it('shows Last fed and ticks the preset that matches the newest meal of today', async () => {
+    mountMeal([preset(1, 'Kibble', false), preset(2, 'Chicken')], [recent('Kibble', 0)]);
+    expect(await screen.findByText(/^Last fed: Today, .* · Kibble · You$/)).toBeTruthy();
+    const ticked = await screen.findByRole('button', { name: /last meal today$/ });
+    expect(ticked.textContent).toContain('Kibble');
+  });
+
+  it("The repeat ask's Cancel writes nothing and keeps the fields", async () => {
+    mountMeal([], [recent('Kibble', 5)]);
+    await screen.findByText(/^Last fed:/);
+    fireEvent.change(screen.getByLabelText('Food'), { target: { value: ' kibble ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save meal' }));
+    const question = await screen.findByText(/^You logged Kibble for Momo at .* Log another\?$/);
+    expect(meal).not.toHaveBeenCalled();
+    const box = question.parentElement as HTMLElement;
+    fireEvent.click(within(box).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByText(/Log another\?$/)).toBeNull();
+    expect(meal).not.toHaveBeenCalled();
+    expect((screen.getByLabelText('Food') as HTMLInputElement).value).toBe(' kibble ');
+    expect(done).not.toHaveBeenCalled();
+  });
+
+  it('Log another writes the meal', async () => {
+    mountMeal([], [recent('Kibble', 5)]);
+    await screen.findByText(/^Last fed:/);
+    fireEvent.change(screen.getByLabelText('Food'), { target: { value: 'Kibble' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save meal' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Log another' }));
+    await waitFor(() => expect(meal).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(done).toHaveBeenCalledTimes(1));
+  });
+
+  it('a meal of another food, or more than 30 minutes ago, logs at once', async () => {
+    mountMeal([], [recent('Kibble', 31)]);
+    await screen.findByText(/^Last fed:/);
+    fireEvent.change(screen.getByLabelText('Food'), { target: { value: 'Kibble' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save meal' }));
+    await waitFor(() => expect(meal).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('button', { name: 'Log another' })).toBeNull();
   });
 });
