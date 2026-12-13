@@ -103,7 +103,9 @@ export function usePageWindow<R>({
   /** Focus reaching the last loaded row pages in the next 20 (the rows go in `onFocus` of their list). */
   const onFocusRows = useCallback(
     (event: FocusEvent<HTMLElement>) => {
-      const last = event.currentTarget.lastElementChild;
+      // A row that is leaving (SPEC-petcare-003 5.12.4) is not the end of the list.
+      let last = event.currentTarget.lastElementChild;
+      while (last?.classList.contains('leaving')) last = last.previousElementSibling;
       if (last && last.contains(event.target)) loadMore();
     },
     [loadMore],
