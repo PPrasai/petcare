@@ -36,7 +36,8 @@ async function visibleInstance(page: Page, kind: Kind): Promise<Locator> {
   const paths = SCREENS[kind];
   for (const [i, path] of paths.entries()) {
     await page.goto(path);
-    await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
+    // The content column is on every screen; the bottom bar is not (the add-pet form has none).
+    await expect(page.locator('#content')).toBeVisible();
     const found = page.locator(kind).locator('visible=true').first();
     if (i === paths.length - 1) {
       await expect(found).toBeVisible();
@@ -108,6 +109,8 @@ test('M5-1: press and hover states show, never scale under reduce, and no hover 
   await test.step('.chk hit area at 390 is at least 44 x 44 over its ::after overhang', async () => {
     const chk = await visibleInstance(page, '.chk');
     await chk.scrollIntoViewIfNeeded();
+    // While the route crossfade runs, `elementFromPoint` answers with the root: probe once it has settled.
+    await settleAnimations(page);
     const hit = await chk.evaluate((node) => {
       const r = node.getBoundingClientRect();
       const pad = 16;

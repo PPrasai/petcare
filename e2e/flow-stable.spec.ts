@@ -3,6 +3,7 @@ import type { Locator, Page } from './support/test';
 import { addPet, waitSynced } from './support/app';
 import { appBaseURL } from './support/base-url';
 import { enter, startSession } from './support/matrix';
+import { settleAnimations } from './support/motion';
 import { SCREENS } from './support/screens';
 
 // QA-75 (UQ-04), SPEC-petcare-003 §5.12.1 M1-1 and M1-6, AC-186 and AC-191: a panel is one element at
@@ -11,16 +12,28 @@ import { SCREENS } from './support/screens';
 
 const HEIGHT = 900;
 
-/** Sets the width and waits for the shell and the media change to have followed it. */
+/**
+ * Sets the width and waits for proof that the page took the new tier: the sidebar exists from 860 px, the
+ * animations that follow the resize (the sidebar's width) have finished, and every `Flow` on the page is a
+ * grid exactly when the content column is 600 px or wider (`Flow.tsx`: flat below 600, mid from 600, wide
+ * from 960). The wait reads that state, not a number of frames (#settled, F-22).
+ */
 const resize = async (page: Page, width: number) => {
   await page.setViewportSize({ width, height: HEIGHT });
   await page.waitForFunction((w) => window.innerWidth === w, width);
-  // The sidebar exists from 860 px: the shell has taken the new tier.
   await expect(page.locator('.app[data-sidebar]')).toHaveCount(width >= 860 ? 1 : 0);
-  // Two frames: the observers and the layout effect of the tier change run by then.
-  await page.evaluate(
-    () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(null)))),
-  );
+  await settleAnimations(page);
+  await page.waitForFunction(() => {
+    const main = document.getElementById('content');
+    if (!(main instanceof HTMLElement)) return false;
+    const style = getComputedStyle(main);
+    const content =
+      main.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    const grid = matchMedia('(min-width: 860px)').matches && content >= 600;
+    return [...document.querySelectorAll('.two[data-layout]:has(.fh)')].every(
+      (flow) => flow.hasAttribute('data-flow') === grid,
+    );
+  });
 };
 
 type Marked = { __kept?: number };
@@ -70,8 +83,12 @@ test('M1-1: panels keep their nodes, state and typed text from 1280 to 900 to 82
       await expect(history).toBeVisible();
     }
     const details = history.locator('xpath=..');
-    // From 860 px a Disclosure starts open; the user closes it.
-    if (await details.evaluate((el) => (el as HTMLDetailsElement).open)) await history.click();
+    // From 860 px a Disclosure starts open (AC-186); the user closes it.
+    await expect(details, 'the history Disclosure starts open at 1280').toHaveJSProperty(
+      'open',
+      true,
+    );
+    await history.click();
     await expect(details).toHaveJSProperty('open', false);
     await mark(meas);
     for (const width of STEPS) {
@@ -217,10 +234,25 @@ test('M1-6: at 1280 the last panel of each column grows and Visits is a card pan
       }),
     ).toEqual({ host: true, col: true, grid: true, inside: true });
 
+    // Visits is not last in its column at any width, so its own `flex-grow` is 0 with or without the closed
+    // override. Make its host the last of its column (the `data-last` mark `Flow` sets) and read the computed
+    // value in the same step, so the override is what is under test (F-23); the mark is put back at once.
+    const asLast = () =>
+      visits.evaluate((el) => {
+        const host = el.parentElement;
+        if (!host) throw new Error('Visits has no host');
+        const had = host.hasAttribute('data-last');
+        host.setAttribute('data-last', '');
+        const grow = getComputedStyle(el).flexGrow;
+        if (!had) host.removeAttribute('data-last');
+        return grow;
+      });
+    expect(await asLast(), 'open and last: the card grows').toBe('1');
     // A closed panel does not grow, even as the last of its column.
     await summary.click();
     await expect(visits).toHaveJSProperty('open', false);
     await expect(visits).toHaveCSS('flex-grow', '0');
+    expect(await asLast(), 'closed and last: the card does not grow').toBe('0');
     // The count stays when it is closed.
     await expect(summary).toContainText(/· \d+/);
   });

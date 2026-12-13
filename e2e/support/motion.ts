@@ -8,7 +8,13 @@ import type { Locator, Page } from './test';
  * The cap is a ceiling for a stuck animation, not a delay: a settled page returns at once.
  */
 export async function settleAnimations(page: Page, capMs = 2000): Promise<void> {
-  await page.evaluate(async (cap) => {
+  // The page's own cap uses `setTimeout` and `performance.now`, which `page.clock.install()` replaces and
+  // holds: under a paused clock it would never fire. The runner's real timer is the second ceiling (F-35).
+  let ceiling: NodeJS.Timeout | undefined;
+  const capped = new Promise<void>((resolve) => {
+    ceiling = setTimeout(resolve, capMs + 250);
+  });
+  const settled = page.evaluate(async (cap) => {
     const deadline = performance.now() + cap;
     const pending = () =>
       document
@@ -27,6 +33,13 @@ export async function settleAnimations(page: Page, capMs = 2000): Promise<void> 
       window.clearTimeout(timer);
     }
   }, capMs);
+  try {
+    await Promise.race([settled, capped]);
+  } finally {
+    clearTimeout(ceiling);
+    // A page that was left hanging by the race must not fail the test later, on a closed page.
+    settled.catch(() => undefined);
+  }
 }
 
 /**
