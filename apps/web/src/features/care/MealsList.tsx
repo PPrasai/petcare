@@ -160,12 +160,12 @@ function MealDayList({
 }: {
   title: string;
   meals: StoredRecord[];
-  row: (meal: StoredRecord) => ReactNode;
+  row: (meal: StoredRecord, leaving: boolean) => ReactNode;
 }) {
   const presence = usePresence(meals, (m) => m.id);
   return (
     <ul aria-label={title} {...presence.listProps}>
-      {presence.rows.map(({ item }) => row(item))}
+      {presence.rows.map(({ item, leaving }) => row(item, leaving))}
     </ul>
   );
 }
@@ -197,6 +197,10 @@ export function MealsList({ petId, petName }: { petId: string; petName: string }
     retry: false,
   });
   const [editing, setEditing] = useState<string | null>(null);
+  // The meal deleted from its editor: the editor stays its row until the meal has left the list, so
+  // the leaving row is the node that was shown, not a plain row that would replace it and restart the
+  // exit (F-33). `gone` is set once the list no longer has it; an Undo that brings it back ends this.
+  const [deleted, setDeleted] = useState<{ id: string; gone: boolean } | null>(null);
   const root = useRef<HTMLDivElement>(null);
   // Where focus goes once the list no longer holds `gone` (Q4-f): a meal's Edit, or Log a meal.
   const after = useRef<{ gone: string; focus: string | null } | null>(null);
@@ -213,6 +217,12 @@ export function MealsList({ petId, petName }: { petId: string; petName: string }
   const groups = dayGroups(all, petId, now, tz);
   const shownMeals = groups.flatMap((g) => g.meals);
   const days = usePresence(groups, (g) => g.day);
+  // Follows the deleted meal through the list's reads, during render (no effect, so no extra pass).
+  if (deleted && meals.data) {
+    const present = meals.data.some((m) => m.id === deleted.id);
+    if (!deleted.gone && !present) setDeleted({ id: deleted.id, gone: true });
+    else if (deleted.gone && present) setDeleted(null);
+  }
 
   useEffect(() => {
     const pending = after.current;
@@ -247,8 +257,10 @@ export function MealsList({ petId, petName }: { petId: string; petName: string }
   };
   const remove = async (meal: StoredRecord) => {
     after.current = { gone: meal.id, focus: neighbour(meal) };
-    if (await removeMeal(meal, mealName(meal.data, tz))) setEditing(null);
-    else after.current = null;
+    if (await removeMeal(meal, mealName(meal.data, tz))) {
+      setDeleted({ id: meal.id, gone: false });
+      setEditing(null);
+    } else after.current = null;
   };
 
   return (
@@ -278,8 +290,9 @@ export function MealsList({ petId, petName }: { petId: string; petName: string }
               <MealDayList
                 title={title}
                 meals={g.meals}
-                row={(m) => {
-                  if (editing === m.id) {
+                row={(m, leaving) => {
+                  const leavingEditor = deleted?.id === m.id && (leaving || !deleted.gone);
+                  if (editing === m.id || leavingEditor) {
                     return (
                       <MealEditor
                         key={m.id}
