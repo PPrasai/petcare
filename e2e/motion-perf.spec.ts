@@ -30,12 +30,16 @@ const EVIDENCE = process.env.PR4_PERF_OUT ?? '.aeom/evidence/pr4-perf-m4.json';
 // last, with no attribution (S-45). Window (b), after the commit: an init-script `MutationObserver` marks when
 // `aria-selected` changes; the frame intervals run from the `requestAnimationFrame` times after that mark until
 // `settleAnimations` returns, and their 95th percentile is at most 25 ms (S-43: a CI reading above it is a
-// Discovery, never a wider bound). The commit's own task is a reading, not gated. The finger is a run of
+// Discovery, never a wider bound). The settle itself, the slide the user sees, is gated too (REVIEW_PR74_PR4
+// F-07): from `pointerup` to the `transitionend` of the pane's settle, at least `MIN_SETTLE_INTERVALS` frame
+// intervals, so a window that holds a frame or two cannot pass for it. The commit's own task is a reading, not gated. The finger is a run of
 // synthetic touch `PointerEvent`s with time stamps the spec sets (24 moves 16 ms apart, S-42).
 const EVIDENCE_M3 = process.env.PR4_PERF_M3_OUT ?? '.aeom/evidence/pr4-perf-m3.json';
 const LONG_TASK_MS = 50;
 const MOVES = 24;
 const MOVE_MS = 16;
+/** The settle runs `--dur-3` x the share of the width left (about 0.6 x 240 ms): well over six frames at 60 Hz. */
+const MIN_SETTLE_INTERVALS = 6;
 
 interface M3Recorder {
   longtasks: { start: number; duration: number }[];
@@ -44,6 +48,8 @@ interface M3Recorder {
   selIdx: number;
   selAt: number;
   upAt: number;
+  endIdx: number;
+  endAt: number;
   armed: boolean;
   on: boolean;
   flush: () => void;
@@ -60,6 +66,8 @@ function m3Recorder() {
     selIdx: -1,
     selAt: 0,
     upAt: 0,
+    endIdx: -1,
+    endAt: 0,
     armed: false,
     on: false,
     flush: () => undefined,
@@ -97,6 +105,18 @@ function m3Recorder() {
     rec.upAt = performance.now();
     requestAnimationFrame(loop);
   };
+  // The end of the pane's settle: the `transitionend` of its transform, after the up.
+  document.addEventListener(
+    'transitionend',
+    (e) => {
+      const el = e.target as Element;
+      if (!rec.armed || rec.endIdx >= 0 || e.propertyName !== 'transform') return;
+      if (el.getAttribute('role') !== 'tabpanel') return;
+      rec.endIdx = rec.times.length;
+      rec.endAt = performance.now();
+    },
+    true,
+  );
   new MutationObserver((records) => {
     if (!rec.armed || rec.selIdx >= 0) return;
     for (const r of records) {
@@ -232,6 +252,8 @@ test('M3-6: the swipe stays within the frame budget', async ({ page, browser, br
       selIdx: rec.selIdx,
       selAt: rec.selAt,
       upAt: rec.upAt,
+      endIdx: rec.endIdx,
+      endAt: rec.endAt,
     };
   });
   const trace = JSON.parse((await browser.stopTracing()).toString()) as
@@ -259,7 +281,17 @@ test('M3-6: the swipe stays within the frame budget', async ({ page, browser, br
       e.ts <= (endMark?.ts ?? -Infinity),
   ).length;
 
-  // Window (b): frame intervals from the first frame after the commit's mark until the settle returned.
+  // Window (b), the slide: from the up (the recorder's `upAt` is read just before the up is dispatched, so the
+  // handler's own work is in the first interval) to the `transitionend` of the pane's settle.
+  expect(read.endIdx, "the pane's settle `transitionend` was seen after the up").toBeGreaterThan(0);
+  const slideSpan = [read.upAt, ...read.times.slice(0, read.endIdx)];
+  const slideIntervals = slideSpan.slice(1).map((v, i) => v - (slideSpan[i] ?? v));
+  expect(
+    slideIntervals.length,
+    'the settle window held too few frame intervals to be the slide',
+  ).toBeGreaterThanOrEqual(MIN_SETTLE_INTERVALS);
+
+  // Window (b), the commit: frame intervals from the first frame after the commit's mark until the settle returned.
   expect(read.selIdx, 'aria-selected changed after the up').toBeGreaterThanOrEqual(0);
   const settleTimes = read.times.slice(read.selIdx);
   const intervals = settleTimes.slice(1).map((v, i) => v - (settleTimes[i] ?? v));
@@ -268,9 +300,6 @@ test('M3-6: the swipe stays within the frame budget', async ({ page, browser, br
     const sorted = [...values].sort((a, b) => a - b);
     return sorted[Math.max(0, Math.ceil(sorted.length * 0.95) - 1)] ?? 0;
   };
-  // The slide itself (the up to the commit) is read too, and not gated (the window above is the AS's).
-  const slideTimes = read.times.slice(0, read.selIdx + 1);
-  const slide = slideTimes.slice(1).map((v, i) => v - (slideTimes[i] ?? v));
 
   const reading = {
     slice: 'M3',
@@ -286,12 +315,18 @@ test('M3-6: the swipe stays within the frame budget', async ({ page, browser, br
       longestTaskMs: Math.max(0, ...gestureTasks.map((e) => e.duration)),
       layouts,
     },
+    slide: {
+      frames: slideSpan.length,
+      intervals: slideIntervals.length,
+      p95Ms: p95(slideIntervals),
+      maxMs: Math.max(0, ...slideIntervals),
+      windowMs: read.endAt - read.upAt,
+    },
     settle: {
       frames: settleTimes.length,
       p95Ms: p95(intervals),
       maxMs: Math.max(0, ...intervals),
     },
-    slide: { frames: slideTimes.length, p95Ms: p95(slide), maxMs: Math.max(0, ...slide) },
     commit: { upToSelectedMs: read.selAt - read.upAt },
   };
   await mkdir(path.dirname(EVIDENCE_M3), { recursive: true });
@@ -303,7 +338,13 @@ test('M3-6: the swipe stays within the frame budget', async ({ page, browser, br
     layouts,
     'more than one layout in the gesture (the skeleton insert is the one)',
   ).toBeLessThanOrEqual(1);
-  expect(reading.settle.p95Ms).toBeLessThanOrEqual(FRAME_BUDGET_MS);
+  expect(
+    reading.slide.p95Ms,
+    'p95 frame interval, pointerup to the end of the settle',
+  ).toBeLessThanOrEqual(FRAME_BUDGET_MS);
+  expect(reading.settle.p95Ms, 'p95 frame interval, commit to settled').toBeLessThanOrEqual(
+    FRAME_BUDGET_MS,
+  );
 });
 
 // ---- M3-6 (sprint 09t, slice M3: the swipe windows) goes above this line. ----
@@ -407,6 +448,15 @@ async function measure(
 ): Promise<{ reading: Reading; frames: Frames }> {
   await page.evaluate(startRecorder, { kind, pets });
   await act();
+  // The commit renders some time after the tap (a write, then the render, slower under the CPU throttle): wait
+  // for the proof that it did (the recorder's mark), on the real frame clock, then for the animations it started.
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        const look = () => (window.__fr.startIdx >= 0 ? resolve() : window.__realRaf(look));
+        look();
+      }),
+  );
   await settleAnimations(page);
   const frames = await page.evaluate(() => {
     window.__fr.on = false;

@@ -1,14 +1,14 @@
 import { expect, test } from './support/test';
-import type { Locator, Page } from './support/test';
+import type { CDPSession, Locator, Page } from './support/test';
 import { startSession } from './support/matrix';
 import { settleAnimations } from './support/motion';
 
 // QA-78, SPEC-petcare-003 §5.12.3 M3-2, M3-3 and M3-4 (AC-234, AC-235, AC-236), UQ-22, UQ-10, UQ-11, Q1, Q2.
-// Written from the SPEC and the frozen items; red until pr4-08-swipe: no pane transform, no `.ghost`, and a
-// touch handler that ignores pointer events. The swipe is a pointer engine, so the finger here is a series of
-// synthetic `PointerEvent`s on both engines (WAVES §9 S-36, S-42): each has `pointerId`, `isPrimary`,
-// `pointerType: 'touch'`, and a `timeStamp` the spec sets, so the speed of a drag is the spec's, never the
-// clock's (WAVES §1.14). Mid-drag reads happen between moves, before the up.
+// The finger is real touch input on Chromium: CDP `Input.dispatchTouchEvent`, so the browser makes the pointer
+// events, takes `touch-action: pan-y` into account and keeps a second finger (IF-111). On WebKit, which has no
+// CDP touch, it is a series of synthetic `PointerEvent`s (WAVES §9 S-36, S-42). Either way each event has a
+// time stamp the spec sets (CDP `timestamp`, or the event's own), so the speed of a drag is the spec's, never
+// the clock's (WAVES §1.14). Mid-drag reads happen between moves, before the up.
 test.use({
   reducedMotion: 'no-preference',
   viewport: { width: 390, height: 844 },
@@ -22,10 +22,36 @@ type FingerWindow = Window & { __fingers?: Map<number, Element> };
 const IGNORED =
   'dialog, [popover], input, textarea, select, [contenteditable], .copyable, [data-noswipe]';
 
-/** One or two fingers, as pointer events with a time stamp of the spec's own. */
+/**
+ * One or two fingers. On Chromium: CDP touch (every call sends the whole set of points that are down, with
+ * the spec's `timestamp`); elsewhere: synthetic touch `PointerEvent`s with a `timeStamp` of the spec's own.
+ */
 class Finger {
-  private t = 5000;
-  constructor(private readonly page: Page) {}
+  private t: number;
+  private readonly real: boolean;
+  private session: CDPSession | null = null;
+  private readonly down_ = new Map<number, Point>();
+  constructor(private readonly page: Page) {
+    this.real = page.context().browser()?.browserType().name() === 'chromium';
+    this.t = this.real ? Date.now() : 5000;
+  }
+
+  private async cdp(
+    type: 'touchStart' | 'touchMove' | 'touchEnd',
+    dt: number,
+    id: number,
+    point: Point,
+  ) {
+    this.t += dt;
+    this.session ??= await this.page.context().newCDPSession(this.page);
+    if (type === 'touchEnd') this.down_.delete(id);
+    else this.down_.set(id, point);
+    await this.session.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: [...this.down_].map(([pid, p]) => ({ x: p.x, y: p.y, id: pid })),
+      timestamp: this.t / 1000,
+    });
+  }
 
   private fire(type: string, point: Point, dt: number, id: number) {
     this.t += dt;
@@ -62,13 +88,17 @@ class Finger {
   }
 
   down(point: Point, id = 1) {
-    return this.fire('pointerdown', point, 0, id);
+    return this.real
+      ? this.cdp('touchStart', 0, id, point)
+      : this.fire('pointerdown', point, 0, id);
   }
   move(point: Point, dt: number, id = 1) {
-    return this.fire('pointermove', point, dt, id);
+    return this.real
+      ? this.cdp('touchMove', dt, id, point)
+      : this.fire('pointermove', point, dt, id);
   }
   up(point: Point, dt = 0, id = 1) {
-    return this.fire('pointerup', point, dt, id);
+    return this.real ? this.cdp('touchEnd', dt, id, point) : this.fire('pointerup', point, dt, id);
   }
   /** Time passes for the events that follow, with no event (a finger held still). */
   hold(ms: number) {
@@ -129,10 +159,47 @@ const midDrag = (page: Page) =>
 const inlineTransform = (page: Page) =>
   pane(page).evaluate((el) => (el as HTMLElement).style.transform);
 
-/** After a gesture is over: no skeleton is left and the pane is not offset. */
+/**
+ * After a gesture is over: the page has taken what it asked (a frame to start the settle, then every finite
+ * animation ended, the settle's own `transitionend` among them), no skeleton is left and the pane is not
+ * offset. `cleanup()` removes the skeleton and clears the inline transform in one call, so the skeleton
+ * being gone is the proof; the transform is read once, never polled.
+ */
 async function atRest(page: Page, what: string) {
+  await settled(page);
   await expect(ghosts(page), `${what}: no .ghost is left`).toHaveCount(0);
-  await expect.poll(() => inlineTransform(page), { message: `${what}: inline transform` }).toBe('');
+  expect(await inlineTransform(page), `${what}: inline transform`).toBe('');
+}
+
+type ProbeWindow = Window & {
+  __touch?: {
+    type: string;
+    trusted: boolean;
+    pointerType: string;
+    stamp: number;
+    captured: boolean;
+  }[];
+};
+
+/** Init script: what the page's own pointer events were (real input is trusted, touch, and captured). */
+function touchProbe() {
+  const log: NonNullable<ProbeWindow['__touch']> = [];
+  (window as ProbeWindow).__touch = log;
+  for (const type of ['pointermove', 'pointerup'] as const) {
+    document.addEventListener(
+      type,
+      (e) =>
+        log.push({
+          type,
+          trusted: e.isTrusted,
+          pointerType: e.pointerType,
+          stamp: e.timeStamp,
+          captured:
+            document.querySelector('[role="tabpanel"]')?.hasPointerCapture(e.pointerId) ?? false,
+        }),
+      true,
+    );
+  }
 }
 
 /** The demo pet's profile on Health, with the lazy panes in, so no placeholder shifts a drag. */
@@ -180,7 +247,9 @@ const START_RIGHT = 50;
 
 test('M3-2: the pane follows the finger, shows a skeleton, and commits past a third or on a fling', async ({
   page,
+  browserName,
 }) => {
+  await page.addInitScript(touchProbe);
   await openDemoHealth(page);
   const width = await paneWidth(page);
   const y = await freeY(page, START_LEFT);
@@ -189,6 +258,7 @@ test('M3-2: the pane follows the finger, shows a skeleton, and commits past a th
   const finger = new Finger(page);
 
   // 1. A drag to 40 %: the pane follows, a skeleton waits beside it, the page does not widen; release commits.
+  await page.evaluate(() => ((window as ProbeWindow).__touch ?? []).splice(0));
   await finger.down(from);
   await finger.drag(from, at(0.4), 6, 16);
   await frame(page);
@@ -202,6 +272,18 @@ test('M3-2: the pane follows the finger, shows a skeleton, and commits past a th
   await finger.up(at(0.4));
   await selected(page, 'Care');
   await atRest(page, '40 %');
+  if (browserName === 'chromium') {
+    // The input was the browser's: trusted touch events, and the lock's `setPointerCapture` took.
+    const log = await page.evaluate(() => (window as ProbeWindow).__touch ?? []);
+    const moves = log.filter((e) => e.type === 'pointermove');
+    expect(moves.length, 'the browser delivered the moves').toBeGreaterThanOrEqual(6);
+    expect(
+      log.every((e) => e.trusted && e.pointerType === 'touch'),
+      'every pointer event is trusted touch input',
+    ).toBe(true);
+    expect(moves.at(-1)?.captured, 'the pane holds the pointer capture after the lock').toBe(true);
+    expect(log.at(-1)?.type, 'the gesture ends with a pointerup').toBe('pointerup');
+  }
   await settled(page);
 
   // 2. To 40 % and back to 10 %: it settles back and keeps Health.
@@ -353,14 +435,23 @@ test('M3-3: no tab change for scrollers, fields, dialogs, edges, two fingers or 
     await nothingHappened(page, 'Health', `a drag from ${label}`);
   }
 
-  // A vertical drag (|dx| is under 1.5 x |dy|: the browser scrolls).
+  // A diagonal drag that starts vertical (|dx| is under 1.5 x |dy| at the lock): the browser scrolls and the
+  // swipe is off for good. Its horizontal part (150 px, 38 % of the pane) would commit if it had locked
+  // horizontally, so a swipe that locked late or ignored the first move would change the tab.
   {
-    const from = { x: 200, y };
-    const to = { x: 170, y: y + 200 };
+    const dy = y > 400 ? -200 : 200;
+    const from = { x: 250, y };
+    const turn = { x: from.x, y: y + dy * 0.3 };
+    const to = { x: from.x - 150, y: y + dy };
     await finger.down(from);
-    await finger.drag(from, to, 5, 16);
+    await finger.drag(from, turn, 2, 16);
+    await finger.drag(turn, to, 4, 16);
+    await frame(page);
+    const mid = await midDrag(page);
+    expect(mid.ghosts, 'a vertical-first drag shows no skeleton').toBe(0);
+    expect(await inlineTransform(page), 'a vertical-first drag does not move the pane').toBe('');
     await finger.up(to);
-    await nothingHappened(page, 'Health', 'a vertical drag');
+    await nothingHappened(page, 'Health', 'a diagonal drag that starts vertical');
   }
 
   // Two fingers: the second one cancels the gesture of the first.
@@ -410,6 +501,36 @@ test('M3-3: no tab change for scrollers, fields, dialogs, edges, two fingers or 
     await page.clock.resume();
     await nothingHappened(page, 'Health', 'a press held 500 ms');
   }
+});
+
+test('M3-2: a drag that locks one way, goes back past the start and is released, stays on the tab', async ({
+  page,
+}) => {
+  await openDemoHealth(page);
+  const width = await paneWidth(page);
+  const y = await freeY(page, 200);
+  const start = { x: 200, y };
+  const lock = { x: 180, y }; // 20 px to the left: the drag locks towards the next tab
+  const finger = new Finger(page);
+
+  // To the other side by distance: lock at -20, release at +40 % of the pane.
+  await finger.down(start);
+  await finger.drag(start, lock, 2, 16);
+  await finger.drag(lock, { x: 200 + width * 0.4, y }, 6, 16);
+  await frame(page);
+  expect((await midDrag(page)).ghosts, 'the drag is live, past the start').toBe(1);
+  await finger.up({ x: 200 + width * 0.4, y });
+  await atRest(page, 'back past the start by distance');
+  await selected(page, 'Health');
+
+  // To the other side by a fling: lock at -20, then 30 % to the right in 3 moves 16 ms apart.
+  await settled(page);
+  await finger.down(start);
+  await finger.drag(start, lock, 2, 16);
+  await finger.drag(lock, { x: 200 + width * 0.3, y }, 3, 16);
+  await finger.up({ x: 200 + width * 0.3, y });
+  await atRest(page, 'back past the start by a fling');
+  await selected(page, 'Health');
 });
 
 test('M3-4: a committed swipe moves focus to the new tab and announces nothing', async ({
