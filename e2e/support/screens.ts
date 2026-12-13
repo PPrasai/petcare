@@ -1583,15 +1583,18 @@ export const SCREENS: Screen[] = [
     open: async (page) => {
       const pending = page.getByText('Saved on this device. Will sync when online.');
       await expect(pending).toHaveCount(0);
+      // DEF-068: the header chip is part of the fingerprint. A sync that started while online and
+      // succeeds after the switch sets the chip back to Online, so go offline only when no sync is
+      // running ('Online', not 'Syncing…'), and after the save prove the chip settled on Offline.
+      const chip = page.getByTestId('connectivity');
+      await expect(chip).toHaveText('Online');
       await page.context().setOffline(true);
-      // The header chip turns Offline on the browser's offline event, which can land after the
-      // note below: wait until the chip says so, as S-06 offline does (DEF-068).
-      await expect(async () => {
-        await page.evaluate(() => window.dispatchEvent(new Event('offline')));
-        await expect(page.getByTestId('connectivity')).toHaveText('Offline', { timeout: 1000 });
-      }).toPass({ timeout: 15_000 });
       await page.getByRole('button', { name: 'Save preferences' }).click();
       await expect(pending).toBeVisible();
+      await expect(async () => {
+        await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+        await expect(chip).toHaveText('Offline', { timeout: 1000 });
+      }).toPass({ timeout: 15_000 });
     },
   },
   // Last in the demo: ticking a task changes the order of the pets for the states after it.
