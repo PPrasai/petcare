@@ -91,6 +91,28 @@ describe('migrations match schema.sql (I-11)', () => {
     expect(b.constraints).toEqual(a.constraints);
   });
 
+  it('after 0009 the meal preset amount pair is nullable and carries the pair CHECK, as in schema.sql (CON-003 0.10.2)', async () => {
+    const [a, b] = await Promise.all([
+      describeSchema(fromSql.url),
+      describeSchema(fromMigrations.url),
+    ]);
+    for (const db of [a, b]) {
+      const amount = db.columns.filter(
+        (c) =>
+          c.table_name === 'meal_presets' &&
+          (c.column_name === 'quantity' || c.column_name === 'quantity_unit'),
+      );
+      expect(amount.map((c) => c.is_nullable)).toEqual(['YES', 'YES']);
+      const pair = db.constraints.filter(
+        (c) => c.table_name === 'meal_presets' && c.definition.includes('IS NULL'),
+      );
+      expect(pair).toHaveLength(1);
+    }
+    expect(b.constraints.filter((c) => c.table_name === 'meal_presets')).toEqual(
+      a.constraints.filter((c) => c.table_name === 'meal_presets'),
+    );
+  });
+
   it('creates 35 tables from schema.sql', async () => {
     const a = await describeSchema(fromSql.url);
     expect(new Set(a.columns.map((c) => c.table_name)).size).toBe(35);
