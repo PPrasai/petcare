@@ -282,10 +282,15 @@ export class LogService {
     const quantity = parseAmount(input.quantity);
     const tz = prefs.timeZone;
     const was = String(old.data.occurredAt);
-    const occurredAt =
+    const moved =
       input.time === ''
-        ? was
-        : localToInstant(instantToLocalDate(Date.parse(was), tz), input.time, tz).toISOString();
+        ? undefined
+        : localToInstant(instantToLocalDate(Date.parse(was), tz), input.time, tz);
+    // The time field still holding the meal's own HH:MM keeps its instant, seconds included.
+    const sameTime =
+      moved === undefined ||
+      Math.floor(moved.getTime() / 60_000) === Math.floor(Date.parse(was) / 60_000);
+    const occurredAt = sameTime ? was : (moved as Date).toISOString();
     const data = {
       kind: 'meal',
       petId: old.data.petId,
@@ -293,6 +298,9 @@ export class LogService {
       ...mealFields(food, quantity, input.unit),
     };
     checkRecord('careLog', data);
+    // Nothing changed is not an edit: no replacement, so "logged by" stays with the first person (F-07).
+    // The food is compared as written: a change of case is an edit.
+    if (sameTime && old.data.foodName === food && sameCombination(old.data, data)) return old.id;
     const ops: WriteOp[] = [
       { op: 'create', type: 'careLog', data },
       { op: 'delete', type: 'careLog', id: old.id },
