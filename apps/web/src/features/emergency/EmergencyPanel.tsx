@@ -544,6 +544,15 @@ export function EmergencyPanel({
     </Card>
   );
 
+  // The phone's two buttons, where the desktop shows the lost and preview panels.
+  const acts =
+    owner && (lostButton || revoke) ? (
+      <div className="acts">
+        {lostButton}
+        {revoke}
+      </div>
+    ) : null;
+
   return (
     <>
       {lost ? (
@@ -558,38 +567,18 @@ export function EmergencyPanel({
       ) : null}
       <Flow
         layout={wide ? 'emergency' : undefined}
-        panels={
-          wide
-            ? {
-                card: cardPanel,
-                found: foundPanel,
-                medical: medicalPanel,
-                activity: activityPanel,
-                lost: lostPanel,
-                preview: previewPanel,
-              }
-            : {}
-        }
+        panels={{
+          card: cardPanel,
+          found: foundPanel,
+          medical: medicalPanel,
+          activity: activityPanel,
+          lost: wide ? lostPanel : null,
+          preview: wide ? previewPanel : null,
+          acts: wide ? null : acts,
+        }}
         plan={PLAN}
-      >
-        <div className="stack">{cardPanel}</div>
-        <div className="stack">
-          {foundPanel}
-          {medicalPanel}
-          {activityPanel}
-          {wide ? (
-            <>
-              {lostPanel}
-              {previewPanel}
-            </>
-          ) : owner && (lostButton || revoke) ? (
-            <div className="acts">
-              {lostButton}
-              {revoke}
-            </div>
-          ) : null}
-        </div>
-      </Flow>
+        flat={[['card'], ['found', 'medical', 'activity', 'lost', 'preview', 'acts']]}
+      />
       {/* Mounted only while asking: a closed <dialog> would be a stray block in main. */}
       {confirming !== null ? (
         <Dialog

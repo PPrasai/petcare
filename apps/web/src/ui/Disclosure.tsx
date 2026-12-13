@@ -17,6 +17,8 @@ interface DisclosureProps {
   level?: 2 | 3;
   /** Shown as "· 23" right after the card form's title, closed and open. */
   count?: number;
+  /** The card form's `data-area`: the card is a panel of the page grid (SPEC-petcare-004 5.7.6). */
+  area?: string;
   /** Extra class on the card form (for example the overdue tone). */
   tone?: string;
   /** Controlled open state (so Back can restore it); with `onOpenChange`. */
@@ -39,6 +41,7 @@ export function Disclosure({
   card,
   level = 3,
   count,
+  area,
   tone,
   open: controlled,
   onOpenChange,
@@ -58,7 +61,12 @@ export function Disclosure({
   if (card) {
     const Heading = `h${level}` as const;
     return (
-      <details className={`disc dcard${tone ? ` ${tone}` : ''}`} open={open} onToggle={onToggle}>
+      <details
+        className={`disc dcard${tone ? ` ${tone}` : ''}`}
+        data-area={area}
+        open={open}
+        onToggle={onToggle}
+      >
         <summary>
           <Heading className="ttl">{title}</Heading>
           {count !== undefined ? (

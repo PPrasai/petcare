@@ -1,4 +1,12 @@
-import { Fragment, useEffect, useRef, useSyncExternalStore } from 'react';
+import {
+  Fragment,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
+import { createPortal } from 'react-dom';
 import type { ReactNode } from 'react';
 import { beginTierChange, freezable, onTierRelease } from './tier-freeze';
 import { WIDE_QUERY } from './use-wide-screen';
@@ -66,8 +74,8 @@ const FOCUSABLE = 'a[href], button, input, select, textarea, summary, [tabindex]
  * holds a link or a button already is; a text-only one (the week ahead, say) gets a focus stop while it
  * overflows, named by its heading, and loses it again when it fits.
  */
-function markScrollable(root: HTMLElement) {
-  for (const panel of root.querySelectorAll<HTMLElement>(':scope > .col > [data-area]')) {
+function markScrollable(root: HTMLElement, selector = ':scope > .col > [data-area]') {
+  for (const panel of root.querySelectorAll<HTMLElement>(selector)) {
     const overflows = panel.scrollHeight > panel.clientHeight + 1;
     const needsStop = overflows && panel.querySelector(FOCUSABLE) === null;
     if (needsStop) {
@@ -95,6 +103,26 @@ export interface FlowPlan {
   mid: FlowColumn[];
 }
 
+/** A flat group: a panel key, or the keys of a `div.stack` (SPEC-petcare-003 5.12.1). */
+export type FlowGroup = string | string[];
+
+interface FlowProps {
+  layout: string | undefined;
+  panels: Record<string, ReactNode>;
+  plan: FlowPlan;
+  /**
+   * The phone's order, in groups. With it each panel is rendered once, through a portal into its own
+   * host, and `Flow` moves the hosts between the containers it builds for the tier, so a tier change
+   * moves panels and remounts none. Without it the `children` are rendered as they are.
+   */
+  flat?: FlowGroup[];
+  children?: ReactNode;
+}
+
+function useTier(): Tier {
+  return useSyncExternalStore(subscribe, tierNow, () => 'flat' as Tier);
+}
+
 /**
  * A panel grid whose columns stack their panels on their own (SPEC-petcare-004 5.5, amended): a
  * short panel is never held apart from the one under it by a taller neighbour. From 860 px the
@@ -102,18 +130,16 @@ export interface FlowPlan {
  * the keyboard follows the eye); under 600 px of content, and on a phone, the `children` are
  * rendered as they are, which keeps the phone's structure as it was.
  */
-export function Flow({
-  layout,
-  panels,
-  plan,
-  children,
-}: {
-  layout: string | undefined;
-  panels: Record<string, ReactNode>;
-  plan: FlowPlan;
-  children: ReactNode;
-}) {
-  const tier = useSyncExternalStore(subscribe, tierNow, () => 'flat' as Tier);
+export function Flow(props: FlowProps) {
+  return props.flat ? (
+    <FlatFlow layout={props.layout} panels={props.panels} plan={props.plan} flat={props.flat} />
+  ) : (
+    <ChildrenFlow {...props} />
+  );
+}
+
+function ChildrenFlow({ layout, panels, plan, children }: FlowProps) {
+  const tier = useTier();
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = root.current;
@@ -154,6 +180,182 @@ export function Flow({
           ))}
         </div>
       ))}
+    </div>
+  );
+}
+
+const HAS_AREA = (host: Element) => host.firstElementChild?.hasAttribute('data-area') === true;
+
+/** Sets `data-last` on the last panel host of each column whose panel has a `data-area`. */
+function markLast(root: HTMLElement) {
+  const flowing = root.hasAttribute('data-flow');
+  for (const host of root.querySelectorAll(':scope .fh[data-last]'))
+    host.removeAttribute('data-last');
+  if (!flowing) return;
+  for (const col of root.querySelectorAll(':scope > .col')) {
+    const withArea = Array.from(col.children).filter(HAS_AREA);
+    withArea[withArea.length - 1]?.setAttribute('data-last', '');
+  }
+}
+
+/** `moveBefore` keeps a moved panel's focus and scroll where the browser has it; else `insertBefore`. */
+function place(parent: Element, node: Node, before: Node | null) {
+  const move = (parent as Element & { moveBefore?: (n: Node, c: Node | null) => void }).moveBefore;
+  if (typeof move === 'function' && node.isConnected && parent.isConnected) {
+    try {
+      move.call(parent, node, before);
+      return;
+    } catch {
+      // A move the browser refuses falls back to the plain insert below.
+    }
+  }
+  parent.insertBefore(node, before);
+}
+
+/** Puts `nodes` first among the children of `parent`, in order; strays are left after them. */
+function arrange(parent: Element, nodes: Node[]) {
+  nodes.forEach((node, i) => {
+    const at = parent.childNodes[i] ?? null;
+    if (at !== node) place(parent, node, at);
+  });
+}
+
+interface Container {
+  id: string;
+  className: 'col' | 'stack';
+  keys: string[];
+}
+
+function FlatFlow({
+  layout,
+  panels,
+  plan,
+  flat,
+}: {
+  layout: string | undefined;
+  panels: Record<string, ReactNode>;
+  plan: FlowPlan;
+  flat: FlowGroup[];
+}) {
+  const tier = useTier();
+  const root = useRef<HTMLDivElement>(null);
+  const [hosts] = useState(() => new Map<string, HTMLDivElement>());
+  const [containers] = useState(() => new Map<string, HTMLDivElement>());
+  const grid = tier !== 'flat' && Boolean(layout);
+  const present = Object.keys(panels).filter((key) => panels[key] != null);
+  const columns = grid
+    ? plan[tier as 'mid' | 'wide']
+        .map(([share, ...keys]) => ({
+          share,
+          keys,
+          nodes: keys.filter((key) => panels[key] != null),
+        }))
+        .filter((column) => column.nodes.length > 0)
+    : [];
+  const hostOf = (key: string) => {
+    let host = hosts.get(key);
+    if (!host) {
+      host = document.createElement('div');
+      host.className = 'fh';
+      hosts.set(key, host);
+    }
+    return host;
+  };
+
+  // The move (SPEC-petcare-003 5.12.1, in that order): record, place, data-last, scroll, focus. It runs
+  // on every commit and only moves what is out of place, so a re-render touches nothing.
+  useLayoutEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    const active = document.activeElement;
+    const focused = active instanceof HTMLElement && el.contains(active) ? active : null;
+    const scrolls: Array<[HTMLElement, number]> = [];
+    for (const node of el.querySelectorAll<HTMLElement>('[data-area], [data-scroll]')) {
+      if (node.scrollTop > 0) scrolls.push([node, node.scrollTop]);
+    }
+
+    const top: Array<string | Container> = [];
+    if (grid) {
+      for (const c of columns) {
+        top.push({ id: `col:${c.keys.join('+')}`, className: 'col', keys: c.nodes });
+      }
+    } else {
+      flat.forEach((group, index) => {
+        if (typeof group === 'string') {
+          if (present.includes(group)) top.push(group);
+          return;
+        }
+        const keys = group.filter((key) => present.includes(key));
+        if (keys.length > 0) top.push({ id: `stack:${index}`, className: 'stack', keys });
+      });
+    }
+    const made = new Set<string>();
+    const topNodes = top.map((item) => {
+      if (typeof item === 'string') return hostOf(item);
+      made.add(item.id);
+      let node = containers.get(item.id);
+      if (!node) {
+        node = document.createElement('div');
+        node.className = item.className;
+        containers.set(item.id, node);
+      }
+      // Attached before its hosts move in: `moveBefore` needs both ends in the document.
+      if (!node.isConnected) el.insertBefore(node, null);
+      return node;
+    });
+    for (const id of containers.keys()) if (!made.has(id)) containers.delete(id);
+    for (const key of hosts.keys()) if (!present.includes(key)) hosts.delete(key);
+
+    const wanted = new Map<Element, Node[]>([[el, topNodes]]);
+    for (const item of top) {
+      if (typeof item === 'string') continue;
+      const node = containers.get(item.id) as HTMLDivElement;
+      wanted.set(
+        node,
+        item.keys.map((key) => hostOf(key)),
+      );
+    }
+    for (const [parent, nodes] of wanted) arrange(parent, nodes);
+    for (const [parent, nodes] of wanted) {
+      while (parent.childNodes.length > nodes.length) parent.lastChild?.remove();
+    }
+
+    markLast(el);
+    for (const [node, at] of scrolls)
+      if (node.isConnected && node.scrollTop !== at) node.scrollTop = at;
+    if (focused?.isConnected && document.activeElement !== focused) {
+      focused.focus({ preventScroll: true });
+    }
+  });
+
+  useEffect(() => {
+    const el = root.current;
+    if (!el) return undefined;
+    const SELECTOR = ':scope > .col > .fh > [data-area]';
+    markScrollable(el, SELECTOR);
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(() => {
+      markLast(el);
+      markScrollable(el, SELECTOR);
+    });
+    observer.observe(el);
+    for (const panel of el.querySelectorAll('[data-area]')) observer.observe(panel);
+    return () => observer.disconnect();
+  });
+
+  return (
+    <div
+      className="two"
+      data-layout={layout}
+      ref={root}
+      {...(grid
+        ? {
+            'data-flow': '',
+            style: { gridTemplateColumns: columns.map((c) => `minmax(0, ${c.share}fr)`).join(' ') },
+          }
+        : {})}
+    >
+      {present.map((key) => createPortal(panels[key], hostOf(key), key))}
     </div>
   );
 }

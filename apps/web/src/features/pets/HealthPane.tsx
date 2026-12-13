@@ -38,18 +38,14 @@ export function HealthPane({ pet }: { pet: StoredRecord }) {
     sym: <SymptomsPanel petId={pet.id} />,
   };
   return (
-    <Flow layout="health" panels={panels} plan={PLAN}>
-      <div className="stack">
-        {panels.vax}
-        {panels.meds}
-        {panels.cond}
-      </div>
-      <div className="stack">
-        {panels.act}
-        {panels.visits}
-        {panels.meas}
-        {panels.sym}
-      </div>
-    </Flow>
+    <Flow
+      layout="health"
+      panels={panels}
+      plan={PLAN}
+      flat={[
+        ['vax', 'meds', 'cond'],
+        ['act', 'visits', 'meas', 'sym'],
+      ]}
+    />
   );
 }

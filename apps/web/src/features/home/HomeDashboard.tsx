@@ -280,12 +280,8 @@ export function HomeDashboard(p: Props) {
         layout="home"
         panels={{ pets: petsCard, today: todayCard, week: weekCard, recent: recentCard }}
         plan={HOME_PLAN}
-      >
-        {petsCard}
-        {todayCard}
-        {weekCard}
-        {recentCard}
-      </Flow>
+        flat={['pets', 'today', 'week', 'recent']}
+      />
     </>
   );
 }

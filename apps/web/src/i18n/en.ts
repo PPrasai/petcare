@@ -1221,8 +1221,6 @@ export const en = {
   'med.finished': 'Finished',
   'empty.medications': 'No medications.',
   'visit.addLabel': 'Add a visit',
-  'visit.count.one': '1 on record',
-  'visit.count.other': '{count} on record',
   'measure.addLabel': 'Add a measurement',
   'measure.latest': 'Latest',
   'measure.historyHint': '{count} on record',

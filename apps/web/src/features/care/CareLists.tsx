@@ -175,13 +175,7 @@ export function CareLists({ pet, today }: { pet: StoredRecord; today: ReactNode 
       layout="care"
       panels={{ today, reminders: remindersCard, feeding: feedingCard, sheet }}
       plan={CARE_PLAN}
-    >
-      {today}
-      <div className="stack">
-        {remindersCard}
-        {feedingCard}
-        {sheet}
-      </div>
-    </Flow>
+      flat={['today', ['reminders', 'feeding', 'sheet']]}
+    />
   );
 }

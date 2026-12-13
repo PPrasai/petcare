@@ -108,13 +108,12 @@ export function OverviewPane({ pet, onEdit }: { pet: StoredRecord; onEdit: () =>
   );
   const weight = <WeightCard petId={pet.id} />;
   return (
-    <Flow layout="overview" panels={{ upnext, details, weight }} plan={OVERVIEW_PLAN}>
-      <div className="stack">
-        {upnext}
-        {details}
-      </div>
-      {weight}
-    </Flow>
+    <Flow
+      layout="overview"
+      panels={{ upnext, details, weight }}
+      plan={OVERVIEW_PLAN}
+      flat={[['upnext', 'details'], 'weight']}
+    />
   );
 }
 

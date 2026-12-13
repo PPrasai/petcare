@@ -325,23 +325,15 @@ export function HouseholdPage() {
           layout={wide ? 'household' : undefined}
           panels={{ people: demoPeople, recent }}
           plan={PLAN}
-        >
-          <div className="stack">{demoPeople}</div>
-          {recent}
-        </Flow>
+          flat={[['people'], 'recent']}
+        />
       ) : (
         <Flow
           layout={wide ? 'household' : undefined}
           panels={{ people, invites, more, recent }}
           plan={PLAN}
-        >
-          <div className="stack">
-            {people}
-            {invites}
-          </div>
-          {more}
-          {recent}
-        </Flow>
+          flat={[['people', 'invites'], 'more', 'recent']}
+        />
       )}
     </>
   );
