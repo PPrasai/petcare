@@ -1,1 +1,5 @@
-@keyframes x { to { top: 0 } }
+@keyframes x {
+  to {
+    top: 0;
+  }
+}

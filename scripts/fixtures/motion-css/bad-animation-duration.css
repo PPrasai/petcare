@@ -1,1 +1,3 @@
-.a { animation: pop 0.5s var(--ease-out); }
+.a {
+  animation: pop 0.5s var(--ease-out);
+}

@@ -1,1 +1,3 @@
-.a { transition: opacity var(--dur-2) ease-out; }
+.a {
+  transition: opacity var(--dur-2) ease-out;
+}

@@ -1,1 +1,3 @@
-.a { transition: opacity .3s; }
+.a {
+  transition: opacity 0.3s;
+}
