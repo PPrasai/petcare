@@ -230,6 +230,21 @@ describe('LogService care logs', () => {
     expect(rows.filter((r) => r.type === 'mealPreset')).toHaveLength(2);
   });
 
+  // IF-108: the pet's live meals, newest first, for Last fed and the Feeding list.
+  it('lists a pet’s live meals newest first, and no other pet’s, preset or deleted one', async () => {
+    const { rows, service } = setup();
+    const other = '0190a1b2-c3d4-7e5f-8a6b-7c8d9e0f1a99';
+    await service.meal(HOUSEHOLD, { ...meal, food: 'Early', time: '07:00' }, prefs, NOW);
+    await service.meal(HOUSEHOLD, { ...meal, food: 'Late', time: '09:00' }, prefs, NOW);
+    await service.meal(HOUSEHOLD, { ...meal, petId: other, food: 'Theirs' }, prefs, NOW);
+    await service.meal(HOUSEHOLD, { ...meal, food: 'Gone', time: '08:00' }, prefs, NOW);
+    const gone = rows.find((r) => r.data.foodName === 'Gone');
+    if (gone) gone.deletedAt = NOW.toISOString();
+    const meals = await service.meals(HOUSEHOLD, PET);
+    expect(meals.map((m) => m.data.foodName)).toEqual(['Late', 'Early']);
+    expect(meals.every((m) => m.type === 'careLog')).toBe(true);
+  });
+
   it('logs a food-only preset as a meal with no amount', async () => {
     const { rows, service } = setup();
     await service.addPreset(HOUSEHOLD, { petId: PET, food: 'Chicken', quantity: '', unit: 'g' });

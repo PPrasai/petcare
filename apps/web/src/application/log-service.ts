@@ -9,7 +9,7 @@ import type { DocumentService } from './document-service';
 import type { ExpenseService } from './expense-service';
 import { addDays } from './health-logic';
 import type { HealthService } from './health-service';
-import { amountOf, sameCombination } from './meals';
+import { amountOf, liveMeals, sameCombination } from './meals';
 import { matchMedicationTask } from './medication-match';
 import type { MeasurementService } from './measurement-service';
 import { InvalidInput } from './pet-service';
@@ -111,6 +111,11 @@ export class LogService {
     return rows
       .filter((r) => r.deletedAt === null && r.data.petId === petId)
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.id.localeCompare(a.id));
+  }
+
+  /** A pet's live meals (careLog kind meal) of every member, newest first (Last fed, Feeding's list). */
+  async meals(householdId: string, petId: string): Promise<StoredRecord[]> {
+    return liveMeals(await this.records.list('careLog', householdId), petId);
   }
 
   /** The live records that make up activity: logs, completions, notes and what they refer to. */
