@@ -317,6 +317,44 @@ describe('Sheet exit hold (SPEC-petcare-003 5.12.2)', () => {
     }
   });
 
+  it('F-03: the cap reads a minified `--dur-3: .24s` as 2400 ms, not 2.4 ms', () => {
+    // The built stylesheet is minified: `240ms` becomes `.24s`, which a plain parseFloat read as 0.24.
+    document.documentElement.style.setProperty('--dur-3', '.24s');
+    vi.useFakeTimers();
+    Object.defineProperty(proto, 'getAnimations', {
+      configurable: true,
+      value: () => [fake(240, never())],
+    });
+    try {
+      const onExited = vi.fn();
+      const sheet = (open: boolean) => (
+        <Sheet open={open} label="Hold" onClose={() => {}} onExited={onExited}>
+          <p>body</p>
+        </Sheet>
+      );
+      const { rerender } = render(sheet(true));
+      rerender(sheet(false));
+      act(() => {
+        vi.advanceTimersByTime(3);
+      });
+      expect(screen.queryByText('body')).not.toBeNull();
+      act(() => {
+        vi.advanceTimersByTime(2396);
+      });
+      expect(screen.queryByText('body')).not.toBeNull();
+      expect(onExited).not.toHaveBeenCalled();
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(screen.queryByText('body')).toBeNull();
+      expect(onExited).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+      document.documentElement.style.removeProperty('--dur-3');
+      Reflect.deleteProperty(proto, 'getAnimations');
+    }
+  });
+
   it('F-03: under reduced motion a body the caller dropped is not kept at all', () => {
     vi.stubGlobal('matchMedia', (query: string) => ({
       matches: query.includes('reduce'),

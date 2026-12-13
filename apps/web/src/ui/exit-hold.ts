@@ -1,3 +1,5 @@
+import { durationMs } from './duration';
+
 /** True when the user asks for reduced motion. */
 export const reducedMotion = () =>
   typeof window.matchMedia === 'function' &&
@@ -62,8 +64,8 @@ export function holdExit(root: Element, done: () => void): () => void {
       else wait(next);
     });
   };
-  const token = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--dur-3'));
-  timer = window.setTimeout(finish, 10 * (Number.isFinite(token) ? token : 240));
+  // In ms whether the built CSS says `240ms` or `.24s` (duration.ts).
+  timer = window.setTimeout(finish, 10 * durationMs('--dur-3', 240));
   const first = pending();
   if (first.length > 0) wait(first);
   else
