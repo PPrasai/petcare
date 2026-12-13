@@ -485,6 +485,21 @@
      "01930f6e-7c2a-7b3e-8a11-2f4c5d6e7fc2"
     ]
    }
+  },
+  {
+   "id": "01930f6e-7c2a-7b3e-8a11-2f4c5d6e7fcb",
+   "type": "mealPreset",
+   "householdId": "01930f6e-0000-7000-8000-000000000001",
+   "version": 1,
+   "createdAt": "2026-12-13T07:00:00Z",
+   "createdBy": "usr_a1",
+   "updatedAt": "2026-12-13T07:00:00Z",
+   "updatedBy": "usr_a1",
+   "deletedAt": null,
+   "data": {
+    "petId": "01930f6e-7c2a-7b3e-8a11-2f4c5d6e7f80",
+    "foodName": "Chicken"
+   }
   }
  ],
  "invalid": [
@@ -816,6 +831,44 @@
       "01930f6e-7c2a-7b3e-8a11-2f4c5d6e7fc0",
       "01930f6e-7c2a-7b3e-8a11-2f4c5d6e7fc0"
      ]
+    }
+   }
+  },
+  {
+   "why": "meal preset quantity without unit",
+   "record": {
+    "id": "01930f6e-7c2a-7b3e-8a11-2f4c5d6e7fcc",
+    "type": "mealPreset",
+    "householdId": "01930f6e-0000-7000-8000-000000000001",
+    "version": 1,
+    "createdAt": "2026-12-13T07:00:00Z",
+    "createdBy": "usr_a1",
+    "updatedAt": "2026-12-13T07:00:00Z",
+    "updatedBy": "usr_a1",
+    "deletedAt": null,
+    "data": {
+     "petId": "01930f6e-7c2a-7b3e-8a11-2f4c5d6e7f80",
+     "foodName": "Kibble",
+     "quantity": 120
+    }
+   }
+  },
+  {
+   "why": "meal preset unit without quantity",
+   "record": {
+    "id": "01930f6e-7c2a-7b3e-8a11-2f4c5d6e7fcd",
+    "type": "mealPreset",
+    "householdId": "01930f6e-0000-7000-8000-000000000001",
+    "version": 1,
+    "createdAt": "2026-12-13T07:00:00Z",
+    "createdBy": "usr_a1",
+    "updatedAt": "2026-12-13T07:00:00Z",
+    "updatedBy": "usr_a1",
+    "deletedAt": null,
+    "data": {
+     "petId": "01930f6e-7c2a-7b3e-8a11-2f4c5d6e7f80",
+     "foodName": "Kibble",
+     "quantityUnit": "g"
     }
    }
   }

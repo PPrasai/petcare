@@ -364,14 +364,20 @@
 
     "MealPresetRecord": { "allOf": [{ "$ref": "#/$defs/Envelope" }, { "properties": { "type": { "const": "mealPreset" }, "data": { "$ref": "#/$defs/MealPresetData" } } }] },
     "MealPresetData": {
-      "type": "object", "additionalProperties": false, "required": ["petId", "foodName", "quantity", "quantityUnit"],
-      "description": "A usual meal for one-tap logging. The UI shows at most 4 per pet (most recently updated); the server does not cap the count.",
+      "type": "object", "additionalProperties": false, "required": ["petId", "foodName"],
+      "description": "A usual meal for one-tap logging: the food, and an amount with its unit when known. Both or neither (v0.10.0): a quantity with a unit, or both absent or null; an update clears them with null. The server does not cap the count.",
       "properties": {
         "petId": { "$ref": "#/$defs/Uuid" },
         "foodName": { "$ref": "#/$defs/ShortText" },
-        "quantity": { "$ref": "#/$defs/Quantity" },
-        "quantityUnit": { "$ref": "#/$defs/QuantityUnit" }
-      }
+        "quantity": { "oneOf": [{ "$ref": "#/$defs/Quantity" }, { "type": "null" }] },
+        "quantityUnit": { "oneOf": [{ "$ref": "#/$defs/QuantityUnit" }, { "type": "null" }] }
+      },
+      "allOf": [
+        { "if": { "required": ["quantity"], "properties": { "quantity": { "type": "number" } } },
+          "then": { "required": ["quantityUnit"], "properties": { "quantityUnit": { "type": "string" } } } },
+        { "if": { "required": ["quantityUnit"], "properties": { "quantityUnit": { "type": "string" } } },
+          "then": { "required": ["quantity"], "properties": { "quantity": { "type": "number" } } } }
+      ]
     }
   }
 }
