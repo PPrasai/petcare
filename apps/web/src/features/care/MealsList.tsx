@@ -73,7 +73,10 @@ function MealEditor({
   const [error, setError] = useState<{ field: 'foodName' | 'quantity' } | null>(null);
   const failure = useSaveFailure();
   const form = useRef<HTMLFormElement>(null);
+  const foodField = useRef<HTMLInputElement>(null);
   useFocusInvalid(form, error ?? {});
+  // The editor opens on its first field (UQ-10).
+  useEffect(() => foodField.current?.focus(), []);
   const label = t('feeding.mealEditLabel', {
     meal: mealText(meal.data),
     time: timeText(String(meal.data.occurredAt), prefs.timeZone),
@@ -83,9 +86,13 @@ function MealEditor({
     failure.clear();
     setError(null);
     try {
-      await log.editMeal(householdId, meal, { food, quantity, unit, time }, prefs);
-      show(t('form.saved', { name: savedText(food, quantity, unit) }));
-      onSaved();
+      const id = await log.editMeal(householdId, meal, { food, quantity, unit, time }, prefs);
+      // Nothing changed: the meal was not replaced, so there is nothing to announce (F-07).
+      if (id === meal.id) onCancel();
+      else {
+        show(t('form.saved', { name: savedText(food, quantity, unit) }));
+        onSaved();
+      }
     } catch (err) {
       if (err instanceof InvalidInput && (err.path === 'foodName' || err.path === 'quantity')) {
         setError({ field: err.path });
@@ -96,6 +103,7 @@ function MealEditor({
     <li className="presetedit">
       <form ref={form} aria-label={label} onSubmit={(e) => void save(e)} noValidate>
         <TextField
+          ref={foodField}
           label={t('log.meal.food')}
           value={food}
           onChange={(e) => setFood(e.target.value)}
@@ -192,6 +200,8 @@ export function MealsList({ petId, petName }: { petId: string; petName: string }
   const root = useRef<HTMLDivElement>(null);
   // Where focus goes once the list no longer holds `gone` (Q4-f): a meal's Edit, or Log a meal.
   const after = useRef<{ gone: string; focus: string | null } | null>(null);
+  // The meal whose editor closed without removing it: focus goes back to its Edit (UQ-10).
+  const opener = useRef<string | null>(null);
 
   const who = (id: string) =>
     id === userId
@@ -217,6 +227,13 @@ export function MealsList({ petId, petName }: { petId: string; petName: string }
         );
     target?.focus();
   }, [meals.data, petName]);
+
+  useEffect(() => {
+    const id = opener.current;
+    if (id === null || editing !== null) return;
+    opener.current = null;
+    root.current?.querySelector<HTMLElement>(`[data-meal-edit="${id}"]`)?.focus();
+  }, [editing]);
 
   /** The next editable meal's id after `meal`, else the previous one's, else none (Q4-f). */
   const neighbour = (meal: StoredRecord): string | null => {
@@ -268,7 +285,10 @@ export function MealsList({ petId, petName }: { petId: string; petName: string }
                         key={m.id}
                         meal={m}
                         petName={petName}
-                        onCancel={() => setEditing(null)}
+                        onCancel={() => {
+                          opener.current = m.id;
+                          setEditing(null);
+                        }}
                         onSaved={() => leave(m)}
                         onDelete={() => void remove(m)}
                       />

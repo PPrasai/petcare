@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { QUANTITY_UNITS } from '@petcare/domain';
 import type { QuantityUnit } from '@petcare/domain';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { amountOf } from '../../application/meals';
 import { InvalidInput } from '../../application/pet-service';
@@ -46,7 +46,10 @@ function PresetEditor({
   const [error, setError] = useState<PresetError | null>(null);
   const failure = useSaveFailure();
   const form = useRef<HTMLFormElement>(null);
+  const foodField = useRef<HTMLInputElement>(null);
   useFocusInvalid(form, error ?? {});
+  // The editor opens on its first field (UQ-10).
+  useEffect(() => foodField.current?.focus(), []);
   const save = async (e: FormEvent) => {
     e.preventDefault();
     failure.clear();
@@ -70,6 +73,7 @@ function PresetEditor({
         noValidate
       >
         <TextField
+          ref={foodField}
           label={t('log.meal.food')}
           autoComplete="off"
           placeholder={t('log.meal.foodPlaceholder', { name: petName })}
@@ -125,6 +129,7 @@ export function MealPresets({ petId, petName }: { petId: string; petName: string
   const remove = useRemoval();
   const [editing, setEditing] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
   const presets = useQuery({
     queryKey: ['mealPreset', householdId, { petId }],
     queryFn: () => log.presets(householdId, petId),
@@ -132,9 +137,25 @@ export function MealPresets({ petId, petName }: { petId: string; petName: string
   });
   const rows = presets.data ?? [];
   const presence = usePresence(rows, (p) => p.id);
+  // The control that opened the editor that just closed: focus goes back to it (UQ-10).
+  const opener = useRef<string | null>(null);
+  useEffect(() => {
+    const key = opener.current;
+    if (key === null || editing !== null || adding) return;
+    opener.current = null;
+    root.current?.querySelector<HTMLElement>(`[data-preset-opener="${key}"]`)?.focus();
+  }, [editing, adding, presets.data]);
+  const openEdit = (id: string) => {
+    opener.current = id;
+    setEditing(id);
+  };
+  const openAdd = () => {
+    opener.current = 'add';
+    setAdding(true);
+  };
 
   return (
-    <div className="mealsec">
+    <div className="mealsec" ref={root}>
       <SectionHeader title={t('feeding.presets')} level={3} />
       <p className="muted">{t('feeding.body')}</p>
       {presets.data && presence.rows.length === 0 && !adding ? (
@@ -170,7 +191,8 @@ export function MealPresets({ petId, petName }: { petId: string; petName: string
                           type="button"
                           className="linkbtn"
                           aria-label={t('feeding.editLabel', { food })}
-                          onClick={() => setEditing(p.id)}
+                          data-preset-opener={p.id}
+                          onClick={() => openEdit(p.id)}
                         >
                           {t('feeding.edit')}
                         </button>
@@ -201,7 +223,8 @@ export function MealPresets({ petId, petName }: { petId: string; petName: string
           type="button"
           className="linkbtn"
           aria-label={t('feeding.addPresetLabel', { name: petName })}
-          onClick={() => setAdding(true)}
+          data-preset-opener="add"
+          onClick={openAdd}
         >
           <Icon name="plus" /> {t('feeding.addPreset')}
         </button>

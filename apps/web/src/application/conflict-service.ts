@@ -10,6 +10,9 @@ type AmountPair = { quantity: unknown; quantityUnit: unknown };
 const isAmountHalf = (c: ConflictItem): boolean =>
   c.recordType === 'mealPreset' && (c.field === 'quantity' || c.field === 'quantityUnit');
 
+const isWhole = (pair: AmountPair): boolean =>
+  (pair.quantity === null) === (pair.quantityUnit === null);
+
 /** Conflicts: a field two people changed at once. The newer edit won; this can bring back the other. */
 export class ConflictService {
   constructor(
@@ -35,8 +38,7 @@ export class ConflictService {
   async restorable(conflict: ConflictItem): Promise<boolean> {
     if (!this.canRestore(conflict)) return false;
     if (!isAmountHalf(conflict)) return true;
-    const pair = await this.pairFor(conflict);
-    return (pair.quantity === null) === (pair.quantityUnit === null);
+    return isWhole(await this.pairFor(conflict));
   }
 
   /**
@@ -53,6 +55,8 @@ export class ConflictService {
     if (conflict.field === null) throw new Error('conflict has no field to restore');
     if (isAmountHalf(conflict)) {
       const pair = await this.pairFor(conflict);
+      // The record may have changed since `restorable` answered: never send half an amount.
+      if (!isWhole(pair)) throw new Error('the amount would be half set');
       await this.records.update(conflict.recordType, conflict.recordId, pair);
       await this.markSibling(conflict);
       return;

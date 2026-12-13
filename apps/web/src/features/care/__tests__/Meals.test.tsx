@@ -234,4 +234,72 @@ describe('INC-002 Feeding (05)', () => {
     await waitFor(() => expect(screen.queryByRole('form')).toBeNull());
     expect(useToastStore.getState().message).toBe(`Deleted Kibble, 100 g (${at('08:10')})`);
   });
+
+  // F-01 (UQ-10): an editor opens on its first field and gives focus back to what opened it.
+  it('a meal editor opens on Food, and Cancel or an unchanged Save returns focus to its Edit', async () => {
+    const editMeal = vi.fn(() => Promise.resolve('m1'));
+    mount('owner', A, [meal('m1', A, 'Kibble', '2026-12-17T08:10:00Z')], [], { editMeal });
+    const label = `Edit the meal Kibble, 100 g at ${at('08:10')}`;
+    fireEvent.click(await screen.findByRole('button', { name: label }));
+    const form = await screen.findByRole('form', { name: label });
+    expect(document.activeElement).toBe(within(form).getByLabelText('Food'));
+    fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: label })),
+    );
+
+    // Save with nothing changed: the editor closes, focus returns, and no "Saved" toast.
+    fireEvent.click(screen.getByRole('button', { name: label }));
+    const again = await screen.findByRole('form', { name: label });
+    fireEvent.click(within(again).getByRole('button', { name: 'Save meal' }));
+    await waitFor(() => expect(screen.queryByRole('form')).toBeNull());
+    expect(editMeal).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: label }));
+    expect(useToastStore.getState().message).toBeFalsy();
+  });
+
+  it('a preset editor opens on Food, and Save or Cancel returns focus to its Edit', async () => {
+    const updatePreset = vi.fn(() => Promise.resolve({}));
+    mount('owner', A, [], [preset('p1', A, 'Rice')], { updatePreset });
+    const edit = await screen.findByRole('button', { name: 'Edit the Rice preset' });
+    fireEvent.click(edit);
+    const form = await screen.findByRole('form', { name: 'Edit the Rice preset' });
+    expect(document.activeElement).toBe(within(form).getByLabelText('Food'));
+    fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole('button', { name: 'Edit the Rice preset' }),
+      ),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Edit the Rice preset' }));
+    const second = await screen.findByRole('form', { name: 'Edit the Rice preset' });
+    fireEvent.click(within(second).getByRole('button', { name: 'Save preset' }));
+    await waitFor(() => expect(screen.queryByRole('form')).toBeNull());
+    expect(document.activeElement).toBe(
+      screen.getByRole('button', { name: 'Edit the Rice preset' }),
+    );
+  });
+
+  it('Add a preset opens on Food, and Save or Cancel returns focus to Add a preset', async () => {
+    const addPreset = vi.fn(() => Promise.resolve({}));
+    mount('owner', A, [], [], { addPreset });
+    await screen.findByText('No meals logged yet');
+    fireEvent.click(screen.getByRole('button', { name: 'Add a preset for Momo' }));
+    const form = await screen.findByRole('form', { name: 'Add a preset' });
+    expect(document.activeElement).toBe(within(form).getByLabelText('Food'));
+    fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole('button', { name: 'Add a preset for Momo' }),
+      ),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Add a preset for Momo' }));
+    const second = await screen.findByRole('form', { name: 'Add a preset' });
+    fireEvent.change(within(second).getByLabelText('Food'), { target: { value: 'Rice' } });
+    fireEvent.click(within(second).getByRole('button', { name: 'Save preset' }));
+    await waitFor(() => expect(screen.queryByRole('form')).toBeNull());
+    expect(document.activeElement).toBe(
+      screen.getByRole('button', { name: 'Add a preset for Momo' }),
+    );
+  });
 });

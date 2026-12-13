@@ -470,6 +470,24 @@ describe('LogService care logs', () => {
       expect(outbox).toEqual([]);
     });
 
+    it('F-07: saving with nothing changed writes nothing and returns the same id', async () => {
+      const { rows, outbox, service } = setup();
+      const old = synced(rows);
+      const before = rows.length;
+      // The time field still holds the meal's own HH:MM (08:10 UTC), the food has spaces around it.
+      const same = { food: ' Kibble ', quantity: '120', unit: 'g', time: '08:10' } as const;
+      const id = await service.editMeal(HOUSEHOLD, old, same, prefs);
+      expect(id).toBe('old-meal');
+      expect(rows).toHaveLength(before);
+      expect(outbox).toEqual([]);
+      expect(old.deletedAt).toBeNull();
+      // An empty time field also keeps the time.
+      expect(await service.editMeal(HOUSEHOLD, old, { ...same, time: '' }, prefs)).toBe('old-meal');
+      // A real change still replaces the meal.
+      const changed = await service.editMeal(HOUSEHOLD, old, { ...same, quantity: '130' }, prefs);
+      expect(changed).not.toBe('old-meal');
+    });
+
     it('an edit may empty the amount', async () => {
       const { rows, service } = setup();
       const old = synced(rows);
