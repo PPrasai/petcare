@@ -123,7 +123,7 @@ function MealEditor({
           />
         </div>
         <TextField
-          label={t('log.time')}
+          label={t('log.meal.editTime')}
           type="time"
           value={time}
           onChange={(e) => setTime(e.target.value)}
@@ -159,10 +159,10 @@ export function MealsList({ petId, petName }: { petId: string; petName: string }
   const prefs = useSessionStore((s) => s.preferences);
   const tz = prefs.timeZone;
   const userId = useSessionStore((s) => s.user?.id ?? '');
-  const now = useNow();
   const canDelete = useCanDelete('careLog');
   const removeMeal = useRemoval();
   const meals = usePetMeals(householdId, petId);
+  const now = useNow(undefined, meals.data);
   const members = useQuery({
     queryKey: ['members', householdId],
     queryFn: () => households.members(householdId),

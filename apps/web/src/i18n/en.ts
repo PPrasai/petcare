@@ -904,6 +904,7 @@ export const en = {
   'log.meal.savePreset': 'Remember as a preset',
   'log.meal.save': 'Save meal',
   'log.meal.error': 'Add what {name} ate',
+  'log.meal.editTime': 'Time',
   'log.meal.quantityError': 'Enter a quantity above zero',
   'log.meal.toast': 'Logged a meal for {name}',
   'log.meal.presetToast': 'Logged {food}, {amount} for {name}',
