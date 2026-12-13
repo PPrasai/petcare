@@ -11,9 +11,10 @@ export interface PresenceRow<T> {
 const LEAVE_CLASS = 'leaving';
 const LEAVE_ANIMATION = 'row-leave';
 
+/** Reduced motion, or no way to ask (no `matchMedia`, as in a test DOM): nothing is held, nothing moves. */
 const reduces = (): boolean =>
-  typeof window !== 'undefined' &&
-  typeof window.matchMedia === 'function' &&
+  typeof window === 'undefined' ||
+  typeof window.matchMedia !== 'function' ||
   window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** A token of the page (`--dur-2`, `--ease-out`), or `fallback` where there is no style. */
@@ -65,10 +66,16 @@ export function mergeRows<T>(
 const sameKeys = <T>(a: readonly PresenceRow<T>[], b: readonly PresenceRow<T>[]): boolean =>
   a.length === b.length && a.every((r, i) => r.key === b[i]?.key && r.leaving === b[i]?.leaving);
 
-/** The row elements of a list: its element children, in the order of `rows`. */
-const elementsOf = (list: HTMLElement): HTMLElement[] => Array.from(list.children) as HTMLElement[];
+/** The row elements of a list, in the order of its rows: its element children, or those the selector finds. */
+const elementsOf = (list: HTMLElement, selector: string | undefined): HTMLElement[] =>
+  selector
+    ? Array.from(list.querySelectorAll<HTMLElement>(selector))
+    : (Array.from(list.children) as HTMLElement[]);
 
 function markLeaving(el: HTMLElement): void {
+  // Focus never waits on the exit: a focused element inside lets go now, as it does when a row is removed.
+  const focused = document.activeElement;
+  if (focused instanceof HTMLElement && el.contains(focused)) focused.blur();
   el.classList.add(LEAVE_CLASS);
   el.setAttribute('inert', '');
   el.setAttribute('aria-hidden', 'true');
@@ -85,28 +92,40 @@ function unmarkLeaving(el: HTMLElement): void {
   el.removeAttribute('aria-hidden');
 }
 
+export interface PresenceOptions<T> {
+  /** The list before a filter: a key the filter hides is not removed. */
+  all?: readonly T[];
+  /** The row elements inside the list element, one per row in order (default: its element children). */
+  selector?: string;
+  /** The list element's ref, when the page needs it too. */
+  ref?: RefObject<HTMLElement | null>;
+}
+
 /**
  * A keyed list that lets a removed row leave (SPEC-petcare-003 5.12.4, M4). Render `rows` (every
  * current item plus each one that is leaving, its last item) inside the element that gets `ref`;
  * each row renders exactly one element child of it, in order. A key that goes keeps its node for one
  * exit as `.leaving`, `inert` and `aria-hidden="true"`; the row ends on its animation (a timer is the
  * fallback, and waits while the animation is paused). A key that comes back during the exit cancels
- * it and keeps the same node. `all` is the list before a filter: a key the filter hides is not removed. The rows below a gone row move to their places by FLIP: one measure,
+ * it and keeps the same node. The rows below a gone row move to their places by FLIP: one measure,
  * then `translateY` to 0 with `element.animate`. Under reduce nothing is held and nothing moves.
  */
 export function usePresence<T>(
   items: readonly T[],
   keyOf: (item: T) => string,
-  all?: readonly T[],
+  { all, selector, ref: own }: PresenceOptions<T> = {},
 ): {
   rows: PresenceRow<T>[];
   /** Spread on the list element: its ref, and the end of a row's exit. */
   listProps: { ref: RefObject<never>; onAnimationEnd: (event: AnimationEvent) => void };
 } {
-  const ref = useRef<HTMLElement | null>(null);
+  const mine = useRef<HTMLElement | null>(null);
+  const ref = own ?? mine;
   const latest = useRef<PresenceRow<T>[]>([]);
   const tops = useRef(new Map<string, number>());
   const timers = useRef(new Map<string, number>());
+  // Each key's item as of the last commit, so a leaving row shows its last state, not an older one.
+  const seen = useRef(new Map<string, T>());
   // What the page shows, with the rows that are leaving: it changes only when a key comes or goes.
   const [shown, setShown] = useState<PresenceRow<T>[]>(() => mergeRows([], items, keyOf, false));
   const rows = mergeRows(shown, items, keyOf, !reduces(), all);
@@ -120,22 +139,29 @@ export function usePresence<T>(
     );
   }, []);
 
-  const onAnimationEnd = useCallback(
-    (event: AnimationEvent) => {
-      const list = ref.current;
-      const el = event.target as HTMLElement;
-      if (!list || el.parentElement !== list || !el.classList.contains(LEAVE_CLASS)) return;
-      const row = latest.current[elementsOf(list).indexOf(el)];
-      if (row?.leaving) drop(row.key);
-    },
-    [drop],
-  );
+  const onAnimationEnd = (event: AnimationEvent) => {
+    const list = ref.current;
+    const el = event.target as HTMLElement;
+    if (!list || !el.classList.contains(LEAVE_CLASS)) return;
+    const row = latest.current[elementsOf(list, selector).indexOf(el)];
+    if (row?.leaving) drop(row.key);
+  };
 
+  // After every commit, on purpose: it marks the rows, measures them and keeps the last item of each
+  // key. Its one state update only happens when a leaving row's item is older than the last seen.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
     latest.current = rows;
+    const before = seen.current;
+    const fresh = rows.map((r) => {
+      const last = before.get(r.key);
+      return r.leaving && last !== undefined && last !== r.item ? { ...r, item: last } : r;
+    });
+    seen.current = new Map(fresh.map((r) => [r.key, r.item]));
+    if (fresh.some((r, i) => r !== rows[i])) setShown(fresh);
     const list = ref.current;
     if (!list) return;
-    const els = elementsOf(list);
+    const els = elementsOf(list, selector);
     const here = new Map<string, number>();
     const move: [HTMLElement, number][] = [];
     rows.forEach((row, i) => {

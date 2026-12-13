@@ -142,7 +142,7 @@ function ContactsDesktop({
       String(c.data.name).toLowerCase().includes(q) ||
       roleText(c).toLowerCase().includes(q),
   );
-  const presence = usePresence(shown, (c) => c.id, rows);
+  const presence = usePresence(shown, (c) => c.id, { all: rows });
   const current = shown.find((c) => c.id === picked) ?? shown[0];
   const empty = !loading && rows.length === 0;
   const add = (

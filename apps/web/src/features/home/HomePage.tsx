@@ -6,6 +6,7 @@ import type { StoredRecord } from '../../application/ports/record-store';
 import type { TodayView } from '../../application/today';
 import { t, tn } from '../../i18n/t';
 import { Disclosure, EmptyState, Icon } from '../../ui';
+import { usePresence } from '../../ui/use-presence';
 import { PetProfile } from '../pets/PetProfile';
 import type { StripPet } from '../pets/PetProfile';
 import type { ProfileTab } from '../pets/profile-tabs';
@@ -80,6 +81,8 @@ export function HomePage({ petId, tab }: { petId?: string; tab?: ProfileTab }) {
   const active = holding ? hold : null;
   const shown = active ? active.view : (view.data ?? NOTHING);
   const ranked = useMemo(() => rankPets(homePets, shown, now), [homePets, shown, now]);
+  // The re-sort after the hold moves the rows by transform only (SPEC-petcare-003 5.12.4, M4-3).
+  const presence = usePresence(ranked, (r) => r.pet.id);
 
   const check = useCallback(
     async (item: RankedItem, petName: string, already: boolean) => {
@@ -200,8 +203,8 @@ export function HomePage({ petId, tab }: { petId?: string; tab?: ProfileTab }) {
             {t(canAdd ? 'home.firstRun.body' : 'pets.empty')}
           </EmptyState>
         ) : (
-          <ul className="plist" aria-label={t('home.listLabel')}>
-            {ranked.map((r) => (
+          <ul className="plist" aria-label={t('home.listLabel')} {...presence.listProps}>
+            {presence.rows.map(({ item: r }) => (
               <PetRow
                 key={r.pet.id}
                 ranked={r}

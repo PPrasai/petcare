@@ -58,7 +58,7 @@ export function ExpensesPage() {
     String(petList.data?.find((p) => p.id === id)?.data.name ?? t('expenses.noPet'));
 
   const rows = (list.data ?? []).filter((x) => inPeriod(String(x.data.spentOn), today, period));
-  const presence = usePresence(rows, (x) => x.id, list.data);
+  const presence = usePresence(rows, (x) => x.id, { all: list.data ?? [] });
   const lede =
     period === 'year'
       ? t('expenses.lede.year', { year: today.slice(0, 4) })

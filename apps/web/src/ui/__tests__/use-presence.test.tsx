@@ -29,8 +29,7 @@ const reduce = (on: boolean) =>
   );
 const li = (container: HTMLElement, id: string) =>
   container.querySelector<HTMLElement>(`li[data-id="${id}"]`);
-const leave = (el: HTMLElement) =>
-  fireEvent.animationEnd(el);
+const leave = (el: HTMLElement) => fireEvent.animationEnd(el);
 
 beforeEach(() => reduce(false));
 afterEach(() => {
@@ -75,6 +74,27 @@ describe('use-presence (SPEC-petcare-003 5.12.4)', () => {
     rerender(<List items={rowsOf('a')} />);
     expect(li(container, 'c')).toBeNull();
     expect(container.querySelector('.leaving')).toBeNull();
+  });
+
+  it('lets go of focus inside a row that starts to leave', () => {
+    function Buttons({ items }: { items: Row[] }) {
+      const { rows, listProps } = usePresence(items, (r) => r.id);
+      return (
+        <ul {...listProps}>
+          {rows.map(({ key }) => (
+            <li key={key}>
+              <button type="button">{key}</button>
+            </li>
+          ))}
+        </ul>
+      );
+    }
+    const { getByText, rerender } = render(<Buttons items={rowsOf('a', 'b')} />);
+    getByText('a').focus();
+    expect(document.activeElement).toBe(getByText('a'));
+    rerender(<Buttons items={rowsOf('b')} />);
+    expect(getByText('a')).toBeTruthy();
+    expect(document.activeElement).toBe(document.body);
   });
 
   it('keeps a leaving key after the key that was before it, and ends on a timer when no event comes', () => {

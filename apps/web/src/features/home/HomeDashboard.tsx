@@ -7,6 +7,7 @@ import type { RankedItem, RankedPet } from '../../application/ranking';
 import { isMeal } from '../../application/ranking';
 import { t } from '../../i18n/t';
 import { Disclosure, EmptyState, Icon } from '../../ui';
+import { usePresence } from '../../ui/use-presence';
 import { Flow } from '../shared/Flow';
 import type { FlowPlan } from '../shared/Flow';
 import { PetAvatar } from '../shared/PetAvatar';
@@ -128,6 +129,7 @@ const HOME_PLAN: FlowPlan = {
 
 export function HomeDashboard(p: Props) {
   const canAdd = useCan('create', 'pet');
+  const presence = usePresence(p.ranked, (r) => r.pet.id);
   const byId = new Map(p.pets.map((x) => [x.id, x]));
   const open = p.ranked.flatMap((r) => r.open);
   const overdue = open.filter((i) => i.status === 'overdue');
@@ -214,8 +216,8 @@ export function HomeDashboard(p: Props) {
       <div className="sech">
         <h2>{t('home.yourPets')}</h2>
       </div>
-      <ul className="plist" aria-label={t('home.listLabel')}>
-        {p.ranked.map((r) => (
+      <ul className="plist" aria-label={t('home.listLabel')} {...presence.listProps}>
+        {presence.rows.map(({ item: r }) => (
           <PetRow
             key={r.pet.id}
             ranked={r}

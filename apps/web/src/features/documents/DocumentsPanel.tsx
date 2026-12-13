@@ -307,7 +307,7 @@ export function DocumentsPanel({ petId, petName }: { petId: string; petName: str
   const rows = list.data ?? [];
   const photos = rows.filter((d) => d.data.category === 'photo');
   const records = rows.filter((d) => d.data.category !== 'photo');
-  const presence = usePresence(records, (d) => d.id, rows);
+  const presence = usePresence(records, (d) => d.id, { all: rows });
 
   const onFile = (file: File) => {
     const problem = fileProblem(file, max);
