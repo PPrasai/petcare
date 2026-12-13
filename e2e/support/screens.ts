@@ -85,6 +85,77 @@ const logKind = (index: number) => async (page: Page) => {
 
 const dialogNamed = (name: string | RegExp) => (page: Page) => page.getByRole('dialog', { name });
 
+/**
+ * INC-petcare-002: the demo with the page clock pinned (Thursday 17 December 2026, 12:00), so "Last fed" and the day
+ * groups of Feeding do not depend on when the suite runs. The demo seeds its week of logs relative to the clock at
+ * that moment, so the pin comes first and "Reset demo" (local only, nothing is sent) seeds it again. It opens only.
+ */
+const MEALS_PINNED = new Date('2026-12-17T12:00:00Z');
+const pinnedDemo = async (page: Page) => {
+  await page.clock.setFixedTime(MEALS_PINNED);
+  await page.getByRole('button', { name: 'Reset demo' }).click();
+  await expect(page.getByTestId('pet-row').filter({ hasText: 'Momo' })).toBeVisible();
+};
+/** The demo pet's Care tab, on the pinned clock, with Feeding showing its Last fed line or "No meals logged yet". */
+const mealsOpen = async (page: Page) => {
+  await pinnedDemo(page);
+  await profileTab('Care')(page);
+  const feeding = page.locator(".card[data-area='feeding']");
+  await expect(feeding.getByRole('heading', { level: 2, name: 'Feeding' })).toBeVisible();
+  await expect(feeding.getByText(/^Last fed: |^No meals logged yet$/)).toBeVisible();
+};
+/**
+ * The repeat ask, shown: the meal form is opened at five minutes after the demo pet's newest meal (read from its
+ * "Last fed" line, so no meal time is guessed), and the ticked preset is tapped, or its food typed when none is
+ * ticked. The ask comes before anything is written, so the demo is left as it was.
+ */
+const mealRepeat = async (page: Page) => {
+  await pinnedDemo(page);
+  const kind = async () => {
+    await openLog(page);
+    await logSheet(page).locator('.types button').nth(0).click();
+    await expect(logSheet(page).getByRole('heading', { level: 2 }).last()).not.toHaveText(
+      'Log something',
+    );
+  };
+  await kind();
+  const line = (
+    await logSheet(page)
+      .getByText(/^Last fed: /)
+      .innerText()
+  ).trim();
+  const parts = /^Last fed: (Today|Yesterday), (\d{1,2}):(\d{2}) ([AP]M) · (.+) · [^·]+$/.exec(
+    line,
+  );
+  if (!parts) throw new Error(`S-09 meal, repeat needs a recent demo meal; the form says: ${line}`);
+  const [, day, hour, minute, half, meal] = parts as unknown as [
+    string,
+    string,
+    string,
+    string,
+    string,
+    string,
+  ];
+  const hours = (Number(hour) % 12) + (half === 'PM' ? 12 : 0);
+  const date = new Date(MEALS_PINNED);
+  if (day === 'Yesterday') date.setUTCDate(date.getUTCDate() - 1);
+  date.setUTCHours(hours, Number(minute) + 5, 0, 0);
+  await page.keyboard.press('Escape');
+  await expect(logSheet(page)).toHaveCount(0);
+  await page.clock.setFixedTime(date);
+  await kind();
+  const ticked = logSheet(page).getByRole('button', { name: /last meal today$/ });
+  if (await ticked.count()) {
+    await ticked.click();
+  } else {
+    await logSheet(page)
+      .getByLabel('Food')
+      .fill(meal.replace(/, [\d.]+ \S+$/, ''));
+    await logSheet(page).getByRole('button', { name: 'Save meal' }).click();
+  }
+  await expect(logSheet(page).getByRole('button', { name: 'Log another' })).toBeVisible();
+};
+
 /** A real 1x1 PNG, so the server's content sniffing accepts it as a receipt. */
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
@@ -1419,6 +1490,46 @@ export const SCREENS: Screen[] = [
       await newPetTab('Care')(page);
       await expect(page.locator('.empty').getByText(/^No reminders yet./)).toBeVisible();
     },
+  },
+
+  {
+    id: 'S-15 meals',
+    path: '/',
+    session: 'demo',
+    two: true,
+    desk: { layout: 'care' },
+    ready: profile,
+    open: mealsOpen,
+  },
+  {
+    id: 'S-15 meal edit',
+    path: '/',
+    session: 'demo',
+    two: true,
+    desk: { layout: 'care' },
+    ready: profile,
+    open: async (page) => {
+      await mealsOpen(page);
+      await page
+        .locator(".card[data-area='feeding']")
+        .getByRole('button', { name: /^Edit the meal / })
+        .first()
+        .click();
+      await expect(
+        page.locator(".card[data-area='feeding']").getByRole('button', { name: 'Save meal' }),
+      ).toBeVisible();
+    },
+  },
+  {
+    id: 'S-09 meal, repeat',
+    path: '/',
+    session: 'demo',
+    kind: 'overlay',
+    opener: logOpener,
+    ready: async (page) => {
+      await expect(page.getByTestId('pet-row').first()).toBeVisible();
+    },
+    open: mealRepeat,
   },
 
   // Last: it makes the account's first pet, and the states above need an account without one.
