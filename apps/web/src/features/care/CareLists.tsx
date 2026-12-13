@@ -27,7 +27,18 @@ const byTitle = (a: Row, b: Row) =>
   String(a.record.data.title ?? '').localeCompare(String(b.record.data.title ?? ''));
 
 /** The rows of one list: the title, when it repeats, an Edit button and the on/off switch. */
-function Rows({ rows, label, onEdit }: { rows: Row[]; label: string; onEdit: (row: Row) => void }) {
+function Rows({
+  rows,
+  label,
+  onEdit,
+  empty = null,
+}: {
+  rows: Row[];
+  label: string;
+  onEdit: (row: Row) => void;
+  /** Shown once no row is left on screen, so it never sits beside a row still leaving (F-31). */
+  empty?: ReactNode;
+}) {
   const { health } = useServices();
   const show = useToastStore((s) => s.show);
   const prefs = useSessionStore((s) => s.preferences);
@@ -35,7 +46,7 @@ function Rows({ rows, label, onEdit }: { rows: Row[]; label: string; onEdit: (ro
   const canUpdateRoutine = useCan('update', 'careRoutine');
   const audienceLabel = useAudienceLabel(rows.map((r) => r.record.data.audienceUserId));
   const presence = usePresence(rows, (r) => r.record.id);
-  if (presence.rows.length === 0) return null;
+  if (presence.rows.length === 0) return <>{empty}</>;
   return (
     <ul aria-label={label} {...presence.listProps}>
       {presence.rows.map(({ item: row }) => {
@@ -151,10 +162,12 @@ export function CareLists({ pet, today }: { pet: StoredRecord; today: ReactNode 
           : {})}
       />
       {listed.length > 0 || (reminders.data && routines.data) ? (
-        <Rows rows={listed.sort(byTitle)} label={t('reminder.title')} onEdit={edit} />
-      ) : null}
-      {listed.length === 0 && reminders.data && routines.data ? (
-        <EmptyState>{t('reminder.empty')}</EmptyState>
+        <Rows
+          rows={listed.sort(byTitle)}
+          label={t('reminder.title')}
+          onEdit={edit}
+          empty={<EmptyState>{t('reminder.empty')}</EmptyState>}
+        />
       ) : null}
     </Card>
   );
