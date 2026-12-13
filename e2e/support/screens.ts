@@ -1513,46 +1513,6 @@ export const SCREENS: Screen[] = [
     },
   },
 
-  {
-    id: 'S-15 meals',
-    path: '/',
-    session: 'demo',
-    two: true,
-    desk: { layout: 'care' },
-    ready: profile,
-    open: mealsOpen,
-  },
-  {
-    id: 'S-15 meal edit',
-    path: '/',
-    session: 'demo',
-    two: true,
-    desk: { layout: 'care' },
-    ready: profile,
-    open: async (page) => {
-      await mealsOpen(page);
-      await page
-        .locator(".card[data-area='feeding']")
-        .getByRole('button', { name: /^Edit the meal / })
-        .first()
-        .click();
-      await expect(
-        page.locator(".card[data-area='feeding']").getByRole('button', { name: 'Save meal' }),
-      ).toBeVisible();
-    },
-  },
-  {
-    id: 'S-09 meal, repeat',
-    path: '/',
-    session: 'demo',
-    kind: 'overlay',
-    opener: logOpener,
-    ready: async (page) => {
-      await expect(page.getByTestId('pet-row').first()).toBeVisible();
-    },
-    open: mealRepeat,
-  },
-
   // Last: it makes the account's first pet, and the states above need an account without one.
   {
     id: 'S-06 sync pending',
@@ -1991,5 +1951,45 @@ export const SCREENS: Screen[] = [
       await page.goto('/');
       await offerUpdate(page);
     },
+  },
+  // Last of the demo states: they pin the clock and reset the demo, which every state after them would inherit.
+  {
+    id: 'S-15 meals',
+    path: '/',
+    session: 'demo',
+    two: true,
+    desk: { layout: 'care' },
+    ready: profile,
+    open: mealsOpen,
+  },
+  {
+    id: 'S-15 meal edit',
+    path: '/',
+    session: 'demo',
+    two: true,
+    desk: { layout: 'care' },
+    ready: profile,
+    open: async (page) => {
+      await mealsOpen(page);
+      await page
+        .locator(".card[data-area='feeding']")
+        .getByRole('button', { name: /^Edit the meal / })
+        .first()
+        .click();
+      await expect(
+        page.locator(".card[data-area='feeding']").getByRole('button', { name: 'Save meal' }),
+      ).toBeVisible();
+    },
+  },
+  {
+    id: 'S-09 meal, repeat',
+    path: '/',
+    session: 'demo',
+    kind: 'overlay',
+    opener: logOpener,
+    ready: async (page) => {
+      await expect(page.getByTestId('pet-row').first()).toBeVisible();
+    },
+    open: mealRepeat,
   },
 ];
