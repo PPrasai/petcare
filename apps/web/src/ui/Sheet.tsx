@@ -16,11 +16,18 @@ interface SheetProps {
   children: ReactNode;
 }
 
+const blank = (node: ReactNode) => node === null || node === undefined || typeof node === 'boolean';
+const reduced = () =>
+  typeof window.matchMedia === 'function' &&
+  window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
 /**
  * A modal sheet on the native <dialog>: a bottom sheet below 860 px, where `variant` has no effect.
  * From 860 px it is placed by `variant` (SPEC-petcare-004 5.6). The browser traps focus, closes on
  * Escape and gives focus back to the opener. On close the children stay until the exit
- * animations have settled (SPEC-petcare-003 5.12.2).
+ * animations have settled (SPEC-petcare-003 5.12.2). A caller that empties its body or its label on
+ * the same render that closes the sheet still gets the last body and label drawn for the exit; that
+ * copy sits in the inert, aria-hidden dialog, and under reduced motion it is not drawn at all.
  */
 export function Sheet({
   open,
@@ -35,6 +42,13 @@ export function Sheet({
   // Children are rendered while open and, after a close, until the exit has ended.
   const [shown, setShown] = useState(open);
   if (open && !shown) setShown(true);
+  // The last non-empty body and label seen while open, for the exit (state, not a ref written in render).
+  const [kept, setKept] = useState<{ body: ReactNode; label: string }>({ body: null, label: '' });
+  if (open) {
+    const body = blank(children) ? kept.body : children;
+    const name = label === '' ? kept.label : label;
+    if (body !== kept.body || name !== kept.label) setKept({ body, label: name });
+  }
   const exited = useRef(onExited);
   useEffect(() => {
     exited.current = onExited;
@@ -56,6 +70,7 @@ export function Sheet({
     if (!shown) return;
     const exit = () => {
       setShown(false);
+      setKept({ body: null, label: '' });
       exited.current?.();
     };
     const running =
@@ -64,7 +79,7 @@ export function Sheet({
             .getAnimations({ subtree: true })
             .filter((a) => Number.isFinite(a.effect?.getComputedTiming().endTime))
         : [];
-    if (running.length === 0) {
+    if (running.length === 0 || reduced()) {
       exit();
       return;
     }
@@ -94,14 +109,16 @@ export function Sheet({
     // The backdrop click is a pointer convenience; Escape and the close button are the keyboard path.
     <dialog
       ref={ref}
-      aria-label={label}
+      aria-label={open || label !== '' ? label : kept.label}
       className="sheetdlg"
       data-variant={variant}
       onClose={onClose}
       onCancel={onCancel}
       {...backdrop}
     >
-      {open || shown ? <div className="sheet">{children}</div> : null}
+      {open || shown ? (
+        <div className="sheet">{open || reduced() || !blank(children) ? children : kept.body}</div>
+      ) : null}
     </dialog>
   );
 }

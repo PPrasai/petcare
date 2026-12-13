@@ -57,6 +57,10 @@ type Row =
   | { kind: 'opt'; key: string; opt: PickerOption }
   | { kind: 'act'; key: string; label: string; disabled: boolean; run(query: string): void };
 
+const reducedMotion = () =>
+  typeof window.matchMedia === 'function' &&
+  window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
 const WIDE = '(min-width: 860px)';
 const ANNOUNCE_MS = 400;
 const REPEAT_GAP_MS = 60;
@@ -108,6 +112,8 @@ export function Picker({
   const errorId = `${uid}-error`;
   const listId = `${uid}-list`;
   const [open, setOpen] = useState(false);
+  // After a close the panel keeps its content while the popover's exit runs (SPEC-petcare-003 5.12.2).
+  const [leaving, setLeaving] = useState(false);
   const [query, setQuery] = useState('');
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState('');
@@ -209,8 +215,7 @@ export function Picker({
         /* already hidden */
       }
       setOpen(false);
-      setQuery('');
-      setActiveKey(null);
+      setLeaving(true); // the query and the active row are reset when the exit has ended
       announce('');
       if (focusTrigger) triggerRef.current?.focus();
     },
@@ -221,8 +226,46 @@ export function Picker({
     limitAnnounced.current = false;
     const first = multiple ? undefined : [...selected][0];
     setActiveKey(first !== undefined && optionByValue.has(first) ? `o-${first}` : null);
+    setLeaving(false);
+    setQuery('');
     setOpen(true);
   };
+
+  // The exit: wait for the panel's finite animations (or a cap of 10 x --dur-3), then drop the content.
+  useEffect(() => {
+    if (open) return;
+    const reset = () => {
+      setLeaving(false);
+      setQuery('');
+      setActiveKey(null);
+    };
+    const panel = panelRef.current;
+    const running =
+      panel && typeof panel.getAnimations === 'function' && !reducedMotion()
+        ? panel
+            .getAnimations({ subtree: true })
+            .filter((a) => Number.isFinite(a.effect?.getComputedTiming().endTime))
+        : [];
+    if (running.length === 0) {
+      reset();
+      return;
+    }
+    let live = true;
+    const end = () => {
+      if (!live) return;
+      live = false;
+      reset();
+    };
+    const token = parseFloat(
+      getComputedStyle(document.documentElement).getPropertyValue('--dur-3'),
+    );
+    const timer = window.setTimeout(end, 10 * (Number.isFinite(token) ? token : 240));
+    void Promise.allSettled(running.map((a) => a.finished)).then(end);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [open]);
 
   useLayoutEffect(() => {
     if (!open) return;
@@ -611,8 +654,11 @@ export function Picker({
         role="dialog"
         aria-labelledby={labelId}
         data-multiple={multiple || undefined}
+        // The kept copy of a closing panel is out of reach and out of the accessibility tree.
+        inert={open ? undefined : true}
+        aria-hidden={open ? undefined : true}
       >
-        {open ? (
+        {open || leaving ? (
           <>
             <div className="pickhead">
               <b>{label}</b>

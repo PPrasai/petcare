@@ -163,4 +163,74 @@ describe('Sheet exit hold (SPEC-petcare-003 5.12.2)', () => {
       Reflect.deleteProperty(proto, 'getAnimations');
     }
   });
+
+  it('F-03: a caller that empties its body and label on close still shows them during the exit', async () => {
+    let settle: () => void = () => undefined;
+    Object.defineProperty(proto, 'getAnimations', {
+      configurable: true,
+      value: () => [
+        fake(
+          240,
+          new Promise<void>((resolve) => {
+            settle = resolve;
+          }),
+        ),
+      ],
+    });
+    try {
+      const onExited = vi.fn();
+      const sheet = (open: boolean) => (
+        <Sheet open={open} label={open ? 'Edit' : ''} onClose={() => {}} onExited={onExited}>
+          {open ? <p>body</p> : null}
+        </Sheet>
+      );
+      const { rerender, container } = render(sheet(true));
+      const dialog = container.querySelector('dialog') as HTMLDialogElement;
+      rerender(sheet(false));
+      expect(screen.queryByText('body')).not.toBeNull();
+      expect(dialog.getAttribute('aria-label')).toBe('Edit');
+      expect(dialog.hasAttribute('inert')).toBe(true);
+      expect(dialog.getAttribute('aria-hidden')).toBe('true');
+      await act(async () => {
+        settle();
+      });
+      expect(screen.queryByText('body')).toBeNull();
+      expect(onExited).toHaveBeenCalledTimes(1);
+      // Opened again with no body yet: nothing old comes back.
+      rerender(
+        <Sheet open label="Edit" onClose={() => {}}>
+          {null}
+        </Sheet>,
+      );
+      expect(screen.queryByText('body')).toBeNull();
+    } finally {
+      Reflect.deleteProperty(proto, 'getAnimations');
+    }
+  });
+
+  it('F-03: under reduced motion a body the caller dropped is not kept at all', () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('reduce'),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    Object.defineProperty(proto, 'getAnimations', {
+      configurable: true,
+      value: () => [fake(240, never())],
+    });
+    try {
+      const sheet = (open: boolean) => (
+        <Sheet open={open} label="Edit" onClose={() => {}}>
+          {open ? <p>body</p> : null}
+        </Sheet>
+      );
+      const { rerender } = render(sheet(true));
+      rerender(sheet(false));
+      expect(screen.queryByText('body')).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+      Reflect.deleteProperty(proto, 'getAnimations');
+    }
+  });
 });

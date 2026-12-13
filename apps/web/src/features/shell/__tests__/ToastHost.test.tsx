@@ -63,4 +63,24 @@ describe('ToastHost', () => {
     act(() => useToastStore.getState().dismiss());
     expect(container.querySelector('.toast.leaving')).toBeNull();
   });
+
+  it("F-30: a child's animation or transition end does not end the leaving copy", () => {
+    vi.useFakeTimers();
+    const { container } = render(<ToastHost />);
+    act(() => useToastStore.getState().show('First', { undo: () => {} }));
+    act(() => useToastStore.getState().show('Second'));
+    const leaving = () => container.querySelector('.toast.leaving') as HTMLElement | null;
+    const child = leaving()?.querySelector('button') as HTMLElement;
+    fireEvent.animationEnd(child);
+    fireEvent.transitionEnd(child);
+    expect(leaving()).not.toBeNull();
+    // Its own event ends it (jsdom does not route `animationend` to React, so the transition event).
+    fireEvent.transitionEnd(leaving() as HTMLElement);
+    expect(leaving()).toBeNull();
+    act(() => useToastStore.getState().show('Third'));
+    fireEvent.transitionEnd(leaving()?.querySelector('span') as HTMLElement);
+    expect(leaving()).not.toBeNull();
+    fireEvent.transitionEnd(leaving() as HTMLElement);
+    expect(leaving()).toBeNull();
+  });
 });
