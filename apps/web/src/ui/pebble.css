@@ -4101,6 +4101,10 @@
 @layer components {
   .detail {
     overflow-x: clip;
+    /* The skeleton is absolutely placed: .detail must be its containing block for this clip to
+       reach it (the pane and the skeleton share it as offsetParent). Without it the page widened
+       by the skeleton's offset mid-drag (M3-2, scrollWidth 589 at 390). */
+    position: relative;
   }
   .tabpane[data-enter='start'] {
     animation: pane-in-start var(--dur-2) var(--ease-out);

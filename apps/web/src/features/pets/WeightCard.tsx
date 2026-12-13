@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { Suspense, lazy } from 'react';
+import { Suspense } from 'react';
 import { t, tn } from '../../i18n/t';
 import { formatDate, toDisplay } from '../../lib/format';
 import { useSessionStore } from '../../state/session';
@@ -8,8 +8,7 @@ import { useWideScreen } from '../shared/use-wide-screen';
 import { useLogSheet } from '../log/log-sheet';
 import { useCan, useHouseholdId } from '../shared/permissions';
 import { useServices } from '../shared/services-context';
-
-const WeightChart = lazy(() => import('./WeightChart'));
+import { WeightChart } from './lazy-panes';
 
 /** The weight trend on the overview, with a shortcut to log a new weight. */
 export function WeightCard({ petId }: { petId: string }) {

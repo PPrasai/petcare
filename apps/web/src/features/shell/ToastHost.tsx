@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { t } from '../../i18n/t';
 import { TOAST_MS, useToastStore } from '../shared/toast';
+import { durationMs } from '../../ui/duration';
 
 /** One toast. While the pointer or keyboard focus is on it the timer waits (WCAG 2.2.1). */
 function Toast({
@@ -74,8 +75,7 @@ function prefersReducedMotion(): boolean {
 
 /** How long a leaving copy stays: `--dur-2` plus 50 ms, for when no animation event comes. */
 function leaveMs(): number {
-  const dur = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--dur-2'));
-  return (Number.isFinite(dur) ? dur : 160) + 50;
+  return durationMs('--dur-2', 160) + 50;
 }
 
 /**

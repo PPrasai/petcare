@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { RefObject } from 'react';
 import { tabId } from '../../ui';
+import { durationMs } from '../../ui/duration';
 import { HOLD_MS, swipeStep, targetDirection } from './pane-swipe-machine';
 import type { SwipeContext, SwipeEvent, SwipeResult, SwipeState } from './pane-swipe-machine';
 import { PROFILE_TABS } from './profile-tabs';
@@ -54,13 +55,6 @@ function scrollsSideways(target: Element, pane: Element): boolean {
   return false;
 }
 
-function durationMs(pane: Element): number {
-  const raw = getComputedStyle(pane).getPropertyValue('--dur-3').trim();
-  const n = parseFloat(raw);
-  if (!Number.isFinite(n)) return 240;
-  return raw.endsWith('ms') ? n : raw.endsWith('s') ? n * 1000 : n;
-}
-
 /** The tab bar sits right before the pane (PetProfile.tsx, e2e/demo-scroll.spec.ts). */
 const barOf = (pane: Element) =>
   pane.previousElementSibling instanceof HTMLElement ? pane.previousElementSibling : null;
@@ -73,6 +67,13 @@ function setEnter(el: HTMLElement | null, value: 'start' | 'end' | null) {
     if (value) void el.offsetWidth;
   }
   if (value) el.setAttribute('data-enter', value);
+}
+
+/** The pane's enter animation (`data-enter`) is still playing. */
+function entering(el: HTMLElement): boolean {
+  if (!el.hasAttribute('data-enter')) return false;
+  if (typeof el.getAnimations !== 'function') return true;
+  return el.getAnimations().some((a) => a.playState === 'running' || a.playState === 'paused');
 }
 
 export function usePaneSwipe({ paneRef, tab, onTab, labelOf, ready }: Options): void {
@@ -162,8 +163,29 @@ export function usePaneSwipe({ paneRef, tab, onTab, labelOf, ready }: Options): 
       if (ghost && ghostX !== null) ghost.style.transform = `translate3d(${ghostX}px, 0, 0)`;
     };
 
+    /**
+     * The lock's styles: `user-select: none` for the gesture, the pane on its own layer, and an enter
+     * still playing stopped. With motion they are written in the first follow frame, with the skeleton
+     * and the first transform, so the gesture has one style pass and one layout (QA-80, M3-6: written
+     * in the move handler, each forced a layout of its own before the frame).
+     */
+    let primed = false;
+    const prime = () => {
+      if (primed) return;
+      primed = true;
+      // An enter still playing would hold the pane's transform against the finger: it stops. A
+      // finished one is left alone: taking the attribute off restyles the pane and the tab bar.
+      if (entering(pane)) {
+        setEnter(pane, null);
+        setEnter(barOf(pane), null);
+      }
+      pane.style.userSelect = 'none';
+      if (!reduced) pane.style.willChange = 'transform';
+    };
+
     const frame = () => {
       raf = 0;
+      prime();
       syncGhost(targetDirection(offset, ctx));
       write(offset, ghostDir * ctx.width + offset);
     };
@@ -200,6 +222,7 @@ export function usePaneSwipe({ paneRef, tab, onTab, labelOf, ready }: Options): 
       offset = 0;
       busy = false;
       committed = false;
+      primed = false;
       if (state.phase !== 'off') state = { phase: 'idle' };
     };
 
@@ -224,6 +247,7 @@ export function usePaneSwipe({ paneRef, tab, onTab, labelOf, ready }: Options): 
         if (finished) return;
         finished = true;
         pane.removeEventListener('transitionend', onEnd);
+        pane.removeEventListener('transitionrun', onRun);
         window.clearTimeout(settleTimer);
         settleTimer = 0;
         done();
@@ -231,8 +255,19 @@ export function usePaneSwipe({ paneRef, tab, onTab, labelOf, ready }: Options): 
       const onEnd = (event: TransitionEvent) => {
         if (event.target === pane && event.propertyName === 'transform') finish();
       };
+      // The fallback counts from the transition's start (`transitionrun`), not from the release: on a
+      // slow phone the first frame comes late, and a timer counted from the release ended the settle
+      // before its own `transitionend` and cut the slide short (QA-80, M3-6).
+      const arm = () => {
+        window.clearTimeout(settleTimer);
+        settleTimer = window.setTimeout(finish, ms + SETTLE_SLACK_MS);
+      };
+      const onRun = (event: TransitionEvent) => {
+        if (event.target === pane && event.propertyName === 'transform') arm();
+      };
       pane.addEventListener('transitionend', onEnd);
-      settleTimer = window.setTimeout(finish, ms + SETTLE_SLACK_MS);
+      pane.addEventListener('transitionrun', onRun);
+      arm();
       const transition = `transform ${ms}ms var(--ease-out)`;
       pane.style.transition = transition;
       if (ghost) ghost.style.transition = transition;
@@ -259,6 +294,8 @@ export function usePaneSwipe({ paneRef, tab, onTab, labelOf, ready }: Options): 
       }
       if (raf) cancelAnimationFrame(raf);
       raf = 0;
+      // Released before the first follow frame: the lock's styles go on with the settle.
+      prime();
       busy = true;
       if (decision.kind === 'commit') {
         syncGhost(decision.dir);
@@ -291,14 +328,10 @@ export function usePaneSwipe({ paneRef, tab, onTab, labelOf, ready }: Options): 
         } catch {
           // It throws for a synthetic pointer (the WebKit test).
         }
-        pane.style.userSelect = 'none';
-        setEnter(pane, null);
-        setEnter(barOf(pane), null);
-        // The skeleton and the first follow write go through the rAF writer like every later move.
-        if (!reduced) {
-          pane.style.willChange = 'transform';
-          schedule();
-        }
+        // The lock's styles, the skeleton and the first follow write go through the rAF writer like
+        // every later move; under reduce nothing follows, so they are written now.
+        if (reduced) prime();
+        else schedule();
       } else if (decision.kind === 'off') {
         stopWatching();
       } else if (decision.kind === 'commit' || decision.kind === 'settle') {
@@ -335,7 +368,7 @@ export function usePaneSwipe({ paneRef, tab, onTab, labelOf, ready }: Options): 
         top: pane.offsetTop,
         width: pane.offsetWidth,
         height: pane.offsetHeight,
-        settleMs: durationMs(pane),
+        settleMs: durationMs('--dur-3', 240, pane),
       };
       ctx = {
         width: geom.width,

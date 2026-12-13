@@ -1,7 +1,7 @@
 import { expect, test } from './support/test';
 import type { Locator, Page } from './support/test';
 import { addPet, signUp } from './support/app';
-import { holdAnimations, playAnimations, settleAnimations } from './support/motion';
+import { playAnimations, settleAnimations } from './support/motion';
 
 // PR 4, M4-1 (SPEC-petcare-003 5.12.4, QA-79): a removed row leaves with an exit, a key that comes back
 // keeps its node, and focus lands where it lands under reduced motion.
@@ -59,15 +59,29 @@ test('M4-1: a deleted row leaves with an exit, Undo keeps its node, and focus la
   const alpha = rowOf(page, 'Alpha');
   const alphaNode = await alpha.elementHandle();
   if (!alphaNode) throw new Error('the Alpha row has no node');
+  // Hold the exit and the rows' slide from the moment a row gains `.leaving` (S-58): an observer installed
+  // before the click pauses the list's animations in the mutation's own microtask, so the presence timer
+  // (which skips a paused exit) can never see the exit end. Then press Undo through the hold.
+  await list(page).evaluate((ul) => {
+    const w = window as unknown as { __hold?: MutationObserver };
+    w.__hold = new MutationObserver(() => {
+      if (ul.querySelector('li.line.leaving')) {
+        ul.getAnimations({ subtree: true }).forEach((a) => a.pause());
+      }
+    });
+    w.__hold.observe(ul, { subtree: true, childList: true, attributes: true });
+  });
   await deleteButton(page, 'Alpha').click();
+  // The first delete: the row is leaving, inert and hidden from assistive technology, and held.
   const leaving = list(page).locator('li.line.leaving');
   await expect(leaving).toHaveCount(1);
   await expect(leaving).toContainText('Alpha');
   await expect(leaving).toHaveAttribute('aria-hidden', 'true');
   expect(await leaving.evaluate((el) => (el as HTMLElement).inert)).toBe(true);
-
-  // Hold the exit (and the rows' slide), press Undo through it, then check the key and its node.
-  await holdAnimations(list(page), true);
+  expect(
+    await leaving.evaluate((el) => el.getAnimations({ subtree: true }).map((a) => a.playState)),
+    'the exit is paused, not ended',
+  ).toContain('paused');
   await undo(page).click({ force: true });
   await expect(rowOf(page, 'Alpha')).toHaveCount(1);
   await expect(list(page).locator('li.line.leaving')).toHaveCount(0);
@@ -81,6 +95,11 @@ test('M4-1: a deleted row leaves with an exit, Undo keeps its node, and focus la
         el.getAttribute('aria-hidden') !== 'true',
     ),
   ).toBe(true);
+  await list(page).evaluate(() => {
+    const w = window as unknown as { __hold?: MutationObserver };
+    w.__hold?.disconnect();
+    delete w.__hold;
+  });
   await playAnimations(list(page), true);
   await settleAnimations(page);
 
@@ -91,9 +110,14 @@ test('M4-1: a deleted row leaves with an exit, Undo keeps its node, and focus la
   // Focus never waits on the exit: read it now, with the row still leaving.
   const focusMotion = await focusNow(page);
   expect(focusMotion.insideLeaving).toBe(false);
-  await settleAnimations(page);
+  // The exit ends and the row is dropped; the rows below then slide (FLIP) from the drop's commit. Wait for the
+  // drop (proof), a frame so the slide has started, then for every finite animation, and only then measure.
   await expect(list(page).locator('li.line.leaving')).toHaveCount(0);
   await expect(rowOf(page, 'Beta')).toHaveCount(0);
+  await page.evaluate(
+    () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))),
+  );
+  await settleAnimations(page);
   const gammaTop = await topOf(rowOf(page, 'Gamma'));
   expect(gammaTop).toBeCloseTo(betaTop, 0);
 
