@@ -112,6 +112,7 @@ export function MealForm({ petId, petName, done }: CareFormProps) {
   const [error, setError] = useState<{ field: 'food' | 'quantity'; message: string } | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [ask, setAsk] = useState<RepeatAsk | null>(null);
+  const askId = useId();
   const form = useRef<HTMLFormElement>(null);
   const askOrigin = useRef<Element | null>(null);
   useFocusInvalid(form, error ?? NO_ERRORS);
@@ -158,8 +159,10 @@ export function MealForm({ petId, petName, done }: CareFormProps) {
     );
 
   /** Runs `run` at once, or asks first when the pet had the same food logged within 30 minutes (Q2 c). */
-  const guard = (foodName: string, at: Date, run: () => Promise<void>) => {
-    const existing = findRepeat(allMeals, petId, foodName, at);
+  const guard = async (foodName: string, at: Date, run: () => Promise<void>) => {
+    // The check needs the pet's meals: when the query has not answered yet, wait for it (F-03).
+    const known = meals.data ?? (await meals.refetch({ cancelRefetch: false })).data ?? [];
+    const existing = findRepeat(known, petId, foodName, at);
     if (!existing) {
       setAsk(null);
       void run();
@@ -178,7 +181,7 @@ export function MealForm({ petId, petName, done }: CareFormProps) {
   const tap = (preset: StoredRecord) => {
     failure.clear();
     const at = new Date();
-    guard(String(preset.data.foodName), at, async () => {
+    void guard(String(preset.data.foodName), at, async () => {
       try {
         const written = await log.mealFromPreset(householdId, preset, at);
         const amount = amountTextOf(preset.data);
@@ -233,7 +236,7 @@ export function MealForm({ petId, petName, done }: CareFormProps) {
       void run();
       return;
     }
-    guard(food, when, run);
+    void guard(food, when, run);
   };
 
   return (
@@ -310,6 +313,7 @@ export function MealForm({ petId, petName, done }: CareFormProps) {
           focusKey="meal-unit"
           value={unit}
           onChange={(next) => {
+            edited();
             if (typeof next === 'string') setUnit(next as QuantityUnit);
           }}
           emptyText=""
@@ -327,15 +331,18 @@ export function MealForm({ petId, petName, done }: CareFormProps) {
       />
       <Chip
         pressed={savePreset}
-        onClick={() => setSavePreset(!savePreset)}
+        onClick={() => {
+          edited();
+          setSavePreset(!savePreset);
+        }}
         style={{ alignSelf: 'flex-start' }}
       >
         {t('log.meal.savePreset')}
       </Chip>
       {failure.view}
       {ask ? (
-        <div className="repeatask" role="group" aria-label={t('log.meal.logAnother')}>
-          <p>
+        <div className="repeatask" role="group" aria-labelledby={askId}>
+          <p id={askId}>
             {t(ask.existing.createdBy === userId ? 'log.meal.repeatYou' : 'log.meal.repeatOther', {
               who: who(ask.existing.createdBy),
               food: String(ask.existing.data.foodName ?? ''),

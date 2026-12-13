@@ -279,7 +279,11 @@ describe('INC-002 the meal form', () => {
 
   const meal = vi.fn();
   const mealFromPreset = vi.fn();
-  function mountMeal(presets: StoredRecord[], meals: StoredRecord[] = []) {
+  function mountMeal(
+    presets: StoredRecord[],
+    meals: StoredRecord[] = [],
+    loadMeals: () => Promise<StoredRecord[]> = () => Promise.resolve(meals),
+  ) {
     meal.mockReset();
     meal.mockResolvedValue({ records: [], presetSaved: false });
     mealFromPreset.mockReset();
@@ -288,7 +292,7 @@ describe('INC-002 the meal form', () => {
     const services = {
       log: {
         presets: () => Promise.resolve(sorted),
-        meals: () => Promise.resolve(meals),
+        meals: loadMeals,
         meal,
         mealFromPreset,
         undo: vi.fn(),
@@ -380,6 +384,57 @@ describe('INC-002 the meal form', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Log another' }));
     await waitFor(() => expect(meal).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(done).toHaveBeenCalledTimes(1));
+  });
+
+  it('F-02: a change to the unit, the time or the preset chip while the ask shows closes it', async () => {
+    mountMeal([], [recent('Kibble', 5)]);
+    await screen.findByText(/^Last fed:/);
+    fireEvent.change(screen.getByLabelText('Food'), { target: { value: 'Kibble' } });
+    const ask = () => screen.queryByRole('button', { name: 'Log another' });
+    const save = async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Save meal' }));
+      await screen.findByRole('button', { name: 'Log another' });
+    };
+
+    await save();
+    fireEvent.click(screen.getByRole('button', { name: /^Unit/ }));
+    fireEvent.click(await screen.findByRole('option', { name: /cup/i }));
+    await waitFor(() => expect(ask()).toBeNull());
+
+    // The next Save asks again, and the chip closes it too.
+    await save();
+    fireEvent.click(screen.getByRole('button', { name: 'Remember as a preset' }));
+    expect(ask()).toBeNull();
+
+    await save();
+    fireEvent.change(screen.getByLabelText('Time (optional)'), { target: { value: '08:00' } });
+    expect(ask()).toBeNull();
+    expect(meal).not.toHaveBeenCalled();
+  });
+
+  it('F-06: the ask is a group named by its question', async () => {
+    mountMeal([], [recent('Kibble', 5)]);
+    await screen.findByText(/^Last fed:/);
+    fireEvent.change(screen.getByLabelText('Food'), { target: { value: 'Kibble' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save meal' }));
+    const group = await screen.findByRole('group', {
+      name: /^You logged Kibble for Momo at .* Log another\?$/,
+    });
+    expect(within(group).getByRole('button', { name: 'Log another' })).toBeTruthy();
+  });
+
+  it('F-03: a Save before the meals have loaded waits for them and still asks', async () => {
+    let release: (m: StoredRecord[]) => void = () => undefined;
+    const pending = new Promise<StoredRecord[]>((resolve) => {
+      release = resolve;
+    });
+    mountMeal([], [], () => pending);
+    fireEvent.change(screen.getByLabelText('Food'), { target: { value: 'Kibble' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save meal' }));
+    expect(meal).not.toHaveBeenCalled();
+    release([recent('Kibble', 5)]);
+    expect(await screen.findByRole('button', { name: 'Log another' })).toBeTruthy();
+    expect(meal).not.toHaveBeenCalled();
   });
 
   it('a meal of another food, or more than 30 minutes ago, logs at once', async () => {
