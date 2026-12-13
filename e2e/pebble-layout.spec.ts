@@ -25,6 +25,9 @@ const BLOCKS = [
   // The pet chips of the Emergency hub, built in P1 and not a card.
   '.tags',
   '.sheetdlg',
+  // PR 4 keeps confirmation dialogs mounted so they can leave with an exit (SPEC-petcare-003 §5.12.2, §6.1 rule 3):
+  // a closed one has no box, an open one sits in the top layer.
+  'dialog.modal',
   // Home and the profile header, built in P1 from the mock. SPEC-petcare-003 §6.1 rule 3 omits them
   // (DIS-petcare-005), so they are accepted here, as the h1 holder `.ph` is below.
   '.plist',
@@ -291,8 +294,10 @@ forEachCell(
               problems.push(`${h.tagName} font is ${face}`);
           }
 
-          // 7. reduced motion (the matrix emulates it): no transition of more than 0 s on any
-          // property but opacity, and no animation (a later fade is allowed; a slide is not)
+          // 7. reduced motion (the matrix emulates it): no transition of more than 0 s on any property
+          // but opacity (read from computed styles, elements and their ::before and ::after), and no
+          // running animation but one that sets only opacity or lasts 0 s (SPEC-petcare-003 §6.1 rule 7
+          // as amended; read from document.getAnimations() and effect.getKeyframes(), not stylesheets).
           const seconds = (value: string) =>
             value.endsWith('ms') ? parseFloat(value) / 1000 : parseFloat(value);
           const list = (value: string) => value.split(',').map((v) => v.trim());
@@ -309,16 +314,39 @@ forEachCell(
                 );
               }
             });
-            for (const name of list(s.animationName)) {
-              if (name !== 'none')
-                problems.push(`${where} runs animation ${name} under reduced motion`);
-            }
           };
           if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
             for (const el of document.querySelectorAll('*')) {
               motion(el, null);
               motion(el, '::before');
               motion(el, '::after');
+            }
+            const NOT_PROPERTIES = new Set(['offset', 'computedOffset', 'easing', 'composite']);
+            for (const animation of document.getAnimations()) {
+              const effect = animation.effect;
+              if (!(effect instanceof KeyframeEffect)) continue;
+              const timing = effect.getComputedTiming();
+              // A duration of 0 s is allowed; so is an animation whose every keyframe sets only opacity.
+              if (Number(timing.duration) === 0) continue;
+              const properties = new Set(
+                effect
+                  .getKeyframes()
+                  .flatMap((frame) => Object.keys(frame))
+                  .filter((key) => !NOT_PROPERTIES.has(key)),
+              );
+              const others = [...properties].filter((key) => key !== 'opacity');
+              if (others.length > 0) {
+                const target = effect.target;
+                const name =
+                  animation instanceof CSSAnimation
+                    ? `animation ${animation.animationName}`
+                    : animation instanceof CSSTransition
+                      ? `transition ${animation.transitionProperty}`
+                      : 'an animation';
+                problems.push(
+                  `<${target?.tagName.toLowerCase() ?? '?'} class="${target?.getAttribute('class') ?? ''}">${effect.pseudoElement ?? ''} runs ${name} that sets ${others.join(', ')} under reduced motion`,
+                );
+              }
             }
           } else {
             problems.push('prefers-reduced-motion: reduce is not emulated in this cell');

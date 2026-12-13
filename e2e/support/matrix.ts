@@ -5,6 +5,7 @@ import { signUp } from './app';
 import { SCREENS } from './screens';
 import type { Screen, Session } from './screens';
 import { appBaseURL } from './base-url';
+import { settleAnimations } from './motion';
 
 /** The widths and themes every screen state is checked at (SPEC-petcare-003 §6.2). */
 export const WIDTHS = [
@@ -187,6 +188,9 @@ export async function enter(page: Page, screen: Screen, browser: Browser) {
   await page.goto(path);
   await screen.ready(page);
   await screen.open?.(page, browser);
+  // One call, after the state's ready and open steps and before any check, so axe and the layout
+  // rules never read a fade half-way (an opacity under 1 lowers the contrast axe computes).
+  await settleAnimations(page);
 }
 
 /**
