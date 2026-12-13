@@ -3,7 +3,6 @@ import type { KeyboardEvent, MouseEvent, ReactNode } from 'react';
 import { t, tn } from '../i18n/t';
 import { Button } from './Button';
 import { outside } from './backdrop';
-import { durationMs } from './duration';
 import { Icon } from './icons';
 
 // The searchable picker (SPEC-petcare-004 5.7.4, SPEC-petcare-003 5.10). `ui` imports nothing from
@@ -257,7 +256,10 @@ export function Picker({
       live = false;
       reset();
     };
-    const timer = window.setTimeout(end, 10 * durationMs('--dur-3', 240));
+    const token = parseFloat(
+      getComputedStyle(document.documentElement).getPropertyValue('--dur-3'),
+    );
+    const timer = window.setTimeout(end, 10 * (Number.isFinite(token) ? token : 240));
     void Promise.allSettled(running.map((a) => a.finished)).then(end);
     return () => {
       live = false;

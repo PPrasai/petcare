@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode, SyntheticEvent } from 'react';
 import { useBackdropClose } from './backdrop';
-import { durationMs } from './duration';
 
 interface SheetProps {
   open: boolean;
@@ -90,7 +89,10 @@ export function Sheet({
       live = false;
       exit();
     };
-    const timer = setTimeout(end, 10 * durationMs('--dur-3', 240));
+    const token = parseFloat(
+      getComputedStyle(document.documentElement).getPropertyValue('--dur-3'),
+    );
+    const timer = setTimeout(end, 10 * (Number.isFinite(token) ? token : 240));
     void Promise.allSettled(running.map((a) => a.finished)).then(end);
     return () => {
       live = false;
