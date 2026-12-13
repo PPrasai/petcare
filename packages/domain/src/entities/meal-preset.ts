@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { defineEntity } from '../define-entity';
 import { quantity, quantityUnit, shortText, uuid } from '../schemas';
 
-// CON-petcare-003 §2.2: the amount is optional; quantity and quantityUnit are absent or null together.
+// CON-petcare-003 ï¿½2.2: the amount is optional; quantity and quantityUnit are absent or null together.
 export const mealPresetData = z
   .strictObject({
     petId: uuid,
