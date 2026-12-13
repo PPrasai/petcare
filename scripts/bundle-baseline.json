@@ -237,6 +237,12 @@
       "commit": "70de448 (T3 Appearance block), .aeom/evidence/pr3-t3-qa36.txt",
       "precacheBytes": 1336694,
       "entryChunkGzipBytes": 169788
+    },
+    {
+      "slice": "inc002",
+      "commit": "b449f0b (INC-002 meals, PR step), .aeom/evidence/inc002-qa36.txt",
+      "precacheBytes": 1350275,
+      "entryChunkGzipBytes": 172305
     }
   ]
 }
