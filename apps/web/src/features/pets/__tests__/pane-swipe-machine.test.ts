@@ -152,3 +152,85 @@ describe('pane swipe machine', () => {
     expect(last(run([down(24)])).decision.kind).toBe('none');
   });
 });
+
+describe('pane swipe machine: the frozen edges (AC-233, F-02, F-25)', () => {
+  it('locks at 10 px of travel and not at 9', () => {
+    const at = (x: number) => last(run([down(200), move(x, 300, 16)]));
+    expect(at(191).decision.kind).toBe('none');
+    expect(at(191).state.phase).toBe('pending');
+    expect(at(190).decision.kind).toBe('lock');
+    expect(at(210).decision.kind).toBe('lock');
+    expect(at(209).decision.kind).toBe('none');
+  });
+
+  it('flings at 0.45 px/ms and not at 0.44, on one side of the start', () => {
+    // The release is 60 px left of the start; the last 100 ms cover 45 px (0.45) or 44 px (0.44).
+    const fling = (covered: number) =>
+      last(
+        run([
+          down(200, 300, 0),
+          move(185, 300, 100),
+          move(140 + covered, 300, 900),
+          up(140, 300, 1000),
+        ]),
+      ).decision;
+    expect(fling(45)).toEqual({ kind: 'commit', dir: 1 });
+    expect(fling(44).kind).toBe('settle');
+    const mirror = (covered: number) =>
+      last(
+        run([
+          down(200, 300, 0),
+          move(215, 300, 100),
+          move(260 - covered, 300, 900),
+          up(260, 300, 1000),
+        ]),
+      ).decision;
+    expect(mirror(45)).toEqual({ kind: 'commit', dir: -1 });
+    expect(mirror(44).kind).toBe('settle');
+  });
+
+  it('a sample span under 1 ms is no velocity', () => {
+    const release = (spanMs: number) =>
+      last(
+        run([
+          down(200, 300, 0),
+          move(185, 300, 100),
+          move(200, 300, 1000 - spanMs),
+          up(140, 300, 1000),
+        ]),
+      ).decision;
+    // 60 px over 0.5 ms would be 120 px/ms if it counted.
+    expect(release(0.5).kind).toBe('settle');
+    expect(release(1)).toEqual({ kind: 'commit', dir: 1 });
+  });
+
+  it('a drag back past the start settles back, whatever the distance or the speed', () => {
+    // Lock to the left, then release on the right at 40 % of the width (156 px).
+    const crossed = run([
+      down(200),
+      move(180, 300, 100),
+      move(250, 300, 200),
+      move(356, 300, 300),
+      up(356, 300, 400),
+    ]);
+    expect(last(crossed).decision.kind).toBe('settle');
+    // The same by speed: a fast fling across the start.
+    expect(
+      last(run([down(200), move(180, 300, 100), move(215, 300, 960), up(260, 300, 1000)])).decision
+        .kind,
+    ).toBe('settle');
+    // Lock to the right, release on the left.
+    expect(
+      last(run([down(200), move(220, 300, 100), move(100, 300, 200), up(40, 300, 300)])).decision
+        .kind,
+    ).toBe('settle');
+    // Back exactly on the start.
+    expect(last(run([down(200), move(150, 300, 100), up(200, 300, 200)])).decision.kind).toBe(
+      'settle',
+    );
+    // The direction is the one the drag locked in: a drag that stays on its side still commits.
+    expect(
+      last(run([down(200), move(180, 300, 100), move(40, 300, 200), up(40, 300, 300)])).decision,
+    ).toEqual({ kind: 'commit', dir: 1 });
+  });
+});

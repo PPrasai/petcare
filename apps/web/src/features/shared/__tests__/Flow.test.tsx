@@ -326,6 +326,22 @@ describe('Flow flat (M1-2)', () => {
     expect(insert).toHaveBeenCalled();
   });
 
+  it('F-28: a re-render that finds every host in place reads no scroll position', () => {
+    const { root } = setup();
+    wide = false;
+    const view = render(flatFlow, { container: root });
+    const b = root.querySelector('[data-area="b"]') as HTMLElement;
+    const reads = vi.fn(() => 0);
+    Object.defineProperty(b, 'scrollTop', { configurable: true, get: reads, set: () => undefined });
+    view.rerender(flatFlow);
+    view.rerender(flatFlow);
+    expect(reads).not.toHaveBeenCalled();
+    // a tier change still moves the hosts and keeps the scroll
+    go('wide');
+    expect(shape(root)).toEqual(SHAPES.wide);
+    expect(reads).toHaveBeenCalled();
+  });
+
   it('M1-2: a move uses moveBefore where the browser has it', () => {
     const { root } = setup();
     wide = false;
