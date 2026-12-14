@@ -573,24 +573,24 @@ test('M4-3: a sheet close, a row delete and the Home re-sort stay within the fra
     );
   sorted.reading.rowsStable = stable;
 
+  const evidence = `${JSON.stringify(
+    {
+      slice: 'M4',
+      qa: 'QA-80',
+      budgetMs: FRAME_BUDGET_MS,
+      cpuThrottle: 4,
+      viewport: '390x844',
+      sheetClose: closed.reading,
+      rowDelete: deleted.reading,
+      homeResort: sorted.reading,
+    },
+    null,
+    2,
+  )}\n`;
   await mkdir(path.dirname(EVIDENCE), { recursive: true });
-  await writeFile(
-    EVIDENCE,
-    `${JSON.stringify(
-      {
-        slice: 'M4',
-        qa: 'QA-80',
-        budgetMs: FRAME_BUDGET_MS,
-        cpuThrottle: 4,
-        viewport: '390x844',
-        sheetClose: closed.reading,
-        rowDelete: deleted.reading,
-        homeResort: sorted.reading,
-      },
-      null,
-      2,
-    )}\n`,
-  );
+  await writeFile(EVIDENCE, evidence);
+  // The same reading in the report, so a CI run shows the numbers (the evidence file stays on the runner).
+  await test.info().attach('m4-3-reading', { body: evidence, contentType: 'application/json' });
 
   expect(closed.reading.p95Ms).toBeLessThanOrEqual(FRAME_BUDGET_MS);
   expect(deleted.reading.p95Ms).toBeLessThanOrEqual(FRAME_BUDGET_MS);
