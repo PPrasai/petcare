@@ -21,7 +21,7 @@ const show = (value: unknown): string =>
       ? value
       : JSON.stringify(value);
 
-function ConflictLine({ conflict, onDone }: { conflict: ConflictItem; onDone: () => void }) {
+export function ConflictLine({ conflict, onDone }: { conflict: ConflictItem; onDone: () => void }) {
   const { conflicts } = useServices();
   const toast = useToastStore((s) => s.show);
   const prefs = useSessionStore((s) => s.preferences);
@@ -32,6 +32,18 @@ function ConflictLine({ conflict, onDone }: { conflict: ConflictItem; onDone: ()
       ? t('conflict.updateAfterDelete')
       : `${t('conflict.kept', { value: show(conflict.keptValue) })} · ${t('conflict.replaced', { value: show(conflict.replacedValue) })}`;
   const failed = () => toast(t('form.saveFailed'));
+  // Only a meal preset amount half needs the async pair check; every other conflict is decided now, so
+  // Restore is on the first render and the line does not move. The key sits under the record type, so a
+  // pull that changes the preset runs the check again.
+  const canRestore = open && conflicts.canRestore(conflict);
+  const amountHalf = conflict.recordType === 'mealPreset' && /^quantity(Unit)?$/.test(field);
+  const pair = useQuery({
+    queryKey: [conflict.recordType, 'restorable', conflict.id, conflict.createdAt],
+    queryFn: () => conflicts.restorable(conflict),
+    enabled: canRestore && amountHalf,
+  });
+  const showRestore = canRestore && (!amountHalf || pair.data !== false);
+  const checking = amountHalf && pair.data === undefined;
   // The value goes back first; a dismiss that then fails does not undo it, so it is caught alone.
   const restore = async () => {
     try {
@@ -61,10 +73,11 @@ function ConflictLine({ conflict, onDone }: { conflict: ConflictItem; onDone: ()
       actions={
         open ? (
           <>
-            {conflicts.canRestore(conflict) ? (
+            {showRestore ? (
               <button
                 type="button"
                 className="linkbtn"
+                disabled={checking}
                 aria-label={t('conflict.restoreLabel', { field })}
                 onClick={() => void restore()}
               >

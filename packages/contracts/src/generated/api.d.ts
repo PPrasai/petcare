@@ -1577,13 +1577,13 @@ export interface components {
             type?: "careLog";
             data?: components["schemas"]["CareLogData"];
         };
-        /** @description A usual meal for one-tap logging. The UI shows at most 4 per pet (most recently updated); the server does not cap the count. */
+        /** @description A usual meal for one-tap logging: the food, and an amount with its unit when known. Both or neither (v0.10.0): a quantity with a unit, or both absent or null; an update clears them with null. The server does not cap the count. */
         MealPresetData: {
             petId: components["schemas"]["Uuid"];
             foodName: components["schemas"]["ShortText"];
-            quantity: components["schemas"]["Quantity"];
-            quantityUnit: components["schemas"]["QuantityUnit"];
-        };
+            quantity?: components["schemas"]["Quantity"] | null;
+            quantityUnit?: components["schemas"]["QuantityUnit"] | null;
+        } & (unknown & unknown);
         MealPresetRecord: components["schemas"]["Envelope"] & {
             /** @constant */
             type?: "mealPreset";

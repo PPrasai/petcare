@@ -61,6 +61,30 @@ describe('mutations of every valid sample get the same verdict from both', () =>
   }
 });
 
+describe('meal preset amount pair (I-10, CON-003 2.2)', () => {
+  const petId = '00000000-0000-4000-8000-000000000001';
+  const base = { petId, foodName: 'Kibble' };
+  const preset = (data: Record<string, unknown>): Rec => {
+    const first = (samples.valid as Rec[]).find((r) => r.type === 'mealPreset');
+    return { ...clone(first as Rec), data };
+  };
+  const cases: [string, Record<string, unknown>][] = [
+    ['food only, keys absent', { ...base }],
+    ['food only, both null', { ...base, quantity: null, quantityUnit: null }],
+    ['full amount', { ...base, quantity: 120, quantityUnit: 'g' }],
+    ['half: quantity only', { ...base, quantity: 120 }],
+    ['half: unit only', { ...base, quantityUnit: 'g' }],
+    ['half: quantity null, unit set', { ...base, quantity: null, quantityUnit: 'g' }],
+    ['half: quantity set, unit null', { ...base, quantity: 120, quantityUnit: null }],
+  ];
+  for (const [label, data] of cases) {
+    it(`${label}: both validators agree`, () => {
+      const rec = preset(data);
+      expect(isValidRecord(rec), label).toBe(jsonValid(rec));
+    });
+  }
+});
+
 describe('registry', () => {
   it('defines all 19 record types exactly once', () => {
     expect(entities.map((e) => e.type).sort()).toEqual([...RECORD_TYPES].sort());

@@ -18,6 +18,7 @@ import { TodayService } from '../../../application/today-service';
 import { useFormStackStore } from '../../../state/form-stack';
 import { useSessionStore } from '../../../state/session';
 import { MealPresets } from '../../care/MealPresets';
+import { MealsList } from '../../care/MealsList';
 import { ReminderSheet } from '../../care/ReminderSheet';
 import { ContactsPage } from '../../contacts/ContactsPage';
 import { DocumentsPanel } from '../../documents/DocumentsPanel';
@@ -101,9 +102,9 @@ interface Row {
   /** A phone-width screen (the default is wide). */
   phone?: boolean;
   /** The button that opens the form, absent when `ui` shows it already. */
-  open?: string;
+  open?: string | RegExp;
   /** The container of the form: a dialog (default) or the form itself. */
-  scope?: { role: 'dialog' | 'form'; name: string };
+  scope?: { role: 'dialog' | 'form'; name: string | RegExp };
   /** Label -> value typed before the submit. */
   fields?: Record<string, string>;
   /** The row makes more than one field invalid; the first in DOM order must still win. */
@@ -362,6 +363,39 @@ const ROWS: Row[] = [
     fields: { Food: '' },
     submit: 'Save preset',
     invalid: 'Food',
+  },
+  // INC-petcare-002 (05): Add a preset, and the meal editor in Feeding.
+  {
+    form: 'MealPresets add',
+    ui: <MealPresets petId={PET} petName="Momo" />,
+    open: 'Add a preset for Momo',
+    scope: { role: 'form', name: 'Add a preset' },
+    fields: { Food: '' },
+    submit: 'Save preset',
+    invalid: 'Food',
+  },
+  {
+    form: 'MealsList edit',
+    seed: [
+      {
+        type: 'careLog',
+        id: 'c1',
+        data: {
+          petId: PET,
+          kind: 'meal',
+          occurredAt: new Date().toISOString(),
+          foodName: 'Kibble',
+          quantity: 100,
+          quantityUnit: 'g',
+        },
+      },
+    ],
+    ui: <MealsList petId={PET} petName="Momo" />,
+    open: /^Edit the meal Kibble, 100 g at /,
+    scope: { role: 'form', name: /^Edit the meal Kibble, 100 g at / },
+    fields: { Quantity: '0' },
+    submit: 'Save meal',
+    invalid: 'Quantity',
   },
   // ---- The Log sheet's forms (CareForms, LogSheet) and the form-stack bodies -------------------
   {

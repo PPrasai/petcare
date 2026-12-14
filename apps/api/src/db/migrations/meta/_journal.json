@@ -64,6 +64,13 @@
       "when": 1796627449381,
       "tag": "0008_theme_modes",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797171830458,
+      "tag": "0009_meal_preset_amount_optional",
+      "breakpoints": true
     }
   ]
 }

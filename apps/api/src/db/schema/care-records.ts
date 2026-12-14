@@ -127,12 +127,13 @@ export const mealPresets = pgTable(
     ...recordColumns(),
     petId: uuid('pet_id').notNull(),
     foodName: text('food_name').notNull(),
-    quantity: numeric('quantity', { precision: 12, scale: 4, mode: 'number' }).notNull(),
-    quantityUnit: text('quantity_unit').notNull(),
+    quantity: numeric('quantity', { precision: 12, scale: 4, mode: 'number' }),
+    quantityUnit: text('quantity_unit'),
   },
   (t) => [
     index('meal_presets_pet_idx').on(t.petId),
     versionCheck('meal_presets', t.version),
     check('meal_presets_quantity_check', sql`${t.quantity} > 0`),
+    check('meal_presets_amount_pair', sql`(${t.quantity} IS NULL) = (${t.quantityUnit} IS NULL)`),
   ],
 );

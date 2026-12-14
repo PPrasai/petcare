@@ -7,7 +7,7 @@ import {
   toEnvelope,
   typesWithPetId,
 } from '../repositories';
-import type { Repositories, Role } from '../repositories';
+import type { ConflictRow, Repositories, Role } from '../repositories';
 import { checkReferences } from './sync-references';
 import {
   MAX_FIELDS_BYTES,
@@ -215,6 +215,7 @@ export function createPushProcessor(deps: SyncServiceDeps) {
 
     const since = await tx.sync.changesAfter(m.id, baseVersion);
     const conflictIds: string[] = [];
+    const conflictByKey = new Map<string, ConflictRow>();
     for (const key of changedKeys) {
       const lastSetter = since.find(
         (c) => c.changedFields.includes(key) || c.changedFields.includes('*'),
@@ -234,6 +235,41 @@ export function createPushProcessor(deps: SyncServiceDeps) {
       );
       pending.conflicts.push(conflict);
       conflictIds.push(conflict.id);
+      conflictByKey.set(key, conflict);
+    }
+    // CON-petcare-003 2.2 "Restoring a conflict keeps the pair": a conflict on one half of a meal
+    // preset amount, from an update that changed both halves, gets a twin on the other half, with
+    // the same actors and the same createdAt, so the client can match them.
+    if (m.type === 'mealPreset') {
+      // Both halves may conflict on their own (each had a later setter): still one time for the pair.
+      const quantityConflict = conflictByKey.get('quantity');
+      const unitConflict = conflictByKey.get('quantityUnit');
+      if (quantityConflict && unitConflict) {
+        (pending.sameTime ??= []).push([quantityConflict.id, unitConflict.id]);
+      }
+      for (const [one, other] of [
+        ['quantity', 'quantityUnit'],
+        ['quantityUnit', 'quantity'],
+      ] as const) {
+        const first = conflictByKey.get(one);
+        const otherColumn = columns[other];
+        if (!first || conflictByKey.has(other) || !changedKeys.includes(other)) continue;
+        const twin = newConflict(
+          ids,
+          m,
+          existing.householdId,
+          other,
+          m.fields[other],
+          otherColumn ? fromColumnValue(otherColumn, existing[other] ?? null) : null,
+          first.replacedBy,
+          first.winningBy,
+          'concurrentFieldEdit',
+        );
+        (pending.sameTime ??= []).push([first.id, twin.id]);
+        pending.conflicts.push(twin);
+        conflictIds.push(twin.id);
+        conflictByKey.set(other, twin);
+      }
     }
 
     const row = await tx.records.update(m.type, m.id, {
@@ -302,7 +338,7 @@ export function createPushProcessor(deps: SyncServiceDeps) {
       if (pending.changes.length > 0 || pending.conflicts.length > 0) {
         // seq order must equal commit order, or a pull could skip a change that commits late.
         await tx.sync.lockChangeLog();
-        await tx.sync.insertConflicts(pending.conflicts);
+        await tx.sync.insertConflicts(pending.conflicts, pending.sameTime);
         await tx.sync.appendChanges(pending.changes);
       }
       return result;

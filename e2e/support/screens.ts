@@ -85,6 +85,104 @@ const logKind = (index: number) => async (page: Page) => {
 
 const dialogNamed = (name: string | RegExp) => (page: Page) => page.getByRole('dialog', { name });
 
+/**
+ * INC-petcare-002: the demo with the page clock pinned (Thursday 17 December 2026, 12:00), so "Last fed" and the day
+ * groups of Feeding do not depend on when the suite runs. The demo seeds its week of logs relative to the clock at
+ * that moment, so the pin comes first and "Reset demo" (local only, nothing is sent) seeds it again. It opens only.
+ */
+const MEALS_PINNED = new Date('2026-12-17T12:00:00Z');
+const pinnedDemo = async (page: Page) => {
+  await page.clock.setFixedTime(MEALS_PINNED);
+  await page.getByRole('button', { name: 'Reset demo' }).click();
+  // On a phone an open profile hides Home's list, whose rows stay in the page.
+  await expect(page.getByTestId('pet-row').filter({ hasText: 'Momo' })).toBeAttached();
+};
+/** The demo pet's Care tab, on the pinned clock, with Feeding showing its Last fed line or "No meals logged yet". */
+const mealsOpen = async (page: Page) => {
+  await pinnedDemo(page);
+  await profileTab('Care')(page);
+  const feeding = page.locator(".card[data-area='feeding']");
+  await expect(feeding.getByRole('heading', { level: 2, name: 'Feeding' })).toBeVisible();
+  await expect(feeding.getByText(/^Last fed: |^No meals logged yet$/)).toBeVisible();
+};
+/**
+ * The repeat ask, shown: the meal form is opened at five minutes after the demo pet's newest meal (read from its
+ * "Last fed" line, so no meal time is guessed), and the ticked preset is tapped, or its food typed when none is
+ * ticked. The ask comes before anything is written, so the demo is left as it was.
+ */
+const mealRepeat = async (page: Page) => {
+  await pinnedDemo(page);
+  const kind = async () => {
+    await openLog(page);
+    await logSheet(page).locator('.types button').nth(0).click();
+    await expect(logSheet(page).getByRole('heading', { level: 2 }).last()).not.toHaveText(
+      'Log something',
+    );
+  };
+  await kind();
+  const line = (
+    await logSheet(page)
+      .getByText(/^Last fed: /)
+      .innerText()
+  ).trim();
+  // The line says "Today, 7:00 AM" for today's meal and "Wed, Dec 16, 7:00 AM" for an earlier day.
+  const parts =
+    /^Last fed: (?:(Today)|\w{3}, (\w{3}) (\d{1,2})), (\d{1,2}):(\d{2}) ([AP]M) · (.+) · [^·]+$/.exec(
+      line,
+    );
+  if (!parts) throw new Error(`S-09 meal, repeat needs a recent demo meal; the form says: ${line}`);
+  const [, today, month, dayOfMonth, hour, minute, half, meal] = parts as unknown as [
+    string,
+    string | undefined,
+    string | undefined,
+    string | undefined,
+    string,
+    string,
+    string,
+    string,
+  ];
+  const hours = (Number(hour) % 12) + (half === 'PM' ? 12 : 0);
+  const monthIndex = today
+    ? -1
+    : ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'].indexOf(
+        month ?? '',
+      );
+  // The line is in the page's own time zone (the host's, unless the context sets one), so the
+  // moment is built there, not in UTC: on a host east of UTC a UTC reading lands hours off the meal
+  // and the 30-minute ask never comes (DEF-073).
+  const date = new Date(
+    await page.evaluate(
+      ({ pinned, monthIndex, day, hours, minute }) => {
+        const d = new Date(pinned);
+        if (monthIndex >= 0) d.setMonth(monthIndex, day);
+        d.setHours(hours, minute + 5, 0, 0);
+        return d.getTime();
+      },
+      {
+        pinned: MEALS_PINNED.getTime(),
+        monthIndex,
+        day: Number(dayOfMonth),
+        hours,
+        minute: Number(minute),
+      },
+    ),
+  );
+  await page.keyboard.press('Escape');
+  await expect(logSheet(page)).toHaveCount(0);
+  await page.clock.setFixedTime(date);
+  await kind();
+  const ticked = logSheet(page).getByRole('button', { name: /last meal today$/ });
+  if (await ticked.count()) {
+    await ticked.click();
+  } else {
+    await logSheet(page)
+      .getByLabel('Food')
+      .fill(meal.replace(/, [\d.]+ \S+$/, ''));
+    await logSheet(page).getByRole('button', { name: 'Save meal' }).click();
+  }
+  await expect(logSheet(page).getByRole('button', { name: 'Log another' })).toBeVisible();
+};
+
 /** A real 1x1 PNG, so the server's content sniffing accepts it as a receipt. */
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
@@ -1859,5 +1957,45 @@ export const SCREENS: Screen[] = [
       await page.goto('/');
       await offerUpdate(page);
     },
+  },
+  // Last of the demo states: they pin the clock and reset the demo, which every state after them would inherit.
+  {
+    id: 'S-15 meals',
+    path: '/',
+    session: 'demo',
+    two: true,
+    desk: { layout: 'care' },
+    ready: profile,
+    open: mealsOpen,
+  },
+  {
+    id: 'S-15 meal edit',
+    path: '/',
+    session: 'demo',
+    two: true,
+    desk: { layout: 'care' },
+    ready: profile,
+    open: async (page) => {
+      await mealsOpen(page);
+      await page
+        .locator(".card[data-area='feeding']")
+        .getByRole('button', { name: /^Edit the meal / })
+        .first()
+        .click();
+      await expect(
+        page.locator(".card[data-area='feeding']").getByRole('button', { name: 'Save meal' }),
+      ).toBeVisible();
+    },
+  },
+  {
+    id: 'S-09 meal, repeat',
+    path: '/',
+    session: 'demo',
+    kind: 'overlay',
+    opener: logOpener,
+    ready: async (page) => {
+      await expect(page.getByTestId('pet-row').first()).toBeVisible();
+    },
+    open: mealRepeat,
   },
 ];
