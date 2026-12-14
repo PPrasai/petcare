@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, screen } from '@testing-library/react';
-import type { SyntheticEvent } from 'react';
+import { useEffect, type SyntheticEvent } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Dialog } from '../Dialog';
 import { Sheet } from '../Sheet';
@@ -69,6 +69,48 @@ describe('Sheet and Dialog placement (SPEC-petcare-004 5.6)', () => {
     const dialog = screen.getByRole('dialog', { name: 'Receipt' });
     expect(dialog.getAttribute('data-size')).toBe('mid');
   });
+});
+
+describe('focus after a close (UQ-10)', () => {
+  // The stand-in close() gives focus back to nobody, as Chromium does when the control focused at open was
+  // disabled or swapped. The owner's effect, which runs after the dialog's, must see focus lost, not inside.
+  function Owner({ open, kind }: { open: boolean; kind: 'sheet' | 'dialog' }) {
+    useEffect(() => {
+      if (!open && document.activeElement === document.body)
+        document.getElementById('opener')?.focus();
+    }, [open]);
+    const body = (
+      <button type="button" id="done">
+        Done
+      </button>
+    );
+    return (
+      <>
+        <button type="button" id="opener">
+          Open
+        </button>
+        {kind === 'sheet' ? (
+          <Sheet open={open} label="Link" onClose={() => {}}>
+            {body}
+          </Sheet>
+        ) : (
+          <Dialog open={open} title="Link" onClose={() => {}}>
+            {body}
+          </Dialog>
+        )}
+      </>
+    );
+  }
+
+  for (const kind of ['sheet', 'dialog'] as const) {
+    it(`a ${kind} closed from inside gives up focus, so its owner returns it to the opener`, () => {
+      const { rerender } = render(<Owner open kind={kind} />);
+      document.getElementById('done')?.focus();
+      expect(document.activeElement?.id).toBe('done');
+      rerender(<Owner open={false} kind={kind} />);
+      expect(document.activeElement?.id).toBe('opener');
+    });
+  }
 });
 
 describe('Sheet exit hold (SPEC-petcare-003 5.12.2)', () => {

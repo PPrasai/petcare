@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode, SyntheticEvent } from 'react';
 import { useBackdropClose } from './backdrop';
-import { holdExit, reducedMotion as reduced } from './exit-hold';
+import { holdExit, reducedMotion as reduced, releaseFocus } from './exit-hold';
 
 interface SheetProps {
   open: boolean;
@@ -61,8 +61,12 @@ export function Sheet({
       if (!dialog.open) dialog.showModal();
       return;
     }
-    // close() first, so focus is back on the opener at once; then the dialog is out of reach.
-    if (dialog.open) dialog.close();
+    // Focus leaves the dialog, close() gives it back to the opener when it can (releaseFocus); then the
+    // dialog is out of reach.
+    if (dialog.open) {
+      releaseFocus(dialog);
+      dialog.close();
+    }
     dialog.setAttribute('inert', '');
     dialog.setAttribute('aria-hidden', 'true');
     if (!shown) return;

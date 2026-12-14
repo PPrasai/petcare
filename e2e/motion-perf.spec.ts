@@ -519,7 +519,11 @@ test('M4-3: a sheet close, a row delete and the Home re-sort stay within the fra
   await page.getByRole('tab', { name: 'Health' }).click();
   for (const name of ['Alpha', 'Beta', 'Gamma']) {
     await page.getByRole('button', { name: 'Add a vaccination' }).click();
-    await page.getByLabel('Vaccine', { exact: true }).fill(name);
+    // The open sheet only: the one saved a moment ago may still be leaving, inert and hidden (5.12.2).
+    await page
+      .getByRole('dialog', { name: 'Add vaccination' })
+      .getByLabel('Vaccine', { exact: true })
+      .fill(name);
     await page.getByRole('button', { name: 'Add vaccination' }).click();
     await expect(
       page.locator('ul[aria-label="Vaccinations"] li.line', { hasText: name }),

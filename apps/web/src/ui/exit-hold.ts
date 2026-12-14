@@ -1,5 +1,18 @@
 import { durationMs } from './duration';
 
+/**
+ * Call just before `dialog.close()`. Close gives focus back to the control that had it at open when it still can.
+ * When it cannot (that control was disabled or swapped while the dialog was open), focus would stay on the
+ * control inside the dialog that closed it, since a closed dialog stays drawn for its exit (`overlay`
+ * allow-discrete). That is not body, so the code that returns focus would think nothing was lost, and the
+ * browser drops it to body later. Blurring it first makes the loss visible at once to the opener's owner
+ * (returnFocus, the form stack), whose effects run after this one (UQ-10: never body).
+ */
+export function releaseFocus(root: Element): void {
+  const active = document.activeElement;
+  if (active instanceof HTMLElement && root.contains(active)) active.blur();
+}
+
 /** True when the user asks for reduced motion. */
 export const reducedMotion = () =>
   typeof window.matchMedia === 'function' &&

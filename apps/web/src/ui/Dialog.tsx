@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef } from 'react';
 import type { ReactNode, SyntheticEvent } from 'react';
 import { useBackdropClose } from './backdrop';
+import { releaseFocus } from './exit-hold';
 
 interface DialogProps {
   open: boolean;
@@ -27,8 +28,12 @@ export function Dialog({ open, title, onClose, onCancel, size, children }: Dialo
       if (!dialog.open) dialog.showModal();
       return;
     }
-    // close() first, so focus is back on the opener at once; then the dialog is out of reach.
-    if (dialog.open) dialog.close();
+    // Focus leaves the dialog, close() gives it back to the opener when it can (releaseFocus); then the
+    // dialog is out of reach.
+    if (dialog.open) {
+      releaseFocus(dialog);
+      dialog.close();
+    }
     dialog.setAttribute('inert', '');
     dialog.setAttribute('aria-hidden', 'true');
   }, [open]);

@@ -16,7 +16,11 @@ async function openHealth(page: Page, label: string) {
   await page.getByRole('tab', { name: 'Health' }).click();
   for (const name of NAMES) {
     await page.getByRole('button', { name: 'Add a vaccination' }).click();
-    await page.getByLabel('Vaccine', { exact: true }).fill(name);
+    // The open sheet only: the one saved a moment ago may still be leaving, inert and hidden (5.12.2).
+    await page
+      .getByRole('dialog', { name: 'Add vaccination' })
+      .getByLabel('Vaccine', { exact: true })
+      .fill(name);
     await page.getByRole('button', { name: 'Add vaccination' }).click();
     await expect(list(page).locator('li.line', { hasText: name })).toHaveCount(1);
   }

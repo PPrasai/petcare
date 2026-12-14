@@ -184,15 +184,18 @@ const exitEnded = (handle: ElementHandle<HTMLElement>, sheet: boolean) =>
     for (let left = finite(); left.length > 0; left = finite()) {
       await Promise.allSettled(left.map((a) => a.finished));
     }
-    if (isSheet && el.isConnected && el.querySelector('.sheet')) {
+    // The body goes, or (a form stack drawer) the whole dialog leaves the document with its body still inside:
+    // the document is watched, since a node taken out whole sees no change in its own subtree.
+    const gone = () => !el.isConnected || !el.querySelector('.sheet');
+    if (isSheet && !gone()) {
       await new Promise<void>((resolve) => {
         const watcher = new MutationObserver(() => {
-          if (!el.querySelector('.sheet')) {
+          if (gone()) {
             watcher.disconnect();
             resolve();
           }
         });
-        watcher.observe(el, { childList: true, subtree: true });
+        watcher.observe(document, { childList: true, subtree: true });
       });
     }
   }, sheet);
