@@ -505,6 +505,9 @@ async function nestedClose(browser: Browser, reducedMotion: 'reduce' | 'no-prefe
     } finally {
       await restore();
     }
+    // A removed node still reports its display and text, so only `connected` proves the form is leaving
+    // with an exit rather than dropped at once (as M2-1 checks).
+    expect(now.connected, 'still in the document during the exit').toBe(true);
     expect(now.open).toBe(false);
     expect(now.display).not.toBe('none');
     expect(now.text).toBe(textBefore);

@@ -332,7 +332,10 @@ test('M3-6: the swipe stays within the frame budget', async ({ page, browser, br
     commit: { upToSelectedMs: read.selAt - read.upAt },
   };
   await mkdir(path.dirname(EVIDENCE_M3), { recursive: true });
-  await writeFile(EVIDENCE_M3, `${JSON.stringify(reading, null, 2)}\n`);
+  const m3 = `${JSON.stringify(reading, null, 2)}\n`;
+  await writeFile(EVIDENCE_M3, m3);
+  // The same reading in the report, so a CI run shows the numbers (the evidence file stays on the runner).
+  await test.info().attach('m3-6-reading', { body: m3, contentType: 'application/json' });
 
   expect(gestureTasks.length, `a long task over ${LONG_TASK_MS} ms in the gesture`).toBe(0);
   expect(gestureFrames.length, 'a long animation frame in the gesture').toBe(0);
@@ -554,6 +557,9 @@ test('M4-3: a sheet close, a row delete and the Home re-sort stay within the fra
   await page.getByRole('link', { name: 'Home', exact: true }).first().click();
   await expect(rows(page).first()).toContainText('Momo');
   await page.clock.install();
+  // The installed clock keeps flowing in real time. Read before the tap, so the hold measured from here
+  // ends no earlier than the app's own Undo timer.
+  const tappedAt = await page.evaluate(() => Date.now());
   await rows(page).filter({ hasText: 'Momo' }).getByTestId('task-check').tap();
   // The tick syncs SYNC_DEBOUNCE_MS after it, so for a user the push, the pull and the queries they
   // refresh are over 3 s before the hold ends. One 5 s jump would fire that sync in the same instant as
@@ -567,9 +573,13 @@ test('M4-3: a sheet close, a row delete and the Home re-sort stay within the fra
   await expect(page.locator('.toast:not(.leaving)')).toContainText('Done:');
   await expect(rows(page).first()).toContainText('Momo');
   await settleAnimations(page);
+  // The waits above took real time, and the page clock moved with it: what is left of the hold is read,
+  // so the window always holds the dismiss and the re-sort.
+  const holdLeft = TOAST_MS - ((await page.evaluate(() => Date.now())) - tappedAt);
+  expect(holdLeft, 'the Undo hold was still running when the window opened').toBeGreaterThan(0);
   const sorted = await measure(page, 'resort', ['Momo', 'Biralo'], async () => {
     // The rest of the hold: TOAST_MS in all since the tap.
-    await page.clock.runFor(TOAST_MS - SYNC_DEBOUNCE_MS - 100);
+    await page.clock.runFor(holdLeft);
   });
   await expect(rows(page).first()).toContainText('Biralo');
   const finalRows = await page.evaluate(() =>
