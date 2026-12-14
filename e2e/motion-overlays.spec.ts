@@ -490,6 +490,8 @@ async function nestedClose(browser: Browser, reducedMotion: 'reduce' | 'no-prefe
       await child.getByRole('button', { name: 'Close' }).click();
       await expect(child).toBeHidden();
       await expect(lower).toBeVisible();
+      // Focus lands on the parent's "Given by" trigger, the form stack's named target (UQ-10).
+      await expect(pickerTrigger(page, 'Given by')).toBeFocused();
       return { active: await focused(page), exit: null as null | { text: string; open: boolean } };
     }
     const restore = await slowAnimations(page);
@@ -501,6 +503,8 @@ async function nestedClose(browser: Browser, reducedMotion: 'reduce' | 'no-prefe
       await expect(child).toBeHidden();
       await expect(lower).toBeVisible();
       now = await during(handle);
+      // While the exit still runs, focus is already on the parent's "Given by" trigger.
+      await expect(pickerTrigger(page, 'Given by')).toBeFocused();
       active = await focused(page);
     } finally {
       await restore();
@@ -527,6 +531,7 @@ test('M2-8: a nested form leaves with an exit and focus lands as under reduce', 
   const reduced = await nestedClose(browser, 'reduce');
   const slowed = await nestedClose(browser, 'no-preference');
   expect(reduced.active).not.toBe('body');
+  expect(reduced.active, 'focus is on the "Given by" picker trigger').toMatch(/\|picker-trigger$/);
   // The same element as under reduce (the "Given by" trigger), read while the exit is still running.
   expect(slowed.active).toBe(reduced.active);
 });
