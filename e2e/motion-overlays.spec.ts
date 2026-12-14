@@ -479,6 +479,8 @@ async function nestedClose(browser: Browser, reducedMotion: 'reduce' | 'no-prefe
     await pickNew(page, 'Given by', 'Dr Shah');
     const child = contactDialog(page);
     await expect(child).toBeVisible();
+    // The form body is lazy (a Suspense with no fallback): the dialog shows before its body arrives.
+    await expect(child, 'the nested form body has arrived').toContainText(/\S/);
     await settleAnimations(page);
     const handle = (await child.elementHandle()) as ElementHandle<HTMLElement> | null;
     if (!handle) throw new Error('the nested form has no element');
