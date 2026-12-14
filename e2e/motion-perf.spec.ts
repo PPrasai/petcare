@@ -2,7 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, test } from './support/test';
 import type { Page } from './support/test';
-import { addPet, addReminder, signUp } from './support/app';
+import { addPet, addReminder, signUp, waitSynced } from './support/app';
 import { startSession } from './support/matrix';
 import { settleAnimations } from './support/motion';
 
@@ -20,6 +20,8 @@ test.use({
 const FRAME_BUDGET_MS = 25;
 /** `features/shared/toast.ts` TOAST_MS: the Undo window, driven by `page.clock`, never waited for. */
 const TOAST_MS = 5000;
+/** `packages/domain/src/constants.ts` SYNC_DEBOUNCE_MS: a write syncs this long after it. */
+const SYNC_DEBOUNCE_MS = 2000;
 const EVIDENCE = process.env.PR4_PERF_OUT ?? '.aeom/evidence/pr4-perf-m4.json';
 
 // ---- M3-6 (sprint 09t, slice M3: the swipe windows; AC-238, QA-80, WAVES section 9 S-42, S-43, S-45) ----
@@ -553,11 +555,21 @@ test('M4-3: a sheet close, a row delete and the Home re-sort stay within the fra
   await expect(rows(page).first()).toContainText('Momo');
   await page.clock.install();
   await rows(page).filter({ hasText: 'Momo' }).getByTestId('task-check').tap();
+  // The tick syncs SYNC_DEBOUNCE_MS after it, so for a user the push, the pull and the queries they
+  // refresh are over 3 s before the hold ends. One 5 s jump would fire that sync in the same instant as
+  // the dismiss and measure its database and network work as the re-sort's (DEF-076). So the clock
+  // goes to the sync first, and the window opens only after the whole run has ended.
+  await page.clock.runFor(SYNC_DEBOUNCE_MS + 100);
+  // The push landed (outbox and pill at 0); the run then pulls with `syncing` still on, so "Online"
+  // after it is the run's end, invalidations included.
+  await waitSynced(page);
+  await expect(page.getByTestId('connectivity').first()).toHaveText('Online');
   await expect(page.locator('.toast:not(.leaving)')).toContainText('Done:');
   await expect(rows(page).first()).toContainText('Momo');
   await settleAnimations(page);
   const sorted = await measure(page, 'resort', ['Momo', 'Biralo'], async () => {
-    await page.clock.runFor(TOAST_MS);
+    // The rest of the hold: TOAST_MS in all since the tap.
+    await page.clock.runFor(TOAST_MS - SYNC_DEBOUNCE_MS - 100);
   });
   await expect(rows(page).first()).toContainText('Biralo');
   const finalRows = await page.evaluate(() =>

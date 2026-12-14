@@ -133,10 +133,8 @@ export function createRuntime(deps: RuntimeDeps = {}): Runtime {
   function open(me: MeSnapshot): void {
     close();
     const opened = openUserData(me.user.id, remote, createFilesRemote(), {
-      onChanged: (types) => {
-        invalidate(types);
-        scheduler?.request();
-      },
+      onChanged: invalidate,
+      onLocalWrite: () => scheduler?.request(),
       onStatus: (status) => useConnectivityStore.getState().update(status),
     });
     data = opened;

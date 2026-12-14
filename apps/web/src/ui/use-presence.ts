@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
-import { durationMs } from './duration';
+import { durationMs, rootToken } from './duration';
 
 /** One row of a keyed list: the item, and whether it is leaving (kept for its exit). */
 export interface PresenceRow<T> {
@@ -18,10 +18,9 @@ const reduces = (): boolean =>
   typeof window.matchMedia !== 'function' ||
   window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-/** A token of the page (`--dur-2`, `--ease-out`), or `fallback` where there is no style. */
+/** A token of the page (`--ease-out`), or `fallback` where there is no style. */
 function token(name: string, fallback: string): string {
-  if (typeof document === 'undefined') return fallback;
-  const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  const value = rootToken(name);
   return value === '' ? fallback : value;
 }
 
