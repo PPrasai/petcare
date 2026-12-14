@@ -11,7 +11,7 @@ import { activeHousehold, useSessionStore } from '../../../state/session';
 import { Button, Dialog } from '../../../ui';
 import './builtin-kinds';
 import { kindBody } from './kinds';
-import { focusScreen } from './opener';
+import { focusLost, focusScreen } from './opener';
 import { StackSheet } from './StackSheet';
 
 /** What the host renders: a level still in the store, or one that left and is on its way out. */
@@ -132,7 +132,7 @@ export function FormStackHost() {
     if (!closed) return;
     const selector = focusSelectorAfterClose(closed);
     const target = selector ? document.querySelector<HTMLElement>(selector) : null;
-    const lost = document.activeElement === document.body || !document.activeElement;
+    const lost = focusLost();
     if (target && (closed.returnTo || lost)) target.focus();
     // The opener is gone (swapped, or never had focus): the heading, never body (review S2 F8).
     else if (!closed.returnTo && lost) focusScreen();

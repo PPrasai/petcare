@@ -37,6 +37,9 @@ export function Sheet({
   children,
 }: SheetProps) {
   const ref = useRef<HTMLDialogElement>(null);
+  // close() queues a `close` event. `onClose` is for closes the browser starts (Escape, a form): the event of
+  // our own close() is skipped, or a late one could close what was asked again meanwhile (S2-8).
+  const ownCloses = useRef(0);
   // Children are rendered while open and, after a close, until the exit has ended.
   const [shown, setShown] = useState(open);
   if (open && !shown) setShown(true);
@@ -61,10 +64,11 @@ export function Sheet({
       if (!dialog.open) dialog.showModal();
       return;
     }
-    // Focus leaves the dialog, close() gives it back to the opener when it can (releaseFocus); then the
-    // dialog is out of reach.
+    // Focus leaves the dialog, also when the browser closed it (Escape); close() gives it back to the opener
+    // when it can (releaseFocus). Then the dialog is out of reach.
+    releaseFocus(dialog);
     if (dialog.open) {
-      releaseFocus(dialog);
+      ownCloses.current += 1;
       dialog.close();
     }
     dialog.setAttribute('inert', '');
@@ -90,7 +94,10 @@ export function Sheet({
       aria-label={open || label !== '' ? label : kept.label}
       className="sheetdlg"
       data-variant={variant}
-      onClose={onClose}
+      onClose={() => {
+        if (ownCloses.current > 0) ownCloses.current -= 1;
+        else onClose();
+      }}
       onCancel={onCancel}
       {...backdrop}
     >
