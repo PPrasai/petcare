@@ -243,6 +243,13 @@
       "commit": "b449f0b (INC-002 meals, PR step), .aeom/evidence/inc002-qa36.txt",
       "precacheBytes": 1350275,
       "entryChunkGzipBytes": 172305
+    },
+    {
+      "slice": "pr4",
+      "commit": "2327d5c (PR 4 motion head), .aeom/evidence/pr4-head-2327d5c-qa36.txt",
+      "precacheBytes": 1386043,
+      "entryChunkGzipBytes": 175490,
+      "exception": "DIS-petcare-027"
     }
   ]
 }
