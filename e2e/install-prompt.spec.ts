@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { devices, expect, test } from './support/test';
+import { devices, expect, test, throttleCpu } from './support/test';
 import type { Browser, BrowserContext, Page } from './support/test';
 import { appBaseURL } from './support/base-url';
 import { cellMode, cellScheme } from './support/matrix';
@@ -68,6 +68,7 @@ async function newDevice(
     }, extra.mode);
   }
   const page = await context.newPage();
+  await throttleCpu(page); // stability runs slow these pages too (the fixture only slows `page`)
   await page.clock.install({ time: dayAt(1) });
   return { context, page };
 }
