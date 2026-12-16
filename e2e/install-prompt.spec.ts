@@ -351,6 +351,17 @@ test('without a browser install button, Install opens a how-to card with three s
       await expect(items.nth(i)).toContainText(text);
       // Each step has its picture, hidden from assistive technology.
       await expect(items.nth(i).locator('[aria-hidden="true"]').first()).toBeAttached();
+      // Q-F "small picture": a step is one row (its number, picture and text side by side) and the
+      // picture stays small (it once stretched to the card's width on a phone, eval D-4).
+      const number = await items.nth(i).locator('i').boundingBox();
+      const pic = await items.nth(i).locator('.pic').boundingBox();
+      expect(pic?.width ?? Infinity, `step ${i + 1} picture width`).toBeLessThanOrEqual(80);
+      expect(
+        Math.abs(
+          (number?.y ?? 0) + (number?.height ?? 0) / 2 - ((pic?.y ?? 0) + (pic?.height ?? 0) / 2),
+        ),
+        `step ${i + 1} number and picture on one row`,
+      ).toBeLessThanOrEqual(4);
     }
   };
   /** Opens the card from `trigger`, checks it, then closes it with Escape and again with Done; focus returns each time. */
