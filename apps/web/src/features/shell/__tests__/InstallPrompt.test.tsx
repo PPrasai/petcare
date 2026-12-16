@@ -24,13 +24,15 @@ vi.mock('../../../lib/platform', () => ({
   isStandalone: () => false,
 }));
 vi.mock('../../../state/install-store', () => {
-  const useInstallStore = <T,>(select: (s: unknown) => T): T =>
-    select({
-      ...h.store,
-      recordOpen: h.recordOpen,
-      answer: h.answer,
-      promptInstall: h.promptInstall,
-    });
+  const state = () => ({
+    ...h.store,
+    recordOpen: h.recordOpen,
+    answer: h.answer,
+    promptInstall: h.promptInstall,
+  });
+  const useInstallStore = Object.assign(<T,>(select: (s: unknown) => T): T => select(state()), {
+    getState: state,
+  });
   return { useInstallStore };
 });
 
