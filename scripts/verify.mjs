@@ -7,6 +7,7 @@ const steps = [
   ['typecheck', 'pnpm typecheck'],
   ['lint', 'pnpm lint'],
   ['pebble-classes (QA-41)', 'node scripts/check-pebble-classes.mjs'],
+  ['motion-css (QA-81)', 'node scripts/check-motion-css.mjs'],
   ['i18n', 'node scripts/check-i18n.mjs'],
   ['lint:deps', 'pnpm lint:deps'],
   ['lint:openapi', 'pnpm lint:openapi'],
@@ -19,7 +20,10 @@ const steps = [
   ['runtime-deps', 'node scripts/check-deps.mjs'],
   ['test', 'pnpm test'],
   // The repo scripts' own tests (node:test): fingerprint-diff (SPEC-003 5.9.1) and check-i18n (P1-6.2).
-  ['scripts-tests', 'node --test scripts/fingerprint-diff.test.mjs scripts/check-i18n.test.mjs'],
+  [
+    'scripts-tests',
+    'node --test scripts/fingerprint-diff.test.mjs scripts/check-i18n.test.mjs scripts/check-motion-css.test.mjs',
+  ],
   ['e2e', hasE2e ? 'pnpm e2e' : null],
   // After e2e: it reads the production build that the e2e run just made (SPEC-002 5.4).
   ['bundle-budget', 'node scripts/check-bundle-budget.mjs'],

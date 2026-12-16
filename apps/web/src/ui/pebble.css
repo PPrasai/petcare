@@ -892,7 +892,7 @@
     text-align: right;
   }
   .disc > summary svg {
-    transition: transform 0.15s;
+    transition: transform var(--dur-1);
   }
   .disc[open] > summary svg {
     transform: rotate(90deg);
@@ -1024,7 +1024,6 @@
     color: var(--muted);
     cursor: pointer;
   }
-  .eyebtn:hover,
   .eyebtn[aria-pressed='true'] {
     color: var(--ink);
   }
@@ -1209,7 +1208,6 @@
     width: 100%;
     max-height: min(70dvh, var(--vvh, 70dvh));
     border-radius: 16px 16px 0 0;
-    animation: pick-up 0.15s ease-out;
   }
   .pickpanel:popover-open {
     display: flex;
@@ -1310,35 +1308,18 @@
     clip-path: inset(50%);
     white-space: nowrap;
   }
-  @keyframes pick-up {
-    from {
-      transform: translateY(24px);
-      opacity: 0;
-    }
-  }
-  @keyframes pick-fade {
-    from {
-      opacity: 0;
-    }
-  }
   @media (min-width: 860px) {
     .pickpanel {
       inset: auto;
       width: max(280px, 100%);
       max-height: 320px;
       border-radius: 12px;
-      animation: pick-fade 0.15s ease-out;
     }
     .pickpanel:not([data-multiple]) .pickhead {
       display: none;
     }
     .pickpanel::backdrop {
       background: none;
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .pickpanel {
-      animation: none;
     }
   }
   .modal h2 {
@@ -1644,7 +1625,7 @@
     height: 24px;
     border-radius: 50%;
     background: var(--surface);
-    transition: transform 0.15s;
+    transition: transform var(--dur-2) var(--ease-spring);
   }
   .sw[aria-checked='true']::before {
     background: var(--accent);
@@ -2581,10 +2562,7 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    transition: none !important;
+  * {
     scroll-behavior: auto !important;
   }
 }
@@ -2809,10 +2787,6 @@
   flex: none;
   padding: 0;
   text-decoration: none;
-}
-.iconbtn:hover {
-  background: var(--sunk);
-  color: var(--ink);
 }
 .iconbtn.sm {
   width: 28px;
@@ -3384,16 +3358,16 @@
   .two[data-layout] [data-area] {
     max-height: none;
   }
-  .two[data-layout='home'] > [data-area='pets'] {
+  .two[data-layout='home'] > .fh > [data-area='pets'] {
     grid-area: pets;
   }
-  .two[data-layout='home'] > [data-area='today'] {
+  .two[data-layout='home'] > .fh > [data-area='today'] {
     grid-area: today;
   }
-  .two[data-layout='home'] > [data-area='week'] {
+  .two[data-layout='home'] > .fh > [data-area='week'] {
     grid-area: week;
   }
-  .two[data-layout='home'] > [data-area='recent'] {
+  .two[data-layout='home'] > .fh > [data-area='recent'] {
     grid-area: recent;
   }
 }
@@ -3479,7 +3453,7 @@
     grid-template-areas: 'list detail';
     grid-template-rows: minmax(0, 1fr);
   }
-  .two[data-layout='household'] > [data-area='recent'] {
+  .two[data-layout='household'] > .fh > [data-area='recent'] {
     grid-area: recent;
   }
   .two[data-layout='household'] [data-area='recent'] .linkbtn {
@@ -3893,6 +3867,10 @@
     margin: auto;
   }
 }
+/* A Flow host holds one panel and adds no box of its own (SPEC-petcare-004 5.7.6). */
+.fh {
+  display: contents;
+}
 /* Panels flow in columns (see features/shared/Flow.tsx): each column stacks its own panels with the
    normal gap, so a short panel never waits for the height of a neighbour in the next column. The
    columns share the grid's one row; inside a column a panel is as tall as its content and shrinks
@@ -3913,14 +3891,33 @@
     min-width: 0;
     min-height: 0;
   }
-  .two[data-flow] > .col > [data-area] {
+  .two[data-flow] > .col > .fh > [data-area] {
     flex: 0 1 auto;
   }
   .two[data-flow][data-layout='health'] [data-area] {
     min-height: 154px;
   }
-  .two[data-flow] > .col > [data-area]:nth-last-child(1 of [data-area]) {
+  .two[data-flow] > .col > .fh[data-last] > [data-area] {
     flex: 1 6 auto;
+  }
+  /* A closed disclosure panel does not grow, even as the last one (R-PR4-27). */
+  .two[data-flow] > .col > .fh > .disc.dcard[data-area]:not([open]) {
+    flex-grow: 0;
+  }
+}
+/* A disclosure card in the grid is a panel: it scrolls inside and its summary stays put. */
+@container app (min-width: 860px) {
+  .disc.dcard[data-area] {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: auto;
+  }
+  .disc.dcard[data-area] > summary {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--surface);
   }
 }
 /* The short-window fallback comes last so it wins over the tiers: rows by content, main scrolls. */
@@ -4026,7 +4023,6 @@
     border-radius: 0;
     border-left: 1px solid var(--line);
     box-shadow: -10px 0 30px color-mix(in srgb, var(--ink) 16%, transparent);
-    animation: drawer-in 0.18s ease-out;
   }
   /* The submit button is the sticky footer, at the right. */
   .sheetdlg[data-variant='drawer'] .sheet > form {
@@ -4044,11 +4040,6 @@
     height: min(600px, 100dvh - 48px);
     padding: 0;
     overflow: hidden;
-  }
-  @keyframes drawer-in {
-    from {
-      transform: translateX(32px);
-    }
   }
 }
 /* The Log sheet's rail and form (S-09). Outside the 860 px query on purpose (DEF-015): the markup is
@@ -4103,8 +4094,518 @@
   overflow: auto;
   min-width: 0;
 }
+
+/* ===== M3 profile pane swipe (pr4-08-swipe; SPEC-petcare-004 "Profile pane", SPEC-petcare-003 5.12.3) =====
+   One block: the tab pane's enter, the neighbour skeleton and the sideways clip. The hook sets the
+   pane's `transform` and `transition` inline during a gesture and neither at rest. */
+@layer components {
+  .detail {
+    overflow-x: clip;
+    /* The skeleton is absolutely placed: .detail must be its containing block for this clip to
+       reach it (the pane and the skeleton share it as offsetParent). Without it the page widened
+       by the skeleton's offset mid-drag (M3-2, scrollWidth 589 at 390). */
+    position: relative;
+  }
+  .tabpane[data-enter='start'] {
+    animation: pane-in-start var(--dur-2) var(--ease-out);
+  }
+  .tabpane[data-enter='end'] {
+    animation: pane-in-end var(--dur-2) var(--ease-out);
+  }
+  @keyframes pane-in-start {
+    from {
+      opacity: 0;
+      transform: translateX(-12px);
+    }
+    to {
+      opacity: 1;
+      transform: translateX(0);
+    }
+  }
+  @keyframes pane-in-end {
+    from {
+      opacity: 0;
+      transform: translateX(12px);
+    }
+    to {
+      opacity: 1;
+      transform: translateX(0);
+    }
+  }
+  @keyframes pane-fade {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  .tabpane.ghost {
+    position: absolute;
+    pointer-events: none;
+    overflow: hidden;
+  }
+  .ghostlabel {
+    font-weight: 800;
+    color: var(--muted);
+  }
+  .ghostcard {
+    height: 96px;
+    background: var(--sunk);
+    border-radius: var(--r);
+  }
+}
 @media (prefers-reduced-motion: reduce) {
-  .sheetdlg[data-variant] .sheet {
+  .tabpane[data-enter] {
+    animation: pane-fade var(--dur-fade) var(--ease-out);
+  }
+}
+
+/* ===== M2 overlays enter and leave (pr4-05-overlays; SPEC-petcare-004 5.6, 5.7.6, SPEC-petcare-003 5.12.2) =====
+   One block: the sheets, the dialogs and the picker panel on one transition list; the toast; the menu
+   and disclosure fade. Durations are tokens, so under reduce an exit lasts 0 s and an enter only fades. */
+@layer components {
+  .sheetdlg,
+  .modal,
+  .pickpanel {
+    --ov-from: translateY(32px);
+  }
+  .modal {
+    --ov-from: scale(0.96);
+  }
+  .sheetdlg,
+  .modal,
+  .pickpanel {
+    opacity: 0;
+    transform: var(--ov-from);
+    pointer-events: none;
+    transition:
+      opacity var(--dur-3) var(--ease-in),
+      transform var(--dur-3) var(--ease-in),
+      display var(--dur-3) allow-discrete,
+      overlay var(--dur-3) allow-discrete;
+  }
+  .sheetdlg[open],
+  .modal[open],
+  .pickpanel:popover-open {
+    opacity: 1;
+    transform: none;
+    pointer-events: auto;
+    transition:
+      opacity max(var(--dur-3), var(--dur-fade)) var(--ease-out),
+      transform var(--dur-3) var(--ease-out),
+      display var(--dur-3) allow-discrete,
+      overlay var(--dur-3) allow-discrete;
+  }
+  @starting-style {
+    .sheetdlg[open],
+    .modal[open],
+    .pickpanel:popover-open {
+      opacity: 0;
+      transform: var(--ov-from);
+    }
+  }
+  .sheetdlg::backdrop,
+  .modal::backdrop,
+  .pickpanel::backdrop {
+    opacity: 0;
+    transition:
+      opacity var(--dur-3) var(--ease-in),
+      display var(--dur-3) allow-discrete,
+      overlay var(--dur-3) allow-discrete;
+  }
+  .sheetdlg[open]::backdrop,
+  .modal[open]::backdrop,
+  .pickpanel:popover-open::backdrop {
+    opacity: 1;
+    transition:
+      opacity max(var(--dur-3), var(--dur-fade)) var(--ease-out),
+      display var(--dur-3) allow-discrete,
+      overlay var(--dur-3) allow-discrete;
+  }
+  @starting-style {
+    .sheetdlg[open]::backdrop,
+    .modal[open]::backdrop,
+    .pickpanel:popover-open::backdrop {
+      opacity: 0;
+    }
+  }
+  /* A closed dialog or picker above the bottom sheet's breakpoint is placed by its variant. */
+  @media (min-width: 860px) {
+    .sheetdlg[data-variant='drawer'] {
+      --ov-from: translateX(32px);
+    }
+    .sheetdlg[data-variant='dialog'],
+    .sheetdlg[data-variant='wide'] {
+      --ov-from: scale(0.96);
+    }
+    .pickpanel {
+      --ov-from: translateY(-4px);
+    }
+  }
+  /* The More menu and a disclosure's content fade in and drop 6 px; they close at once. */
+  .moremenu[open] .menu,
+  .disc[open] > .in {
+    animation: menu-in var(--dur-2) var(--ease-out);
+  }
+  @keyframes menu-in {
+    from {
+      opacity: 0;
+      transform: translateY(-6px);
+    }
+  }
+  @keyframes menu-fade {
+    from {
+      opacity: 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .moremenu[open] .menu,
+    .disc[open] > .in {
+      animation: menu-fade var(--dur-fade) var(--ease-out);
+    }
+  }
+  /* The toast: its own centring keeps `transform`, so the motion uses `translate`. The leaving copy
+     (ToastHost, inert and outside the live region) plays the exit from its resting place. */
+  .toast {
+    opacity: 1;
+    translate: 0 0;
+    transition:
+      opacity max(var(--dur-2), var(--dur-fade)) var(--ease-out),
+      translate var(--dur-2) var(--ease-out);
+  }
+  @starting-style {
+    .toast:not(.leaving) {
+      opacity: 0;
+      translate: 0 12px;
+    }
+  }
+  .toast.leaving {
+    pointer-events: none;
+    animation: toast-out var(--dur-2) var(--ease-in) both;
+  }
+  @keyframes toast-out {
+    from {
+      opacity: 1;
+      translate: 0 0;
+    }
+    to {
+      opacity: 0;
+      translate: 0 8px;
+    }
+  }
+}
+/* Without `overlay` (Safari) a closing dialog leaves the top layer at once and could not show its
+   exit in place: the exit is instant there. Enters still run. */
+@supports not (overlay: auto) {
+  .sheetdlg:not([open]),
+  .modal:not([open]),
+  .sheetdlg:not([open])::backdrop,
+  .modal:not([open])::backdrop {
+    transition-duration: 0s;
+  }
+}
+
+/* ===== M4 rows leave and routes crossfade (pr4-12-presence; SPEC-petcare-004 5.7.6, SPEC-petcare-003 5.12.4) =====
+   A removed row (ui/use-presence) keeps its node for one exit: a fade and a 16 px slide to the left over --dur-2. It is
+   inert and hidden from assistive tech by the hook, and takes no pointer. The route crossfade captures only
+   #content; the bottom bar and the current toast get their own names and no animation, so they paint above
+   the content and stay still. Names sit on only while a `route` transition runs, so they never change the
+   page's stacking at rest. The sidebar does not overlap the content and is not captured. */
+@layer components {
+  .leaving:not(.toast) {
+    pointer-events: none;
+    animation: row-leave var(--dur-2) var(--ease-in) both;
+  }
+  @keyframes row-leave {
+    from {
+      opacity: 1;
+      transform: translateX(0);
+    }
+    to {
+      opacity: 0;
+      transform: translateX(-16px);
+    }
+  }
+  :root:active-view-transition-type(route) {
+    view-transition-name: none;
+  }
+  :root:active-view-transition-type(route) #content {
+    view-transition-name: content;
+  }
+  :root:active-view-transition-type(route) .nav {
+    view-transition-name: nav;
+  }
+  :root:active-view-transition-type(route) .toast:not(.leaving) {
+    view-transition-name: toast;
+  }
+  ::view-transition-group(nav),
+  ::view-transition-group(toast) {
     animation: none;
+  }
+  /* Not in the frozen block, and needed: the UA fades a new image in over 0.25 s, and the spec says the bar and
+     the toast "paint above the content, still, with no animation". */
+  ::view-transition-new(nav),
+  ::view-transition-new(toast) {
+    animation: none;
+  }
+  ::view-transition-old(nav),
+  ::view-transition-old(toast) {
+    display: none;
+  }
+  /* Without this the UA morphs the group's width, height and transform from the old box to the new one. */
+  ::view-transition-group(content) {
+    animation: none;
+  }
+  ::view-transition-old(content) {
+    animation: vt-out var(--dur-2) var(--ease-in) both;
+  }
+  ::view-transition-new(content) {
+    animation: vt-in var(--dur-4) var(--ease-out) both;
+  }
+  @keyframes vt-out {
+    to {
+      opacity: 0;
+    }
+  }
+  @keyframes vt-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+  }
+}
+
+/* ===== M5 polish: press, hover, selected and focus states (pr4-10-polish; SPEC-petcare-004 5.7.6, SPEC-petcare-003 5.12.5) =====
+   Press is :active. A press scales only under no-preference; its colour change stays under reduce. Hover tints only
+   under (hover: hover), so a touch screen never keeps a sticky hover. Every duration is a token (0 s under reduce).
+   Transforms leave the layout box alone, so hit targets are measured at rest. The focus ring (base :focus-visible)
+   is never transitioned: no rule here lists outline. Unlayered on purpose, so these states beat the layered bases. */
+.btn,
+.chip,
+.chk,
+.prow {
+  transition:
+    transform var(--dur-1) var(--ease-out),
+    background-color var(--dur-1) var(--ease-out),
+    border-color var(--dur-1) var(--ease-out),
+    color var(--dur-1) var(--ease-out);
+}
+.seg button,
+.tabs button {
+  transition:
+    background-color var(--dur-2) var(--ease-out),
+    border-color var(--dur-2) var(--ease-out),
+    color var(--dur-2) var(--ease-out);
+}
+.btn:active:not(:disabled) {
+  background: var(--sunk);
+}
+.btn.primary:active:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 82%, var(--ink));
+}
+.btn.danger:active:not(:disabled) {
+  background: color-mix(in srgb, var(--bad) 14%, var(--surface));
+}
+.chip:active {
+  background: var(--sunk);
+}
+.chip[aria-pressed='true']:active {
+  background: color-mix(in srgb, var(--accent) 82%, var(--ink));
+}
+.chk:active:not([aria-pressed='true']) {
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface));
+  border-color: var(--accent);
+}
+.chk[aria-pressed='true']:active {
+  background: color-mix(in srgb, var(--accent) 82%, var(--ink));
+}
+.prow:active {
+  background: var(--sunk);
+}
+.seg button:active:not([aria-pressed='true']),
+.tabs button:active:not([aria-selected='true']) {
+  background: var(--sunk);
+}
+/* Press and hover for the links, icon buttons and rows (the component table of SPEC-petcare-004 5.7.6). */
+.linkbtn,
+.iconbtn,
+.eyebtn,
+.back,
+.rowmain,
+.line,
+.strip a,
+.kinds button,
+.lnk {
+  transition:
+    background-color var(--dur-1) var(--ease-out),
+    color var(--dur-1) var(--ease-out),
+    opacity var(--dur-1) var(--ease-out);
+}
+.linkbtn:active:not(:disabled),
+.iconbtn:active:not(:disabled),
+.eyebtn:active:not(:disabled),
+.back:active:not(:disabled) {
+  opacity: 0.7;
+}
+.rowmain:active,
+.line:active,
+.strip a:not([aria-current='true']):not([aria-current='page']):active,
+.kinds button:not([aria-current='true']):not([aria-current='page']):active,
+.lnk:not(.log):not([aria-current='true']):not([aria-current='page']):active {
+  background: var(--sunk);
+}
+/* The switch track fades; the thumb's spring is at its own rule. */
+.sw::before {
+  transition: background-color var(--dur-1) var(--ease-out);
+}
+/* The check draws in (the svg is mounted only when checked), and the "done" line fades. */
+.chk[aria-pressed='true'] svg path {
+  stroke-dasharray: 26;
+  animation: chk-draw var(--dur-2) var(--ease-out) both;
+}
+.prow.checked .l2.ok {
+  animation: done-in var(--dur-2) var(--ease-out) both;
+}
+/* The tab underline is ::after, so the border no longer swaps; it grows (no-preference) or fades. */
+.tabs button {
+  position: relative;
+}
+.tabs button[aria-selected='true'] {
+  border-bottom-color: transparent;
+}
+.tabs button::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -2.5px;
+  height: 2.5px;
+  background: var(--accent);
+  opacity: 0;
+  transition:
+    opacity var(--dur-2) var(--ease-out),
+    transform var(--dur-2) var(--ease-out);
+}
+.tabs button[aria-selected='true']::after {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .btn:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+  .chip:active {
+    transform: scale(0.96);
+  }
+  .chk:active {
+    transform: scale(0.9);
+  }
+  /* The selected chip pops with the spring when it becomes pressed (it also plays once on a mount). */
+  .chip[aria-pressed='true'] {
+    animation: chip-pop var(--dur-2) var(--ease-spring);
+  }
+  /* The tab underline grows from the side the pane came from (data-enter 'start' = from the start side). */
+  .tabs button::after {
+    opacity: 1;
+    transform: scaleX(0);
+    transform-origin: right;
+  }
+  .tabs button[aria-selected='true']::after {
+    transform: scaleX(1);
+    transform-origin: left;
+  }
+  .tabs[data-enter='end'] button::after {
+    transform-origin: left;
+  }
+  .tabs[data-enter='end'] button[aria-selected='true']::after {
+    transform-origin: right;
+  }
+  /* The news dot appears once, with a scale pulse. */
+  .ndot {
+    animation: ndot-pulse var(--dur-3) var(--ease-out);
+  }
+}
+@keyframes chip-pop {
+  from {
+    transform: scale(0.9);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+@keyframes ndot-pulse {
+  from {
+    scale: 0.5;
+  }
+  55% {
+    scale: 1.3;
+  }
+  to {
+    scale: 1;
+  }
+}
+@keyframes chk-draw {
+  from {
+    stroke-dashoffset: 26;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes done-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (hover: hover) {
+  .btn:hover:not(:disabled):not(:active) {
+    background: color-mix(in srgb, var(--ink) 6%, var(--surface));
+  }
+  .btn.primary:hover:not(:disabled):not(:active) {
+    background: color-mix(in srgb, var(--ink) 6%, var(--accent));
+  }
+  .btn.danger:hover:not(:disabled):not(:active) {
+    background: color-mix(in srgb, var(--ink) 6%, var(--surface));
+  }
+  .chip:hover:not([aria-pressed='true']):not(:active) {
+    background: var(--sunk);
+  }
+  .chip[aria-pressed='true']:hover:not(:active) {
+    background: color-mix(in srgb, var(--accent) 90%, var(--ink));
+  }
+  .chk:hover:not([aria-pressed='true']):not(:active) {
+    border-color: var(--accent);
+  }
+  .prow:hover:not(:active),
+  .rowmain:hover:not(:active),
+  .line:hover:not(:active),
+  .strip a:not([aria-current='true']):not([aria-current='page']):hover:not(:active),
+  .kinds button:not([aria-current='true']):not([aria-current='page']):hover:not(:active),
+  .lnk:not(.log):not([aria-current='true']):not([aria-current='page']):hover:not(:active) {
+    background: color-mix(in srgb, var(--sunk) 55%, var(--surface));
+  }
+  .linkbtn:hover:not(:disabled):not(:active) {
+    color: color-mix(in srgb, var(--ink) 20%, var(--accent));
+  }
+  .back:hover:not(:disabled):not(:active) {
+    color: var(--ink);
+  }
+  .seg button:hover:not([aria-pressed='true']):not(:active),
+  .tabs button:hover:not([aria-selected='true']):not(:active) {
+    color: var(--ink);
+  }
+  .tabs button:hover:not([aria-selected='true']):not(:active) {
+    background: var(--sunk);
+  }
+  /* The hovers that sat in the base rules (.eyebtn, .iconbtn), now only where hover exists. */
+  .eyebtn:hover {
+    color: var(--ink);
+  }
+  .iconbtn:hover {
+    background: var(--sunk);
+    color: var(--ink);
   }
 }

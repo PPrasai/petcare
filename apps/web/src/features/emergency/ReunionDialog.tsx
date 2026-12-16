@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { EmergencyLink } from '../../application/ports/emergency-api';
 import { t } from '../../i18n/t';
 import { Button, Dialog } from '../../ui';
@@ -14,11 +14,14 @@ import { useToastStore } from '../shared/toast';
  * out counts: success must not also run the Keep path.
  */
 export function ReunionDialog({
+  open,
   cardId,
   petName,
   onKeep,
   onMade,
 }: {
+  /** Always mounted: the dialog leaves with an exit, and each opening starts fresh. */
+  open: boolean;
   cardId: string;
   petName: string;
   /** Keep this link, Escape or the backdrop. */
@@ -32,6 +35,18 @@ export function ReunionDialog({
   const finished = useRef(false);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  // Each opening starts fresh: no error from an earlier attempt, and the buttons enabled.
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) {
+      setBusy(false);
+      setFailed(false);
+    }
+  }
+  useEffect(() => {
+    if (open) finished.current = false;
+  }, [open]);
 
   const keep = () => {
     // While the new link is being made, neither Keep nor Escape nor the backdrop may close it.
@@ -61,7 +76,7 @@ export function ReunionDialog({
 
   return (
     <Dialog
-      open
+      open={open}
       title={t('emergency.reunionTitle', { name: petName })}
       onClose={keep}
       onCancel={(event) => busy && event.preventDefault()}

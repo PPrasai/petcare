@@ -9,6 +9,7 @@ import { formatDate } from '../../lib/format';
 import { useFormStackStore } from '../../state/form-stack';
 import { useSessionStore } from '../../state/session';
 import { Button, Card, Disclosure, EmptyState, Line, SectionHeader, SheetHead } from '../../ui';
+import { usePresence } from '../../ui/use-presence';
 import { EditButton, useEditTap } from '../shared/EditButton';
 import { claimOpener } from '../shared/form-stack/opener';
 import type { StackBodyProps } from '../shared/form-stack/kinds';
@@ -317,6 +318,7 @@ export function ConditionsPanel({ petId }: { petId: string }) {
   const tz = useSessionStore((s) => s.preferences.timeZone);
   const all = conditions.data ?? [];
   const rows = [...all.filter((c) => !isResolved(c)), ...all.filter(isResolved)];
+  const presence = usePresence(rows, (c) => c.id);
   // A medication counts once for each of its effective conditions (SPEC-petcare-003 5.10.4, S3-9).
   const medCountOf = (id: string) =>
     medsForCondition(id, medications.data ?? [], symptoms.data ?? [], all).length;
@@ -337,10 +339,10 @@ export function ConditionsPanel({ petId }: { petId: string }) {
             }
           : {})}
       />
-      {rows.length === 0 ? <EmptyState>{t('condition.empty')}</EmptyState> : null}
-      {rows.length > 0 ? (
-        <ul aria-label={t('condition.title')}>
-          {rows.map((c) => {
+      {presence.rows.length === 0 ? <EmptyState>{t('condition.empty')}</EmptyState> : null}
+      {presence.rows.length > 0 ? (
+        <ul aria-label={t('condition.title')} {...presence.listProps}>
+          {presence.rows.map(({ item: c }) => {
             const name = String(c.data.name);
             const resolved = typeof c.data.resolvedOn === 'string' ? c.data.resolvedOn : null;
             const symptomCount = symptomCountOf(c.id);
@@ -419,6 +421,43 @@ function GroupHeading({
         {children}
       </h3>
       {action}
+    </div>
+  );
+}
+
+/** A symptom list whose removed rows leave (SPEC-petcare-003 5.12.4). */
+function SymptomList({
+  label,
+  rows,
+  line,
+}: {
+  label: string;
+  rows: StoredRecord[];
+  line: (s: StoredRecord) => ReactNode;
+}) {
+  const presence = usePresence(rows, (s) => s.id);
+  return (
+    <ul aria-label={label} {...presence.listProps}>
+      {presence.rows.map(({ item }) => line(item))}
+    </ul>
+  );
+}
+
+/**
+ * The journal's open issues: a resolved one leaves this group. The wrapper adds no box of its own,
+ * so the groups lay out as before.
+ */
+function OpenGroups({
+  groups,
+  render,
+}: {
+  groups: JournalGroup[];
+  render: (group: JournalGroup) => ReactNode;
+}) {
+  const presence = usePresence(groups, (g) => g.condition.id);
+  return (
+    <div style={{ display: 'contents' }} {...presence.listProps}>
+      {presence.rows.map(({ item }) => render(item))}
     </div>
   );
 }
@@ -522,7 +561,7 @@ export function SymptomsPanel({ petId }: { petId: string }) {
           {name}
         </GroupHeading>
         {groupMeds(g.condition.id)}
-        <ul aria-label={name}>{g.symptoms.map(line)}</ul>
+        <SymptomList label={name} rows={g.symptoms} line={line} />
       </div>
     );
   };
@@ -545,15 +584,15 @@ export function SymptomsPanel({ petId }: { petId: string }) {
       />
       {rows.length === 0 ? <EmptyState>{t('symptom.empty')}</EmptyState> : null}
       {rows.length > 0 && journal === null ? (
-        <ul aria-label={t('symptom.title')}>{rows.map(line)}</ul>
+        <SymptomList label={t('symptom.title')} rows={rows} line={line} />
       ) : null}
       {journal !== null ? (
         <>
-          {journal.open.map((g) => group(g, true))}
+          <OpenGroups groups={journal.open} render={(g) => group(g, true)} />
           {journal.other.length > 0 ? (
             <div>
               <GroupHeading>{t('symptom.otherGroup')}</GroupHeading>
-              <ul aria-label={t('symptom.otherGroup')}>{journal.other.map(line)}</ul>
+              <SymptomList label={t('symptom.otherGroup')} rows={journal.other} line={line} />
             </div>
           ) : null}
           {journal.resolved.length > 0 ? (

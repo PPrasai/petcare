@@ -40,6 +40,10 @@ async function read(page: Page): Promise<string[]> {
     };
     const area = (el: Element) => el.getAttribute('data-area');
     // Elements without a box of their own (`display: contents`) are walked through, not listed.
+    // Their children also stand in the host's place in the sibling list, so a run of equal
+    // siblings collapses across a host (a host inside a host flattens too).
+    const flat = (el: Element): Element[] =>
+      [...el.children].flatMap((c) => (getComputedStyle(c).display === 'contents' ? flat(c) : [c]));
     const walk = (el: Element, depth: number) => {
       const shown = visible(el);
       if (shown) out.push(`${'  '.repeat(depth)}${sig(el)}`);
@@ -47,7 +51,7 @@ async function read(page: Page): Promise<string[]> {
       // An avatar's insides (photo or drawing, and the camera badge) arrive when its photo has
       // loaded, so the avatar counts as one box.
       if (el.classList.contains('avwrap') || el.classList.contains('av')) return;
-      const kids = [...el.children];
+      const kids = flat(el);
       for (let i = 0; i < kids.length; i++) {
         const child = kids[i] as Element;
         const own = visible(child) ? sig(child) : '';

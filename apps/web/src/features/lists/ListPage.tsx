@@ -8,6 +8,7 @@ import type { MessageKey } from '../../i18n/en';
 import { t } from '../../i18n/t';
 import { useSessionStore } from '../../state/session';
 import { Chip, Disclosure, EmptyState, Icon, Line, SegmentedControl } from '../../ui';
+import { usePresence } from '../../ui/use-presence';
 import { LoadError } from '../shared/LoadError';
 import { PetAvatar } from '../shared/PetAvatar';
 import { activityText, activityWhen } from '../shared/activity-text';
@@ -227,11 +228,19 @@ function GroupBody({ mode, id, s }: { mode: ListMode; id: string; s: Shared }) {
       s.onLoaded();
     }
   }, [win.loaded, s]);
+  // A done row leaves when the hold ends (SPEC-petcare-003 5.12.4).
+  const presence = usePresence(win.rows, (row) =>
+    'item' in row && row.item ? row.item.key : (row as DoneRow).entry.key,
+  );
   /* eslint-disable react-hooks/refs -- the page window hands back plain values and event handlers; its refs are only read inside callbacks, which the rule cannot see through the hook's return value */
   return (
     <>
-      <ul className={mode === 'upcoming' ? 'plain' : undefined} onFocus={win.onFocusRows}>
-        {win.rows.map((row) =>
+      <ul
+        className={mode === 'upcoming' ? 'plain' : undefined}
+        onFocus={win.onFocusRows}
+        {...presence.listProps}
+      >
+        {presence.rows.map(({ item: row }) =>
           mode === 'upcoming' ? (
             <UpcomingLine key={row.item.key} row={row} s={s} />
           ) : (

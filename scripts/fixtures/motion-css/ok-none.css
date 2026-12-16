@@ -1,0 +1,7 @@
+.a {
+  transition: none;
+  animation: none;
+}
+.b {
+  transition: none !important;
+}

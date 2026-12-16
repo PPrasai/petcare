@@ -160,6 +160,10 @@ export function EmergencyPanel({
   const [confirming, setConfirming] = useState<'new' | 'revoke' | null>(null);
   const [error, setError] = useState('');
   const [reunion, setReunion] = useState(false);
+  // The last question asked: the confirmation shows it while it leaves.
+  const [lastAsked, setLastAsked] = useState<'new' | 'revoke'>('new');
+  if (confirming !== null && confirming !== lastAsked) setLastAsked(confirming);
+  const asked = lastAsked;
   const drafts = useComposerDrafts();
   // The microchip number sheet (SPEC-petcare-003 5.7.9). The button is gone once a number is
   // saved, so focus goes to the hero's heading once a save has closed the sheet and the number
@@ -183,6 +187,9 @@ export function EmergencyPanel({
   });
   const data = card.data ?? null;
   const cardId = data?.id ?? '';
+  // The reunion dialog keeps the last card id while it leaves.
+  const [lastCardId, setLastCardId] = useState(cardId);
+  if (cardId !== '' && cardId !== lastCardId) setLastCardId(cardId);
   // The active link, read from the server, so the QR is there again after a reload (E1).
   const linkKey = ['emergency-link', cardId];
   const linkQuery = useQuery({
@@ -544,6 +551,15 @@ export function EmergencyPanel({
     </Card>
   );
 
+  // The phone's two buttons, where the desktop shows the lost and preview panels.
+  const acts =
+    owner && (lostButton || revoke) ? (
+      <div className="acts">
+        {lostButton}
+        {revoke}
+      </div>
+    ) : null;
+
   return (
     <>
       {lost ? (
@@ -558,82 +574,56 @@ export function EmergencyPanel({
       ) : null}
       <Flow
         layout={wide ? 'emergency' : undefined}
-        panels={
-          wide
-            ? {
-                card: cardPanel,
-                found: foundPanel,
-                medical: medicalPanel,
-                activity: activityPanel,
-                lost: lostPanel,
-                preview: previewPanel,
-              }
-            : {}
-        }
+        panels={{
+          card: cardPanel,
+          found: foundPanel,
+          medical: medicalPanel,
+          activity: activityPanel,
+          lost: wide ? lostPanel : null,
+          preview: wide ? previewPanel : null,
+          acts: wide ? null : acts,
+        }}
         plan={PLAN}
+        flat={[['card'], ['found', 'medical', 'activity', 'lost', 'preview', 'acts']]}
+      />
+      {/* Always mounted, so it can leave with an exit; it keeps its last question for its text. */}
+      <Dialog
+        open={confirming !== null}
+        title={
+          asked === 'revoke' ? t('emergency.confirmRevokeTitle') : t('emergency.confirmNewTitle')
+        }
+        onClose={() => setConfirming(null)}
       >
-        <div className="stack">{cardPanel}</div>
-        <div className="stack">
-          {foundPanel}
-          {medicalPanel}
-          {activityPanel}
-          {wide ? (
-            <>
-              {lostPanel}
-              {previewPanel}
-            </>
-          ) : owner && (lostButton || revoke) ? (
-            <div className="acts">
-              {lostButton}
-              {revoke}
-            </div>
-          ) : null}
+        <p>{t('emergency.confirmBody')}</p>
+        <div className="acts">
+          <Button
+            variant="danger"
+            onClick={() => {
+              setConfirming(null);
+              void (asked === 'revoke' ? revokeLink() : makeLink(t('emergency.newLinkToast')));
+            }}
+          >
+            {asked === 'revoke' ? t('emergency.revokeLink') : t('emergency.newLink')}
+          </Button>
+          <Button variant="secondary" onClick={() => setConfirming(null)}>
+            {t('emergency.cancel')}
+          </Button>
         </div>
-      </Flow>
-      {/* Mounted only while asking: a closed <dialog> would be a stray block in main. */}
-      {confirming !== null ? (
-        <Dialog
-          open
-          title={
-            confirming === 'revoke'
-              ? t('emergency.confirmRevokeTitle')
-              : t('emergency.confirmNewTitle')
-          }
-          onClose={() => setConfirming(null)}
-        >
-          <p>{t('emergency.confirmBody')}</p>
-          <div className="acts">
-            <Button
-              variant="danger"
-              onClick={() => {
-                const action = confirming;
-                setConfirming(null);
-                void (action === 'revoke' ? revokeLink() : makeLink(t('emergency.newLinkToast')));
-              }}
-            >
-              {confirming === 'revoke' ? t('emergency.revokeLink') : t('emergency.newLink')}
-            </Button>
-            <Button variant="secondary" onClick={() => setConfirming(null)}>
-              {t('emergency.cancel')}
-            </Button>
-          </div>
-        </Dialog>
-      ) : null}
-      {reunion && cardId !== '' ? (
-        <ReunionDialog
-          cardId={cardId}
-          petName={petName}
-          onKeep={() => {
-            setReunion(false);
-            foundToast();
-            focusNext.current = 'lost';
-          }}
-          onMade={() => {
-            setReunion(false);
-            focusNext.current = 'print';
-          }}
-        />
-      ) : null}
+      </Dialog>
+      <ReunionDialog
+        open={reunion && cardId !== ''}
+        cardId={lastCardId}
+        petName={petName}
+        onKeep={() => {
+          setReunion(false);
+          foundToast();
+          focusNext.current = 'lost';
+        }}
+        onMade={() => {
+          setReunion(false);
+          focusNext.current = 'print';
+        }}
+      />
       <Sheet open={editing} label={t('emergency.editTitle')} onClose={() => setEditing(false)}>
         <EmergencyCardSheet card={data} petId={petId} onClose={() => setEditing(false)} />
       </Sheet>

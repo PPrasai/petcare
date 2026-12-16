@@ -75,14 +75,26 @@ function FocusFirst({ entryId }: { entryId: string }) {
   return <span ref={ref} hidden />;
 }
 
-/** One level of the stack: a `Sheet` of the entry's form, closed only through the store's close. */
-export function StackSheet({ entry }: { entry: StackEntry }) {
+/**
+ * One level of the stack: a `Sheet` of the entry's form, closed only through the store's close.
+ * A level that left the store stays here with `open` false, until its exit ends (`onExited`).
+ */
+export function StackSheet({
+  entry,
+  open,
+  onExited,
+}: {
+  entry: StackEntry;
+  open: boolean;
+  onExited: () => void;
+}) {
   const Body = kindBodies[entry.kind];
   const store = useFormStackStore;
   if (!Body) return null;
   return (
     <Sheet
-      open
+      open={open}
+      onExited={onExited}
       label={t(TITLES[entry.kind][entry.mode])}
       // The browser never closes a stack sheet by itself: the stack decides (R-PR2-03).
       onCancel={(event) => {

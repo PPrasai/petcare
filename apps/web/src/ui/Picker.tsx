@@ -3,6 +3,7 @@ import type { KeyboardEvent, MouseEvent, ReactNode } from 'react';
 import { t, tn } from '../i18n/t';
 import { Button } from './Button';
 import { outside } from './backdrop';
+import { holdExit } from './exit-hold';
 import { Icon } from './icons';
 
 // The searchable picker (SPEC-petcare-004 5.7.4, SPEC-petcare-003 5.10). `ui` imports nothing from
@@ -108,6 +109,8 @@ export function Picker({
   const errorId = `${uid}-error`;
   const listId = `${uid}-list`;
   const [open, setOpen] = useState(false);
+  // After a close the panel keeps its content while the popover's exit runs (SPEC-petcare-003 5.12.2).
+  const [leaving, setLeaving] = useState(false);
   const [query, setQuery] = useState('');
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState('');
@@ -209,8 +212,7 @@ export function Picker({
         /* already hidden */
       }
       setOpen(false);
-      setQuery('');
-      setActiveKey(null);
+      setLeaving(true); // the query and the active row are reset when the exit has ended
       announce('');
       if (focusTrigger) triggerRef.current?.focus();
     },
@@ -221,8 +223,26 @@ export function Picker({
     limitAnnounced.current = false;
     const first = multiple ? undefined : [...selected][0];
     setActiveKey(first !== undefined && optionByValue.has(first) ? `o-${first}` : null);
+    setLeaving(false);
+    setQuery('');
     setOpen(true);
   };
+
+  // The exit: the content goes when the panel's exit has ended (exit-hold.ts), at once under reduced motion.
+  useEffect(() => {
+    if (open) return;
+    const reset = () => {
+      setLeaving(false);
+      setQuery('');
+      setActiveKey(null);
+    };
+    const panel = panelRef.current;
+    if (!panel) {
+      reset();
+      return;
+    }
+    return holdExit(panel, reset);
+  }, [open]);
 
   useLayoutEffect(() => {
     if (!open) return;
@@ -611,8 +631,11 @@ export function Picker({
         role="dialog"
         aria-labelledby={labelId}
         data-multiple={multiple || undefined}
+        // The kept copy of a closing panel is out of reach and out of the accessibility tree.
+        inert={open ? undefined : true}
+        aria-hidden={open ? undefined : true}
       >
-        {open ? (
+        {open || leaving ? (
           <>
             <div className="pickhead">
               <b>{label}</b>

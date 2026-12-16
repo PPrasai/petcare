@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { QUANTITY_UNITS } from '@petcare/domain';
 import type { QuantityUnit } from '@petcare/domain';
-import { useEffect, useReducer, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { amountOf } from '../../application/meals';
 import { InvalidInput } from '../../application/pet-service';
@@ -9,6 +9,7 @@ import { PresetExists } from '../../application/log-service';
 import type { StoredRecord } from '../../application/ports/record-store';
 import { t } from '../../i18n/t';
 import { Button, EmptyState, Icon, Line, Picker, TextField } from '../../ui';
+import { usePresence } from '../../ui/use-presence';
 import { amountText, unitName } from '../log/quantity';
 import { useCan, useCanDelete, useHouseholdId } from '../shared/permissions';
 import { useSaveFailure } from '../shared/save-failure';
@@ -141,6 +142,7 @@ export function MealPresets({ petId, petName }: { petId: string; petName: string
     enabled: householdId !== '',
   });
   const rows = presets.data ?? [];
+  const presence = usePresence(rows, (p) => p.id);
   const heading = useRef<HTMLHeadingElement>(null);
   // Where focus goes when the control that had it is gone: Add a preset, else the section heading.
   const focusNamed = () => {
@@ -183,7 +185,8 @@ export function MealPresets({ petId, petName }: { petId: string; petName: string
   };
   // The control that opened the editor that just closed: focus goes back to it (UQ-10).
   const opener = useRef<string | null>(null);
-  useEffect(() => {
+  // A layout effect: focus moves in the same commit that removes the editor, never via body (UQ-10).
+  useLayoutEffect(() => {
     const key = opener.current;
     if (key === null || editing !== null || adding) return;
     opener.current = null;
@@ -206,12 +209,12 @@ export function MealPresets({ petId, petName }: { petId: string; petName: string
         </h3>
       </div>
       <p className="muted">{t('feeding.body')}</p>
-      {presets.data && rows.length === 0 && !adding ? (
+      {presets.data && presence.rows.length === 0 && !adding ? (
         <EmptyState>{t('feeding.empty')}</EmptyState>
       ) : null}
-      {rows.length > 0 || adding ? (
-        <ul aria-label={t('feeding.presetsLabel')}>
-          {rows.map((p) => {
+      {presence.rows.length > 0 || adding ? (
+        <ul aria-label={t('feeding.presetsLabel')} {...presence.listProps}>
+          {presence.rows.map(({ item: p }) => {
             const food = String(p.data.foodName);
             if (editing === p.id) {
               return (

@@ -2,20 +2,12 @@ import { useState } from 'react';
 import { formatMoney, fromMinor, toMinor } from '@petcare/domain';
 import { InvalidInput } from '../../application/pet-service';
 import type { StoredRecord } from '../../application/ports/record-store';
-import { t, tn } from '../../i18n/t';
+import { t } from '../../i18n/t';
 import { formatDate } from '../../lib/format';
 import { useFormStackStore } from '../../state/form-stack';
 import { useSessionStore } from '../../state/session';
-import {
-  Button,
-  Card,
-  Disclosure,
-  EmptyState,
-  Icon,
-  Line,
-  SectionHeader,
-  SheetHead,
-} from '../../ui';
+import { Button, Disclosure, EmptyState, Icon, Line, SheetHead } from '../../ui';
+import { usePresence } from '../../ui/use-presence';
 import { useContactName, useContactOptions } from '../contacts/hooks';
 import { EditButton, useEditTap } from '../shared/EditButton';
 import { claimOpener } from '../shared/form-stack/opener';
@@ -26,7 +18,6 @@ import { useCan, useCanDelete, useHouseholdId } from '../shared/permissions';
 import { useRemoval } from '../shared/removal';
 import { useSaveFailure } from '../shared/save-failure';
 import { useServices } from '../shared/services-context';
-import { useWideScreen } from '../shared/use-wide-screen';
 import { useToastStore } from '../shared/toast';
 import { errorsFor, useHealthList, useToday } from './hooks';
 import { contactField } from './contact-field';
@@ -180,6 +171,7 @@ function VisitList({ petId }: { petId: string }) {
   const rows = [...(list.data ?? [])].sort((a, b) =>
     String(b.data.visitedOn).localeCompare(String(a.data.visitedOn)),
   );
+  const presence = usePresence(rows, (v) => v.id);
 
   return (
     <>
@@ -189,10 +181,10 @@ function VisitList({ petId }: { petId: string }) {
           {t('visit.addLabel')}
         </button>
       ) : null}
-      {rows.length === 0 ? <EmptyState>{t('visit.empty')}</EmptyState> : null}
-      {rows.length > 0 ? (
-        <ul aria-label={t('visit.title')}>
-          {rows.map((v) => {
+      {presence.rows.length === 0 ? <EmptyState>{t('visit.empty')}</EmptyState> : null}
+      {presence.rows.length > 0 ? (
+        <ul aria-label={t('visit.title')} {...presence.listProps}>
+          {presence.rows.map(({ item: v }) => {
             const date = formatDate(String(v.data.visitedOn), prefs);
             const more = [
               v.data.findings ? String(v.data.findings) : '',
@@ -244,21 +236,12 @@ function VisitList({ petId }: { petId: string }) {
   );
 }
 
-/** Vet visits of one pet: a disclosure with a count, and from 860 px a panel. */
+/** Vet visits of one pet: one card-form disclosure at every width, with its count (SPEC-petcare-003 5.12.1). */
 export function VisitsPanel({ petId }: { petId: string }) {
   const list = useHealthList('vetVisit', petId);
   const count = list.data?.length ?? 0;
-  const hint = tn('visit.count', count);
-  if (useWideScreen()) {
-    return (
-      <Card data-area="visits">
-        <SectionHeader title={t('visit.title')} aside={<span className="muted">{hint}</span>} />
-        <VisitList petId={petId} />
-      </Card>
-    );
-  }
   return (
-    <Disclosure title={t('visit.title')} hint={hint}>
+    <Disclosure card level={2} area="visits" title={t('visit.title')} count={count}>
       <VisitList petId={petId} />
     </Disclosure>
   );

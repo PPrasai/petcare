@@ -10,6 +10,7 @@ import { useSessionStore } from '../../../state/session';
 import { ServicesProvider } from '../../shared/services-context';
 import { useToastStore } from '../../shared/toast';
 import { EmergencyPanel } from '../EmergencyPanel';
+import { ReunionDialog } from '../ReunionDialog';
 
 // QA-50 (b), DIS-petcare-013: the reunion dialog after "Turn off lost mode".
 // jsdom has no <dialog> modal API; this stands in for it.
@@ -302,5 +303,34 @@ describe('the reunion dialog', () => {
         screen.getByRole('button', { name: 'Mark Momo as lost' }),
       ),
     );
+  });
+});
+
+describe('the reunion dialog opens fresh (SPEC-petcare-003 5.12.2)', () => {
+  it('M2-5: opened after a failed attempt it shows no error and its button is enabled', async () => {
+    api.createLink.mockRejectedValue(new EmergencyError('offline'));
+    const view = (open: boolean) => (
+      <QueryClientProvider client={new QueryClient()}>
+        <ServicesProvider value={{ emergency: api } as unknown as Services}>
+          <ReunionDialog
+            open={open}
+            cardId="c1"
+            petName="Momo"
+            onKeep={() => undefined}
+            onMade={() => undefined}
+          />
+        </ServicesProvider>
+      </QueryClientProvider>
+    );
+    const { rerender } = render(view(true));
+    fireEvent.click(screen.getByRole('button', { name: 'Make a new link' }));
+    await screen.findByRole('alert');
+    rerender(view(false));
+    rerender(view(true));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByText(/Couldn't make a new link/)).toBeNull();
+    expect(
+      (screen.getByRole('button', { name: 'Make a new link' }) as HTMLButtonElement).disabled,
+    ).toBe(false);
   });
 });

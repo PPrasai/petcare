@@ -3,6 +3,7 @@ import { expect, test } from './support/test';
 import type { Page } from './support/test';
 import { addPet, signUp } from './support/app';
 import { setAccountTheme } from './support/matrix';
+import { settleAnimations } from './support/motion';
 
 // Pinned to Match my device (SPEC-petcare-003 §5.11.1): the device is light, so these screens are checked in the light look at any hour.
 test.beforeEach(async ({ context }) => {
@@ -24,6 +25,9 @@ async function signUpPinned(page: Page, label: string) {
 
 // QA-09: no serious or critical WCAG 2.1 AA violations on the main screens.
 async function expectAccessible(page: Page, screen: string) {
+  // SPEC-petcare-003 5.12 "Settled before checks": axe never reads text mid-fade (an opacity under 1
+  // lowers the contrast it computes), as `enter()` in support/matrix.ts does.
+  await settleAnimations(page);
   const results = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
     .analyze();

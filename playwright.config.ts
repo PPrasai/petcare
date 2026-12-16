@@ -11,7 +11,8 @@ export default defineConfig({
     ['html', { open: 'never' }],
     ['json', { outputFile: 'reports/playwright.json' }],
   ],
-  use: { baseURL: 'http://localhost:4173' },
+  // SPEC-petcare-003 5.12 "Test default": every spec runs with fades and instant exits; a motion spec opts out.
+  use: { baseURL: 'http://localhost:4173', reducedMotion: 'reduce' },
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
     {
@@ -33,6 +34,8 @@ export default defineConfig({
             'pwa-reopen.spec.ts',
             'health-links.spec.ts',
             'passed-away.spec.ts',
+            'motion-webkit.spec.ts',
+            'swipe.spec.ts',
             'a11y-matrix.spec.ts',
             'pebble-layout.spec.ts',
           ]
@@ -44,6 +47,8 @@ export default defineConfig({
             'pwa-reopen.spec.ts',
             'health-links.spec.ts',
             'passed-away.spec.ts',
+            'motion-webkit.spec.ts',
+            'swipe.spec.ts',
           ],
     },
   ],

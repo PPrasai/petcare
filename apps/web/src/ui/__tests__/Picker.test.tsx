@@ -785,3 +785,137 @@ describe('panelSpot (the panel lies inside the viewport from 860 px)', () => {
     }
   });
 });
+
+describe('Picker exit hold (SPEC-petcare-003 5.12.2, F-03)', () => {
+  const never = () => new Promise<void>(() => undefined);
+  const fake = (finished: Promise<unknown>) => ({
+    effect: { getComputedTiming: () => ({ endTime: 160 }) },
+    finished,
+  });
+  afterEach(() => {
+    Reflect.deleteProperty(HTMLElement.prototype, 'getAnimations');
+    vi.unstubAllGlobals();
+  });
+
+  it('keeps the panel content, inert and hidden, while the exit runs, then drops it', async () => {
+    let settle: () => void = () => undefined;
+    let pending = true;
+    Object.defineProperty(HTMLElement.prototype, 'getAnimations', {
+      configurable: true,
+      value: () =>
+        pending
+          ? [
+              fake(
+                new Promise<void>((resolve) => {
+                  settle = resolve;
+                }),
+              ),
+            ]
+          : [],
+    });
+    render(<Harness {...base} />);
+    open();
+    fireEvent.change(search(), { target: { value: 'sha' } });
+    const panel = document.querySelector('.pickpanel') as HTMLElement;
+    key('Escape');
+    expect(panel.querySelectorAll('[role="option"]').length).toBe(2);
+    expect((panel.querySelector('input') as HTMLInputElement).value).toBe('sha');
+    expect(panel.hasAttribute('inert')).toBe(true);
+    expect(panel.getAttribute('aria-hidden')).toBe('true');
+    await act(async () => {
+      pending = false;
+      settle();
+    });
+    expect(panel.querySelector('[role="option"]')).toBeNull();
+    expect(panel.hasAttribute('inert')).toBe(true);
+    // Opened again: the query is empty and the panel is reachable.
+    open();
+    expect((search() as HTMLInputElement).value).toBe('');
+    expect(panel.hasAttribute('inert')).toBe(false);
+  });
+
+  it('a cancelled exit transition whose replacement still runs does not drop the content', async () => {
+    let cancel: (reason: unknown) => void = () => undefined;
+    let settle: () => void = () => undefined;
+    const first = fake(
+      new Promise<void>((_, no) => {
+        cancel = no;
+      }),
+    );
+    const second = fake(
+      new Promise<void>((resolve) => {
+        settle = resolve;
+      }),
+    );
+    let animations: unknown[] = [first];
+    Object.defineProperty(HTMLElement.prototype, 'getAnimations', {
+      configurable: true,
+      value: () => animations,
+    });
+    render(<Harness {...base} />);
+    open();
+    const panel = document.querySelector('.pickpanel') as HTMLElement;
+    key('Escape');
+    await act(async () => {
+      animations = [second];
+      cancel(new DOMException('The animation was cancelled', 'AbortError'));
+    });
+    expect(panel.querySelectorAll('[role="option"]').length).toBe(3);
+    await act(async () => {
+      animations = [];
+      settle();
+    });
+    expect(panel.querySelector('[role="option"]')).toBeNull();
+  });
+
+  it('with no animation yet when it closes, the exit is read again on the next frame', async () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => frames.push(cb));
+    vi.stubGlobal('cancelAnimationFrame', () => undefined);
+    let animations: unknown[] = [];
+    Object.defineProperty(HTMLElement.prototype, 'getAnimations', {
+      configurable: true,
+      value: () => animations,
+    });
+    render(<Harness {...base} />);
+    open();
+    const panel = document.querySelector('.pickpanel') as HTMLElement;
+    key('Escape');
+    expect(panel.querySelectorAll('[role="option"]').length).toBe(3);
+    let settle: () => void = () => undefined;
+    await act(async () => {
+      animations = [
+        fake(
+          new Promise<void>((resolve) => {
+            settle = resolve;
+          }),
+        ),
+      ];
+      frames.splice(0).forEach((frame) => frame(0));
+    });
+    expect(panel.querySelectorAll('[role="option"]').length).toBe(3);
+    await act(async () => {
+      animations = [];
+      settle();
+    });
+    expect(panel.querySelector('[role="option"]')).toBeNull();
+  });
+
+  it('keeps nothing under reduced motion', () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('reduce'),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    Object.defineProperty(HTMLElement.prototype, 'getAnimations', {
+      configurable: true,
+      value: () => [fake(never())],
+    });
+    render(<Harness {...base} />);
+    open();
+    const panel = document.querySelector('.pickpanel') as HTMLElement;
+    key('Escape');
+    expect(panel.querySelector('[role="option"]')).toBeNull();
+  });
+});

@@ -1,6 +1,6 @@
 import { useForm } from '@tanstack/react-form';
 import { useQuery } from '@tanstack/react-query';
-import { Suspense, lazy, useRef, useState } from 'react';
+import { Suspense, useRef, useState } from 'react';
 import { can } from '@petcare/domain';
 import { MEASUREMENT_KINDS } from '../../application/measurement-service';
 import { InvalidInput } from '../../application/pet-service';
@@ -21,6 +21,7 @@ import {
   SheetHead,
   TextField,
 } from '../../ui';
+import { usePresence } from '../../ui/use-presence';
 import { EditButton, useEditTap } from '../shared/EditButton';
 import { useCan, useHouseholdId } from '../shared/permissions';
 import { useRemoval } from '../shared/removal';
@@ -29,8 +30,7 @@ import { useServices } from '../shared/services-context';
 import { useWideScreen } from '../shared/use-wide-screen';
 import { useToastStore } from '../shared/toast';
 import { useFocusInvalid } from '../shared/use-focus-invalid';
-
-const WeightChart = lazy(() => import('./WeightChart'));
+import { WeightChart } from './lazy-panes';
 
 const nowLocal = () => {
   const d = new Date();
@@ -199,6 +199,7 @@ export function MeasurementsPanel({ petId }: { petId: string }) {
   });
 
   const rows = list.data ?? [];
+  const presence = usePresence([...rows].reverse(), (m) => m.id);
   const weights = rows
     .filter((m) => m.data.kind === 'weight')
     .map((m) => ({
@@ -225,7 +226,7 @@ export function MeasurementsPanel({ petId }: { petId: string }) {
           : {})}
       />
 
-      {rows.length === 0 ? <EmptyState>{t('measure.empty')}</EmptyState> : null}
+      {presence.rows.length === 0 ? <EmptyState>{t('measure.empty')}</EmptyState> : null}
 
       {weights.length > 1 ? (
         <div
@@ -256,7 +257,7 @@ export function MeasurementsPanel({ petId }: { petId: string }) {
         </>
       ) : null}
 
-      {rows.length > 0 ? (
+      {presence.rows.length > 0 ? (
         <Disclosure
           title={t('measure.history')}
           hint={t('measure.historyHint', { count: rows.length })}
@@ -275,8 +276,8 @@ export function MeasurementsPanel({ petId }: { petId: string }) {
                   </th>
                 </tr>
               </thead>
-              <tbody>
-                {[...rows].reverse().map((m) => {
+              <tbody {...presence.listProps}>
+                {presence.rows.map(({ item: m }) => {
                   const kind = String(m.data.kind) as Kind;
                   const date = formatDate(String(m.data.measuredAt), prefs);
                   return (

@@ -128,6 +128,7 @@ function mount(
       </ServicesProvider>
     </QueryClientProvider>,
   );
+  return client;
 }
 
 const meals = [
@@ -229,15 +230,46 @@ describe('INC-002 Feeding (05)', () => {
   });
 
   it('Delete meal removes the meal through the removal helper and names it in the toast', async () => {
-    mount('owner', A, [meal('m1', A, 'Kibble', '2026-12-17T08:10:00Z')], []);
+    // As in the app, the list reads again after the delete and no longer has the meal.
+    let current = [meal('m1', A, 'Kibble', '2026-12-17T08:10:00Z')];
+    const client = mount('owner', A, current, [], { meals: () => Promise.resolve(current) });
     const label = `Edit the meal Kibble, 100 g at ${at('08:10')}`;
     fireEvent.click(await screen.findByRole('button', { name: label }));
     const form = await screen.findByRole('form', { name: label });
     fireEvent.click(within(form).getByRole('button', { name: 'Delete meal' }));
     await waitFor(() => expect(removal.remove).toHaveBeenCalledTimes(1));
     expect(removal.remove).toHaveBeenCalledWith(expect.objectContaining({ id: 'm1' }));
+    current = [];
+    await client.invalidateQueries();
     await waitFor(() => expect(screen.queryByRole('form')).toBeNull());
     expect(useToastStore.getState().message).toBe(`Deleted Kibble, 100 g (${at('08:10')})`);
+  });
+
+  it('F-33: a meal deleted from its editor leaves as the editor, not swapped for a plain row', async () => {
+    // Motion on: the list keeps a gone row for its exit (SPEC-petcare-003 5.12.4).
+    vi.stubGlobal(
+      'matchMedia',
+      (query: string) => ({ matches: false, media: query }) as unknown as MediaQueryList,
+    );
+    let current = [
+      meal('m1', A, 'Kibble', '2026-12-17T08:10:00Z'),
+      meal('m2', A, 'Chicken', '2026-12-17T12:00:00Z'),
+    ];
+    const client = mount('owner', A, current, [], { meals: () => Promise.resolve(current) });
+    const label = `Edit the meal Kibble, 100 g at ${at('08:10')}`;
+    fireEvent.click(await screen.findByRole('button', { name: label }));
+    const form = await screen.findByRole('form', { name: label });
+    fireEvent.click(within(form).getByRole('button', { name: 'Delete meal' }));
+    await waitFor(() => expect(removal.remove).toHaveBeenCalledTimes(1));
+    current = current.filter((m) => m.id !== 'm1');
+    await client.invalidateQueries();
+    // The leaving row is still the same editor node, now inert, and no plain Kibble row was mounted.
+    await waitFor(() => expect(form.closest('li')?.classList.contains('leaving')).toBe(true));
+    expect(form.isConnected).toBe(true);
+    expect(
+      screen.queryAllByTestId('meal-row').filter((r) => r.textContent?.includes('Kibble')),
+    ).toHaveLength(0);
+    vi.unstubAllGlobals();
   });
 
   // F-01 (UQ-10): an editor opens on its first field and gives focus back to what opened it.

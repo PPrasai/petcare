@@ -26,6 +26,8 @@ interface Hold<S> {
 }
 
 const ROW = '[data-hold-key]';
+/** A row that has left the list but is still on the page for its exit (ui/use-presence). */
+const LEAVING = '.leaving';
 const CARD = 'details.dcard, [data-area]';
 
 /** The control to put focus on in a row: its check, else its menu button. */
@@ -149,7 +151,7 @@ export function useTickHold<S>(
         memory.current = null;
         return;
       }
-      const keys = [...card.querySelectorAll(ROW)].map(
+      const keys = [...card.querySelectorAll(`${ROW}:not(${LEAVING})`)].map(
         (r) => r.getAttribute('data-hold-key') ?? '',
       );
       const at = keys.indexOf(row.getAttribute('data-hold-key') ?? '');
@@ -167,10 +169,12 @@ export function useTickHold<S>(
 
   const was = useRef(false);
   const watcher = useRef<MutationObserver | null>(null);
+  // Focus is lost when it is nowhere, or in a row that is leaving: it never waits for the exit.
   const isLost = () =>
     document.activeElement === null ||
     document.activeElement === document.body ||
-    !document.activeElement.isConnected;
+    !document.activeElement.isConnected ||
+    document.activeElement.closest(LEAVING) !== null;
   useLayoutEffect(() => {
     const el = root.current;
     const ended = was.current && !holding;
@@ -182,11 +186,13 @@ export function useTickHold<S>(
       if (!/^(A|BUTTON|SUMMARY)$/.test(target.tagName)) target.setAttribute('tabindex', '-1');
       target.focus();
     };
-    const find = (k: string) => el.querySelector(`[data-hold-key="${CSS.escape(k)}"]`);
+    const find = (k: string) =>
+      el.querySelector(`[data-hold-key="${CSS.escape(k)}"]:not(${LEAVING})`);
     // Focus left with a row that went: the next row's control, else the card's heading.
     const recover = (): boolean => {
       const m = memory.current;
-      if (!m || m.el.isConnected || !isLost()) return false;
+      // The row left the list when its key did, not when its node leaves the page (a leaving row stays for its exit).
+      if (!m || (m.el.isConnected && m.el.closest(LEAVING) === null) || !isLost()) return false;
       const next = [m.key, ...m.after, ...m.before].map(find).find((r) => r !== null);
       const card = m.card.isConnected ? m.card : el;
       const target = next ? controlOf(next) : card.querySelector<HTMLElement>('h2, h3');
@@ -207,7 +213,12 @@ export function useTickHold<S>(
     recover();
     if (typeof MutationObserver === 'undefined') return;
     const observer = new MutationObserver(() => void recover());
-    observer.observe(el, { childList: true, subtree: true });
+    observer.observe(el, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['class'],
+    });
     watcher.current = observer;
   }, [holding, root, ticks]);
   useEffect(() => () => watcher.current?.disconnect(), []);

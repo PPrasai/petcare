@@ -176,6 +176,16 @@ export function SyncPage() {
       {history}
     </Card>
   );
+  // Below 860 px the history is a Card with a Disclosure, or nothing with no history (it resets its
+  // open state across 860 px by design, SPEC-petcare-003 5.12.1).
+  const phoneHistory =
+    done.length > 0 ? (
+      <Card>
+        <Disclosure title={t('conflict.history', { count: String(done.length) })}>
+          {history}
+        </Disclosure>
+      </Card>
+    ) : null;
   const problemsCard = (
     <Card data-area="problems">
       <SectionHeader title={t('syncPage.problems')} />
@@ -196,26 +206,18 @@ export function SyncPage() {
       <PageHeader title={t('syncPage.title')} lede={lede} />
       <Flow
         layout={wide ? 'sync' : undefined}
-        panels={{ status, changes, reviewed: wide ? reviewed : null, problems: problemsCard }}
+        panels={{
+          status,
+          changes,
+          reviewed: wide ? reviewed : phoneHistory,
+          problems: problemsCard,
+        }}
         plan={PLAN}
-      >
-        <div className="stack">
-          {status}
-          {changes}
-        </div>
-        <div className="stack">
-          {wide ? (
-            reviewed
-          ) : done.length > 0 ? (
-            <Card>
-              <Disclosure title={t('conflict.history', { count: String(done.length) })}>
-                {history}
-              </Disclosure>
-            </Card>
-          ) : null}
-          {problemsCard}
-        </div>
-      </Flow>
+        flat={[
+          ['status', 'changes'],
+          ['reviewed', 'problems'],
+        ]}
+      />
     </>
   );
 }

@@ -49,12 +49,22 @@ export function focusScreen(): void {
 }
 
 /**
+ * True when no control holds focus: nothing, body, or a control inside a closed dialog. A closed dialog stays
+ * drawn for its exit, and when the browser closed it (Escape) with no opener to restore, focus stays on its
+ * control until the browser drops it to body later (DEF-075).
+ */
+export function focusLost(): boolean {
+  const active = document.activeElement;
+  return !active || active === document.body || active.closest('dialog:not([open])') !== null;
+}
+
+/**
  * Give focus back to the opener `key` after its overlay closed: the opener when focus was lost, else the
  * screen (its heading), never body. Call it once the dialog is closed; a modal dialog makes the page inert.
  */
 export function returnFocus(key: string): void {
   const target = document.querySelector<HTMLElement>(`[data-focus="${key}"]`);
-  const lost = document.activeElement === document.body || !document.activeElement;
+  const lost = focusLost();
   if (target && lost) target.focus();
   else if (!target && lost) focusScreen();
 }

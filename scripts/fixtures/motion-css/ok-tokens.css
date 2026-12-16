@@ -1,0 +1,25 @@
+@layer components {
+  .a {
+    transition:
+      color var(--dur-1),
+      background-color var(--dur-1) linear,
+      box-shadow 0s;
+    animation: pane-in var(--dur-2) var(--ease-out) both;
+    transition-delay: 0ms;
+  }
+  @keyframes pane-in {
+    from {
+      opacity: 0;
+      transform: translateX(12px);
+      translate: 0 4px;
+      scale: 0.9;
+    }
+    to {
+      stroke-dashoffset: 0;
+    }
+  }
+  .c {
+    background: url('data:image/svg+xml;utf8,<svg xmlns="x"/>');
+    transition: fill var(--dur-1) var(--ease-spring);
+  }
+}

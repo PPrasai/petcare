@@ -2,8 +2,8 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { QUANTITY_UNITS } from '@petcare/domain';
 import type { QuantityUnit } from '@petcare/domain';
-import { useEffect, useReducer, useRef, useState } from 'react';
-import type { FormEvent } from 'react';
+import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
+import type { FormEvent, ReactNode } from 'react';
 import { dayGroups, lastFed } from '../../application/meals';
 import type { MealDay } from '../../application/meals';
 import { InvalidInput } from '../../application/pet-service';
@@ -11,6 +11,7 @@ import type { StoredRecord } from '../../application/ports/record-store';
 import { t } from '../../i18n/t';
 import { useSessionStore } from '../../state/session';
 import { Button, Line, Picker, SectionHeader, TextField } from '../../ui';
+import { usePresence } from '../../ui/use-presence';
 import { usePetMeals } from '../log/CareForms';
 import { amountOf, unitName } from '../log/quantity';
 import { listSearch } from '../lists/ShortList';
@@ -151,6 +152,24 @@ function MealEditor({
   );
 }
 
+/** One day's meals: a deleted meal leaves (SPEC-petcare-003 5.12.4). */
+function MealDayList({
+  title,
+  meals,
+  row,
+}: {
+  title: string;
+  meals: StoredRecord[];
+  row: (meal: StoredRecord, leaving: boolean) => ReactNode;
+}) {
+  const presence = usePresence(meals, (m) => m.id);
+  return (
+    <ul aria-label={title} {...presence.listProps}>
+      {presence.rows.map(({ item, leaving }) => row(item, leaving))}
+    </ul>
+  );
+}
+
 const DAY_TITLES: Record<MealDay, 'task.tag.today' | 'list.yesterday'> = {
   today: 'task.tag.today',
   yesterday: 'list.yesterday',
@@ -184,6 +203,10 @@ export function MealsList({ petId, petName }: { petId: string; petName: string }
     retry: false,
   });
   const [editing, setEditing] = useState<string | null>(null);
+  // The meal deleted from its editor: the editor stays its row until the meal has left the list, so
+  // the leaving row is the node that was shown, not a plain row that would replace it and restart the
+  // exit (F-33). `gone` is set once the list no longer has it; an Undo that brings it back ends this.
+  const [deleted, setDeleted] = useState<{ id: string; gone: boolean } | null>(null);
   const root = useRef<HTMLDivElement>(null);
   // Where focus goes once the list no longer holds `gone` (Q4-f): a meal's Edit, or Log a meal.
   const after = useRef<{ gone: string; focus: string | null } | null>(null);
@@ -199,6 +222,13 @@ export function MealsList({ petId, petName }: { petId: string; petName: string }
   const last = lastFed(all, petId, now);
   const groups = dayGroups(all, petId, now, tz);
   const shownMeals = groups.flatMap((g) => g.meals);
+  const days = usePresence(groups, (g) => g.day);
+  // Follows the deleted meal through the list's reads, during render (no effect, so no extra pass).
+  if (deleted && meals.data) {
+    const present = meals.data.some((m) => m.id === deleted.id);
+    if (!deleted.gone && !present) setDeleted({ id: deleted.id, gone: true });
+    else if (deleted.gone && present) setDeleted(null);
+  }
 
   const logMealButton = () => {
     const card = root.current?.closest('[data-area]') ?? root.current;
@@ -227,7 +257,8 @@ export function MealsList({ petId, petName }: { petId: string; petName: string }
     undone.current = null;
   });
 
-  useEffect(() => {
+  // A layout effect: focus moves in the same commit that removes the editor, never via body (UQ-10).
+  useLayoutEffect(() => {
     const id = opener.current;
     if (id === null || editing !== null) return;
     opener.current = null;
@@ -246,8 +277,10 @@ export function MealsList({ petId, petName }: { petId: string; petName: string }
   };
   const remove = async (meal: StoredRecord) => {
     after.current = { gone: meal.id, focus: neighbour(meal) };
-    if (await removeMeal(meal, mealName(meal.data, tz))) setEditing(null);
-    else after.current = null;
+    if (await removeMeal(meal, mealName(meal.data, tz))) {
+      setDeleted({ id: meal.id, gone: false });
+      setEditing(null);
+    } else after.current = null;
   };
 
   return (
@@ -268,58 +301,63 @@ export function MealsList({ petId, petName }: { petId: string; petName: string }
           }
         />
       ) : null}
-      {groups.map((g) => {
-        const title = `${t(DAY_TITLES[g.day])} ${t('list.groupCount', { total: g.meals.length })}`;
-        return (
-          <section key={g.day} className="mealday">
-            <h4>{title}</h4>
-            <ul aria-label={title}>
-              {g.meals.map((m) => {
-                if (editing === m.id) {
+      <div style={{ display: 'contents' }} {...days.listProps}>
+        {days.rows.map(({ item: g }) => {
+          const title = `${t(DAY_TITLES[g.day])} ${t('list.groupCount', { total: g.meals.length })}`;
+          return (
+            <section key={g.day} className="mealday">
+              <h4>{title}</h4>
+              <MealDayList
+                title={title}
+                meals={g.meals}
+                row={(m, leaving) => {
+                  const leavingEditor = deleted?.id === m.id && (leaving || !deleted.gone);
+                  if (editing === m.id || leavingEditor) {
+                    return (
+                      <MealEditor
+                        key={m.id}
+                        meal={m}
+                        petName={petName}
+                        onCancel={() => {
+                          opener.current = m.id;
+                          setEditing(null);
+                        }}
+                        onSaved={() => leave(m)}
+                        onDelete={() => void remove(m)}
+                      />
+                    );
+                  }
+                  const at = String(m.data.occurredAt);
                   return (
-                    <MealEditor
+                    <Line
                       key={m.id}
-                      meal={m}
-                      petName={petName}
-                      onCancel={() => {
-                        opener.current = m.id;
-                        setEditing(null);
-                      }}
-                      onSaved={() => leave(m)}
-                      onDelete={() => void remove(m)}
+                      testId="meal-row"
+                      title={mealText(m.data)}
+                      sub={t('activity.sub', { when: timeText(at, tz), who: who(m.createdBy) })}
+                      actions={
+                        canDelete(m.createdBy) ? (
+                          <button
+                            type="button"
+                            className="linkbtn"
+                            data-meal-edit={m.id}
+                            aria-label={t('feeding.mealEditLabel', {
+                              meal: mealText(m.data),
+                              time: timeText(at, tz),
+                            })}
+                            onClick={() => setEditing(m.id)}
+                          >
+                            {t('feeding.edit')}
+                          </button>
+                        ) : null
+                      }
                     />
                   );
-                }
-                const at = String(m.data.occurredAt);
-                return (
-                  <Line
-                    key={m.id}
-                    testId="meal-row"
-                    title={mealText(m.data)}
-                    sub={t('activity.sub', { when: timeText(at, tz), who: who(m.createdBy) })}
-                    actions={
-                      canDelete(m.createdBy) ? (
-                        <button
-                          type="button"
-                          className="linkbtn"
-                          data-meal-edit={m.id}
-                          aria-label={t('feeding.mealEditLabel', {
-                            meal: mealText(m.data),
-                            time: timeText(at, tz),
-                          })}
-                          onClick={() => setEditing(m.id)}
-                        >
-                          {t('feeding.edit')}
-                        </button>
-                      ) : null
-                    }
-                  />
-                );
-              })}
-            </ul>
-          </section>
-        );
-      })}
+                }}
+              />
+            </section>
+          );
+        })}
+      </div>
     </div>
   );
 }

@@ -85,18 +85,13 @@ export function SettingsPage() {
       {demo ? <Banner id={DEMO_NOTE}>{t('settings.demo')}</Banner> : null}
       <Flow
         layout={wide ? 'settings' : undefined}
-        panels={{ notif, prefs, signin, aux: auxPanel }}
+        panels={{ notif, prefs, signin, aux: wide ? auxPanel : aux }}
         plan={PLAN}
-      >
-        <div className="stack">
-          {notif}
-          {prefs}
-        </div>
-        <div className="stack">
-          {signin}
-          {wide ? auxPanel : aux}
-        </div>
-      </Flow>
+        flat={[
+          ['notif', 'prefs'],
+          ['signin', 'aux'],
+        ]}
+      />
     </>
   );
 }

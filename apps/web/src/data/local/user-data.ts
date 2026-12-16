@@ -32,8 +32,15 @@ export interface UserData {
 }
 
 export interface UserDataHooks {
+  /** Records of these types changed on this device: a local write, or the server's changes applied. */
   onChanged(types: string[]): void;
   onStatus(status: SyncStatus): void;
+  /**
+   * A local write was queued to sync. Only this asks for a sync (SPEC-petcare-001: 2 s after a local
+   * write). The server's own changes that a sync applies are not writes to send: asking for a sync
+   * after them ran a second, empty sync near the end of every Undo hold (DEF-076).
+   */
+  onLocalWrite?(): void;
 }
 
 const present = (r: LocalRecord): StoredRecord => ({
@@ -74,6 +81,7 @@ export function openUserData(
     actorId: userId,
     onWrite: (types: RecordType[]) => {
       hooks.onChanged(types);
+      hooks.onLocalWrite?.();
       void engine.refreshPending();
     },
   });
@@ -135,7 +143,11 @@ export function openUserData(
         await db.conflicts.update(conflictId, { resolvedAt: at });
       },
     },
-    files: createFileGateway(db, fileApi, userId, () => hooks.onChanged([])),
+    // A file queued for upload is a local write: it asks for a sync.
+    files: createFileGateway(db, fileApi, userId, () => {
+      hooks.onChanged([]);
+      hooks.onLocalWrite?.();
+    }),
     households: () => db.households.toArray(),
     async renameHousehold(id, name) {
       await db.households.update(id, { name });

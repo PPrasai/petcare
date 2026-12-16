@@ -25,6 +25,9 @@ const BLOCKS = [
   // The pet chips of the Emergency hub, built in P1 and not a card.
   '.tags',
   '.sheetdlg',
+  // PR 4 keeps confirmation dialogs mounted so they can leave with an exit (SPEC-petcare-003 §5.12.2, §6.1 rule 3):
+  // a closed one has no box, an open one sits in the top layer.
+  'dialog.modal',
   // Home and the profile header, built in P1 from the mock. SPEC-petcare-003 §6.1 rule 3 omits them
   // (DIS-petcare-005), so they are accepted here, as the h1 holder `.ph` is below.
   '.plist',
@@ -291,11 +294,43 @@ forEachCell(
               problems.push(`${h.tagName} font is ${face}`);
           }
 
-          // 7. reduced motion (the matrix emulates it): no transition of more than 0 s on any
-          // property but opacity, and no animation (a later fade is allowed; a slide is not)
+          // 7. reduced motion (the matrix emulates it): no transition of more than 0 s on any property
+          // but opacity (read from computed styles, elements and their ::before and ::after), and no
+          // `animation-name` other than `none` unless its computed `animation-duration` is 0 s or every
+          // keyframe of the `@keyframes` rule it names sets only opacity (read from document.styleSheets,
+          // CSSKeyframesRule). SPEC-petcare-003 §6.1 rule 7 as amended; read at rest, in every cell
+          // (RACC-06). A running animation seen through document.getAnimations() is checked as well.
           const seconds = (value: string) =>
             value.endsWith('ms') ? parseFloat(value) / 1000 : parseFloat(value);
           const list = (value: string) => value.split(',').map((v) => v.trim());
+          // Which @keyframes set only opacity: read from the style sheets, groups (media, supports, layer)
+          // included. A name defined twice counts as opacity-only only when every definition is.
+          const opacityOnly = new Map<string, boolean>();
+          const NOT_SET = new Set(['animation-timing-function', 'animation-composition']);
+          const readRules = (rules: CSSRuleList) => {
+            for (const rule of rules) {
+              if (rule instanceof CSSKeyframesRule) {
+                let only = true;
+                for (const frame of rule.cssRules) {
+                  if (!(frame instanceof CSSKeyframeRule)) continue;
+                  for (let i = 0; i < frame.style.length; i++) {
+                    const property = frame.style.item(i);
+                    if (property !== 'opacity' && !NOT_SET.has(property)) only = false;
+                  }
+                }
+                opacityOnly.set(rule.name, (opacityOnly.get(rule.name) ?? true) && only);
+              } else if ('cssRules' in rule) {
+                readRules((rule as CSSGroupingRule).cssRules);
+              }
+            }
+          };
+          for (const sheet of document.styleSheets) {
+            try {
+              readRules(sheet.cssRules);
+            } catch {
+              // a sheet from another origin cannot be read: the product ships none
+            }
+          }
           const motion = (el: Element, pseudo: string | null) => {
             const s = getComputedStyle(el, pseudo);
             const where = `<${el.tagName.toLowerCase()} class="${el.getAttribute('class') ?? ''}">${pseudo ?? ''}`;
@@ -309,16 +344,49 @@ forEachCell(
                 );
               }
             });
-            for (const name of list(s.animationName)) {
-              if (name !== 'none')
-                problems.push(`${where} runs animation ${name} under reduced motion`);
-            }
+            const names = list(s.animationName);
+            const spans = list(s.animationDuration);
+            names.forEach((name, i) => {
+              if (name === 'none') return;
+              const duration = seconds(spans[i % spans.length] ?? '0s');
+              if (duration === 0 || opacityOnly.get(name) === true) return;
+              problems.push(
+                `${where} runs animation ${name} over ${duration}s that sets more than opacity under reduced motion`,
+              );
+            });
           };
           if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
             for (const el of document.querySelectorAll('*')) {
               motion(el, null);
               motion(el, '::before');
               motion(el, '::after');
+            }
+            const NOT_PROPERTIES = new Set(['offset', 'computedOffset', 'easing', 'composite']);
+            for (const animation of document.getAnimations()) {
+              const effect = animation.effect;
+              if (!(effect instanceof KeyframeEffect)) continue;
+              const timing = effect.getComputedTiming();
+              // A duration of 0 s is allowed; so is an animation whose every keyframe sets only opacity.
+              if (Number(timing.duration) === 0) continue;
+              const properties = new Set(
+                effect
+                  .getKeyframes()
+                  .flatMap((frame) => Object.keys(frame))
+                  .filter((key) => !NOT_PROPERTIES.has(key)),
+              );
+              const others = [...properties].filter((key) => key !== 'opacity');
+              if (others.length > 0) {
+                const target = effect.target;
+                const name =
+                  animation instanceof CSSAnimation
+                    ? `animation ${animation.animationName}`
+                    : animation instanceof CSSTransition
+                      ? `transition ${animation.transitionProperty}`
+                      : 'an animation';
+                problems.push(
+                  `<${target?.tagName.toLowerCase() ?? '?'} class="${target?.getAttribute('class') ?? ''}">${effect.pseudoElement ?? ''} runs ${name} that sets ${others.join(', ')} under reduced motion`,
+                );
+              }
             }
           } else {
             problems.push('prefers-reduced-motion: reduce is not emulated in this cell');

@@ -6,6 +6,7 @@ import type { StoredRecord } from '../../application/ports/record-store';
 import { t } from '../../i18n/t';
 import { useSessionStore } from '../../state/session';
 import { Card, EmptyState, Line, SectionHeader, Switch } from '../../ui';
+import { usePresence } from '../../ui/use-presence';
 import { useHealthList } from '../health/hooks';
 import { Flow } from '../shared/Flow';
 import type { FlowPlan } from '../shared/Flow';
@@ -26,16 +27,29 @@ const byTitle = (a: Row, b: Row) =>
   String(a.record.data.title ?? '').localeCompare(String(b.record.data.title ?? ''));
 
 /** The rows of one list: the title, when it repeats, an Edit button and the on/off switch. */
-function Rows({ rows, label, onEdit }: { rows: Row[]; label: string; onEdit: (row: Row) => void }) {
+function Rows({
+  rows,
+  label,
+  onEdit,
+  empty = null,
+}: {
+  rows: Row[];
+  label: string;
+  onEdit: (row: Row) => void;
+  /** Shown once no row is left on screen, so it never sits beside a row still leaving (F-31). */
+  empty?: ReactNode;
+}) {
   const { health } = useServices();
   const show = useToastStore((s) => s.show);
   const prefs = useSessionStore((s) => s.preferences);
   const canUpdateReminder = useCan('update', 'reminder');
   const canUpdateRoutine = useCan('update', 'careRoutine');
   const audienceLabel = useAudienceLabel(rows.map((r) => r.record.data.audienceUserId));
+  const presence = usePresence(rows, (r) => r.record.id);
+  if (presence.rows.length === 0) return <>{empty}</>;
   return (
-    <ul aria-label={label}>
-      {rows.map((row) => {
+    <ul aria-label={label} {...presence.listProps}>
+      {presence.rows.map(({ item: row }) => {
         const { record, type } = row;
         const title = String(record.data.title ?? '');
         const active = record.data.active === true;
@@ -131,9 +145,7 @@ export function CareLists({ pet, today }: { pet: StoredRecord; today: ReactNode 
     <>
       <MealsList petId={pet.id} petName={petName} />
       <MealPresets petId={pet.id} petName={petName} />
-      {meals.length > 0 ? (
-        <Rows rows={meals.sort(byTitle)} label={t('feeding.title')} onEdit={edit} />
-      ) : null}
+      <Rows rows={meals.sort(byTitle)} label={t('feeding.title')} onEdit={edit} />
     </>
   );
 
@@ -151,10 +163,13 @@ export function CareLists({ pet, today }: { pet: StoredRecord; today: ReactNode 
             }
           : {})}
       />
-      {listed.length > 0 ? (
-        <Rows rows={listed.sort(byTitle)} label={t('reminder.title')} onEdit={edit} />
-      ) : reminders.data && routines.data ? (
-        <EmptyState>{t('reminder.empty')}</EmptyState>
+      {listed.length > 0 || (reminders.data && routines.data) ? (
+        <Rows
+          rows={listed.sort(byTitle)}
+          label={t('reminder.title')}
+          onEdit={edit}
+          empty={<EmptyState>{t('reminder.empty')}</EmptyState>}
+        />
       ) : null}
     </Card>
   );
@@ -181,13 +196,7 @@ export function CareLists({ pet, today }: { pet: StoredRecord; today: ReactNode 
       layout="care"
       panels={{ today, reminders: remindersCard, feeding: feedingCard, sheet }}
       plan={CARE_PLAN}
-    >
-      {today}
-      <div className="stack">
-        {remindersCard}
-        {feedingCard}
-        {sheet}
-      </div>
-    </Flow>
+      flat={['today', ['reminders', 'feeding', 'sheet']]}
+    />
   );
 }

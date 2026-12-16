@@ -1,6 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import type { TouchEvent } from 'react';
 import { Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { t } from '../../i18n/t';
 import type { MessageKey } from '../../i18n/en';
@@ -22,6 +21,7 @@ import { PROFILE_TABS } from './profile-tabs';
 import type { ProfileTab } from './profile-tabs';
 import { ageText } from './age';
 import { usePetPhoto } from './PetPhoto';
+import { usePaneSwipe } from './use-pane-swipe';
 
 export interface StripPet {
   id: string;
@@ -40,9 +40,6 @@ interface PetProfileProps {
   /** Pets to switch between on a phone (most urgent first). */
   strip: StripPet[];
 }
-
-const SWIPE_MIN_PX = 60;
-const SWIPE_RATIO = 1.5;
 
 /** A pet: header, four tabs that swipe on a phone, and the selected tab's panels. */
 export function PetProfile({ petId, tab, onTab, headingLevel, strip }: PetProfileProps) {
@@ -91,7 +88,6 @@ export function PetProfile({ petId, tab, onTab, headingLevel, strip }: PetProfil
     const overshoot = node.getBoundingClientRect().top - bar.offsetHeight;
     if (overshoot < 0) window.scrollBy(0, overshoot);
   }, [tab, wide]);
-  const start = useRef<{ x: number; y: number } | null>(null);
   const photo = usePetPhoto(pet.data);
 
   const tabs: TabItem<ProfileTab>[] = PROFILE_TABS.map((id) => ({
@@ -99,25 +95,13 @@ export function PetProfile({ petId, tab, onTab, headingLevel, strip }: PetProfil
     label: t(`profile.tab.${id}`),
   }));
 
-  const onTouchStart = (event: TouchEvent) => {
-    const touch = event.touches[0];
-    // Dialogs render inside the panel, so their touches bubble here. A swipe while one is open
-    // would change the tab and unmount the dialog with whatever was typed into it.
-    const inDialog = event.target instanceof Element && event.target.closest('dialog') !== null;
-    const swipeable = touch && !inDialog && !document.querySelector('dialog[open]');
-    start.current = swipeable ? { x: touch.clientX, y: touch.clientY } : null;
-  };
-  const onTouchEnd = (event: TouchEvent) => {
-    const from = start.current;
-    const touch = event.changedTouches[0];
-    start.current = null;
-    if (!from || !touch) return;
-    const dx = touch.clientX - from.x;
-    const dy = touch.clientY - from.y;
-    if (Math.abs(dx) < SWIPE_MIN_PX || Math.abs(dx) < Math.abs(dy) * SWIPE_RATIO) return;
-    const next = PROFILE_TABS[PROFILE_TABS.indexOf(tab) + (dx < 0 ? 1 : -1)];
-    if (next) onTab(next);
-  };
+  usePaneSwipe({
+    paneRef: panel,
+    tab,
+    onTab,
+    labelOf: (id) => t(`profile.tab.${id}`),
+    ready: loaded,
+  });
 
   if (pet.isSuccess && !pet.data) {
     return (
@@ -216,8 +200,6 @@ export function PetProfile({ petId, tab, onTab, headingLevel, strip }: PetProfil
         id={panelId(tab)}
         aria-labelledby={tabId(tab)}
         className="tabpane"
-        onTouchStart={onTouchStart}
-        onTouchEnd={onTouchEnd}
       >
         {tab === 'overview' ? <OverviewPane pet={record} onEdit={() => setEditing(true)} /> : null}
         <Suspense fallback={<EmptyState busy>{t('ui.loading')}</EmptyState>}>
@@ -226,7 +208,7 @@ export function PetProfile({ petId, tab, onTab, headingLevel, strip }: PetProfil
         </Suspense>
         {tab === 'care' ? <CarePane pet={record} /> : null}
       </div>
-      {wide ? <PetEditSheet pet={record} open={editing} onClose={() => setEditing(false)} /> : null}
+      <PetEditSheet pet={record} open={wide && editing} onClose={() => setEditing(false)} />
     </div>
   );
 }

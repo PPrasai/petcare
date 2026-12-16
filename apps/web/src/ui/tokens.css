@@ -13,12 +13,26 @@
   --bad: #b0352f;
   --r: 10px;
   --dur-theme: 400ms;
+  --dur-1: 90ms;
+  --dur-2: 160ms;
+  --dur-3: 240ms;
+  --dur-4: 280ms;
+  --dur-fade: 120ms;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --ease-spring: var(--ease-out);
   --sunk: #eae8e4;
   --scrim: rgba(29, 34, 48, 0.36);
   --sbw: 236px;
   --halo-glow: 0 0 3px 1px color-mix(in srgb, var(--warn) 40%, transparent);
   --fd: 'Fraunces', 'Fraunces Fallback', Georgia, serif;
   --fb: 'Hanken Grotesk', 'Hanken Grotesk Fallback', system-ui, sans-serif;
+}
+/* Without linear() a browser would drop the whole transition that uses --ease-spring, so it is guarded. */
+@supports (transition-timing-function: linear(0, 1)) {
+  :root {
+    --ease-spring: linear(0, 0.6 30%, 1.08 60%, 0.98 80%, 1);
+  }
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) {
@@ -91,4 +105,14 @@
   --scrim: rgba(4, 8, 20, 0.55);
   --halo-glow: 0 0 3px 1px color-mix(in srgb, #f5c870 75%, transparent);
   color-scheme: dark;
+}
+/* Reduced motion (SPEC-petcare-004 5.7.6): every move and exit lasts 0 s; --dur-fade keeps its value. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-1: 0ms;
+    --dur-2: 0ms;
+    --dur-3: 0ms;
+    --dur-4: 0ms;
+    --dur-theme: 0ms;
+  }
 }

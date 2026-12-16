@@ -20,6 +20,7 @@ import {
   SheetHead,
   TextField,
 } from '../../ui';
+import { usePresence } from '../../ui/use-presence';
 import { FILE_ACCEPT, FilePicker, fileProblem, useMaxFileBytes } from '../files/FilePicker';
 import { FileViewButton, useFileViewer } from '../files/FileViewButton';
 import { EditButton, useEditTap } from '../shared/EditButton';
@@ -306,6 +307,7 @@ export function DocumentsPanel({ petId, petName }: { petId: string; petName: str
   const rows = list.data ?? [];
   const photos = rows.filter((d) => d.data.category === 'photo');
   const records = rows.filter((d) => d.data.category !== 'photo');
+  const presence = usePresence(records, (d) => d.id, { all: rows });
 
   const onFile = (file: File) => {
     const problem = fileProblem(file, max);
@@ -358,7 +360,7 @@ export function DocumentsPanel({ petId, petName }: { petId: string; petName: str
           </Card>
         ) : null}
       </div>
-      {rows.length > 0 ? (
+      {rows.length > 0 || presence.rows.length > 0 ? (
         <Card data-area="records">
           <SectionHeader
             title={t('files.records')}
@@ -372,9 +374,9 @@ export function DocumentsPanel({ petId, petName }: { petId: string; petName: str
                 }
               : {})}
           />
-          {records.length > 0 ? (
-            <ul aria-label={t('files.records')}>
-              {records.map((d) => {
+          {presence.rows.length > 0 ? (
+            <ul aria-label={t('files.records')} {...presence.listProps}>
+              {presence.rows.map(({ item: d }) => {
                 const name = String(d.data.title);
                 return (
                   <Line
