@@ -1,5 +1,5 @@
 import { mkdir, writeFile } from 'node:fs/promises';
-import { expect, test } from './test';
+import { answerInstall, expect, test } from './test';
 import type { Browser, BrowserContext, Page } from './test';
 import { signUp } from './app';
 import { SCREENS } from './screens';
@@ -98,6 +98,7 @@ export async function open(
       // No storage: the mode of the account decides.
     }
   }, cellMode(cell.theme));
+  await answerInstall(context);
   // A click that cannot land fails after 15 s and names its screen, not after the whole test.
   context.setDefaultTimeout(15_000);
   // A trace of the walk, saved only when a state in it fails (see walkScreens).

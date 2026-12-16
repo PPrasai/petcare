@@ -1,8 +1,31 @@
 import { test as base } from '@playwright/test';
+import type { BrowserContext } from '@playwright/test';
 
 // Every spec imports `test` and `expect` from here, so the fixtures below reach all of them. The rest of
 // `@playwright/test` (types such as `Page`) is re-exported unchanged.
 export * from '@playwright/test';
+
+/**
+ * T-SEED (INC-petcare-003 5.2): starts every context with the install invitation answered ("Don't ask
+ * again"), so no spec sees the banner on Home by the count of its loads. Written only when the key is
+ * absent, the way `matrix.ts` seeds `petcare-theme`. Only `install-prompt.spec.ts` opts out
+ * (`test.use({ installPrompt: 'live' })`); a context made with `browser.newContext` is not seeded, and a
+ * spec that loads Home three times in one touch context calls this itself.
+ */
+export async function answerInstall(context: BrowserContext): Promise<void> {
+  await context.addInitScript(() => {
+    try {
+      if (localStorage.getItem('petcare-install') === null) {
+        localStorage.setItem(
+          'petcare-install',
+          JSON.stringify({ v: 1, opens: 0, notNow: null, never: true, installed: false }),
+        );
+      }
+    } catch {
+      // No storage (an opaque page): nothing to seed.
+    }
+  });
+}
 
 /**
  * The CPU slowdown for stability runs (aeom recipe ui-checks-playwright.md#settled): with
@@ -10,7 +33,20 @@ export * from '@playwright/test';
  * value that only looks stable fails here before it fails on CI (DEF-013). Unset, it does nothing.
  * WebKit and Firefox have no CPU throttle: there a stability run only repeats.
  */
-export const test = base.extend<{ cpuThrottle: undefined }>({
+export const test = base.extend<{
+  cpuThrottle: undefined;
+  installSeed: undefined;
+  /** 'seeded' (default): the install invitation starts answered (T-SEED). 'live': it starts as a new device. */
+  installPrompt: 'seeded' | 'live';
+}>({
+  installPrompt: ['seeded', { option: true }],
+  installSeed: [
+    async ({ context, installPrompt }, use) => {
+      if (installPrompt !== 'live') await answerInstall(context);
+      await use(undefined);
+    },
+    { auto: true },
+  ],
   cpuThrottle: [
     async ({ page, browserName }, use) => {
       const rate = Number(process.env.AEOM_CPU_THROTTLE ?? 1);
