@@ -36,7 +36,7 @@ export function InstallHowTo({ open, onClose }: InstallHowToProps): ReactNode {
     >
       {/* role="list": Safari drops the list role when list-style is none (the numbers are drawn, as in WizardSteps). */}
       {/* eslint-disable-next-line jsx-a11y/no-redundant-roles */}
-      <ol className="steps howto" role="list">
+      <ol className="howto-steps" role="list">
         {steps.map((step, i) => (
           <li key={step.text}>
             <i aria-hidden="true">{i + 1}</i>

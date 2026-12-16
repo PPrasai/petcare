@@ -1000,14 +1000,14 @@
     gap: 8px;
   }
   /* The how-to card (INC-003 Q-F): the numbered steps, each with a small picture of the button to tap.
-     It shows in a dialog at every width, so it has all its own rules here: the wizard's `.steps` rules
-     apply only inside `@container app (min-width: 860px)`. */
-  .steps.howto {
+     It shows in a dialog at every width and on every page, so it has its own class and all its own rules
+     here: it never shares the Add pet wizard's `.steps` class, its rules or its test selectors. */
+  .howto-steps {
     list-style: none;
     margin: 0 0 14px;
     padding: 0;
   }
-  .steps.howto li {
+  .howto-steps li {
     display: flex;
     align-items: center;
     gap: 12px;
@@ -1015,7 +1015,7 @@
     font-weight: 400;
     color: var(--ink);
   }
-  .steps.howto i {
+  .howto-steps i {
     display: grid;
     place-items: center;
     flex: none;
@@ -1027,7 +1027,7 @@
     font-weight: 700;
     font-style: normal;
   }
-  .steps.howto .pic {
+  .howto-steps .pic {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -1040,7 +1040,7 @@
     border: 1px solid var(--line-strong);
     border-radius: 10px;
   }
-  .steps.howto .pic svg {
+  .howto-steps .pic svg {
     width: 20px;
     height: 20px;
   }
@@ -3635,14 +3635,12 @@
     flex: none;
     margin-left: auto;
   }
-  /* The wizard's steps. This block is outside the layers, so it would beat the how-to card's own
-     `.steps.howto` rules (components layer) when the app area is 860 px or wider: it skips that card. */
-  .steps:not(.howto) {
+  .steps {
     list-style: none;
     margin: 0 0 14px;
     padding: 0;
   }
-  .steps:not(.howto) li {
+  .steps li {
     display: flex;
     align-items: center;
     gap: 12px;
@@ -3651,7 +3649,7 @@
     font-weight: 700;
     color: var(--muted);
   }
-  .steps:not(.howto) i {
+  .steps i {
     display: grid;
     place-items: center;
     flex: none;
@@ -3662,14 +3660,14 @@
     font-size: 12px;
     font-style: normal;
   }
-  .steps:not(.howto) .done i {
+  .steps .done i {
     color: var(--ok);
   }
-  .steps:not(.howto) [aria-current] {
+  .steps [aria-current] {
     background: color-mix(in srgb, var(--accent) 11%, var(--surface));
     color: var(--ink);
   }
-  .steps:not(.howto) [aria-current] i {
+  .steps [aria-current] i {
     border-color: var(--accent);
     background: var(--accent);
     color: var(--on-accent);
