@@ -126,7 +126,9 @@ async function goHome(page: Page) {
   await expect(homeGreeting(page)).toBeVisible();
 }
 async function openSettings(page: Page) {
-  const settings = page.getByRole('link', { name: 'Settings', exact: true }).first();
+  // The sidebar link is named "Settings"; on a phone the More page's row adds its subtitle
+  // ("Settings Reminders, sign-in, your data"), so the name only has to start with Settings.
+  const settings = page.getByRole('link', { name: /^Settings\b/ }).first();
   if (!(await settings.isVisible())) {
     await page
       .getByRole('navigation', { name: 'Main' })
