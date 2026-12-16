@@ -3635,12 +3635,14 @@
     flex: none;
     margin-left: auto;
   }
-  .steps {
+  /* The wizard's steps. This block is outside the layers, so it would beat the how-to card's own
+     `.steps.howto` rules (components layer) when the app area is 860 px or wider: it skips that card. */
+  .steps:not(.howto) {
     list-style: none;
     margin: 0 0 14px;
     padding: 0;
   }
-  .steps li {
+  .steps:not(.howto) li {
     display: flex;
     align-items: center;
     gap: 12px;
@@ -3649,7 +3651,7 @@
     font-weight: 700;
     color: var(--muted);
   }
-  .steps i {
+  .steps:not(.howto) i {
     display: grid;
     place-items: center;
     flex: none;
@@ -3660,14 +3662,14 @@
     font-size: 12px;
     font-style: normal;
   }
-  .steps .done i {
+  .steps:not(.howto) .done i {
     color: var(--ok);
   }
-  .steps [aria-current] {
+  .steps:not(.howto) [aria-current] {
     background: color-mix(in srgb, var(--accent) 11%, var(--surface));
     color: var(--ink);
   }
-  .steps [aria-current] i {
+  .steps:not(.howto) [aria-current] i {
     border-color: var(--accent);
     background: var(--accent);
     color: var(--on-accent);
