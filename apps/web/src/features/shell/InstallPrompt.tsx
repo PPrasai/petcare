@@ -34,7 +34,12 @@ export function InstallPrompt(): ReactNode {
     useInstallStore.getState().recordOpen();
   }, []);
 
-  if (updateReady || resumeShowing) otherNoticeSeen = true;
+  // Another notice showing now hides the invitation; once one has shown, it stays hidden for the
+  // rest of the load (the latch is set after the render, as rendering must not write module state).
+  const otherNow = updateReady || resumeShowing;
+  useEffect(() => {
+    if (otherNow) otherNoticeSeen = true;
+  }, [otherNow]);
 
   const answer = (event: 'notNow' | 'dismissed' | 'never' | 'installed') => {
     useInstallStore.getState().answer(event);
@@ -48,7 +53,7 @@ export function InstallPrompt(): ReactNode {
     else focusScreen();
   };
 
-  const show = pathname === '/' && due && !otherNoticeSeen;
+  const show = pathname === '/' && due && !otherNow && !otherNoticeSeen;
   return (
     <>
       {show ? (

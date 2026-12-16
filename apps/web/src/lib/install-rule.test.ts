@@ -39,6 +39,15 @@ describe('install rule: the enumerated set (AC-265)', () => {
   it("The install rule invites from the 3rd opening, even on the same day, waits 14 days after Not now, stops after Don't ask again, and never on a desktop or when installed", () => {
     let cases = 0;
     let gapCases = 0;
+    // Every invariant is checked on every case; a broken one is collected (its first 20 kept, with the
+    // case) and asserted once, as ~600k expect() calls make the test slow enough to time out.
+    const broken: string[] = [];
+    let brokenCount = 0;
+    const holds = (ok: boolean, rule: string, at: () => string) => {
+      if (ok) return;
+      brokenCount += 1;
+      if (broken.length < 20) broken.push(`${rule}: ${at()}`);
+    };
     for (let n = 1; n <= 5; n += 1) gapCases += gapPatterns(n).length;
     expect(gapCases).toBe(341);
 
@@ -62,18 +71,20 @@ describe('install rule: the enumerated set (AC-265)', () => {
                   for (let i = 0; i < n; i += 1) {
                     if (i > 0) day = addDays(day, gaps[i - 1] as number);
                     current = nextState(current, 'open', day);
+                    const at = () =>
+                      JSON.stringify({ gaps, first, second, device, opening: i + 1, day });
                     // I5: each opening raises the stored count by one.
-                    expect(current.opens).toBe(i + 1);
+                    holds(current.opens === i + 1, 'I5', at);
                     const due = isDue(current, device, day);
-                    if (!applies) expect(due).toBe(false); // I1
-                    if (sawNever) expect(due).toBe(false); // I2
+                    if (!applies) holds(due === false, 'I1', at);
+                    if (sawNever) holds(due === false, 'I2', at);
                     if (applies && !sawNever && answeredOn !== null) {
                       // I3: Not now or dismissed on d: due again from d+14.
-                      expect(due).toBe(daysBetween(answeredOn, day) >= 14);
+                      holds(due === daysBetween(answeredOn, day) >= 14, 'I3', at);
                     }
                     if (applies && !sawNever && answeredOn === null) {
                       // I4: the opening count alone decides.
-                      expect(due).toBe(current.opens >= threshold);
+                      holds(due === current.opens >= threshold, 'I4', at);
                     }
                     if (due) {
                       const answer = invitations === 0 ? first : second;
@@ -91,6 +102,7 @@ describe('install rule: the enumerated set (AC-265)', () => {
       }
     }
     expect(cases).toBe(341 * 16 * 8);
+    expect({ brokenCount, broken }).toEqual({ brokenCount: 0, broken: [] });
   });
 
   it('the first invitation does not depend on the days between openings (I5)', () => {
@@ -243,7 +255,8 @@ describe('parseStored', () => {
   it('reads a v other than 1, or none, as a fresh state', () => {
     expect(parseStored(JSON.stringify({ ...good, v: 2 }))).toEqual(FRESH);
     expect(parseStored(JSON.stringify({ ...good, v: '1' }))).toEqual(FRESH);
-    const { v: _v, ...noV } = good;
+    const noV: Partial<typeof good> = { ...good };
+    delete noV.v;
     expect(parseStored(JSON.stringify(noV))).toEqual(FRESH);
   });
 
