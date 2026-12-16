@@ -978,6 +978,45 @@
     display: flex;
     gap: 8px;
   }
+  /* The install invitation (INC-petcare-003): title and text, then three buttons. No transition or animation. */
+  .banner.install {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+  }
+  .banner.install h2 {
+    margin: 0;
+    font-size: 15px;
+  }
+  .banner.install p {
+    margin: 2px 0 0;
+  }
+  .banner.install .acts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  /* The how-to card: the numbered steps, each with a picture of the button to tap. */
+  .steps.howto li {
+    font-weight: 400;
+    color: var(--ink);
+  }
+  .steps .pic {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 36px;
+    height: 36px;
+    border: 1px solid var(--line-strong);
+    border-radius: 10px;
+  }
+  .steps .pic svg {
+    width: 20px;
+    height: 20px;
+  }
   .alert {
     border-radius: var(--r);
     padding: 14px 16px;
