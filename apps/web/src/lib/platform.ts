@@ -36,7 +36,9 @@ function media(env: PlatformEnv, query: string): boolean {
 /** iPhone, iPad or iPod in the user agent, or the iPadOS desktop user agent (`Macintosh` with touch). */
 export function isApple(env?: Partial<PlatformEnv>): boolean {
   const e = resolve(env);
-  return /iPhone|iPad|iPod/.test(e.userAgent) || (/Macintosh/.test(e.userAgent) && e.maxTouchPoints > 1);
+  return (
+    /iPhone|iPad|iPod/.test(e.userAgent) || (/Macintosh/.test(e.userAgent) && e.maxTouchPoints > 1)
+  );
 }
 
 export function isPhoneOrTablet(env?: Partial<PlatformEnv>): boolean {

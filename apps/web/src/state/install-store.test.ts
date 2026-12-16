@@ -190,7 +190,10 @@ describe('install store (AC-265 store rows)', () => {
   it('offer keeps the event, clears installed and allows a prompt', async () => {
     const storage = memoryStorage({ [KEY]: stored(3, { installed: true }) });
     const store = await load(storage);
-    const event = { prompt: vi.fn(async () => undefined), userChoice: Promise.resolve({ outcome: 'accepted' as const }) };
+    const event = {
+      prompt: vi.fn(async () => undefined),
+      userChoice: Promise.resolve({ outcome: 'accepted' as const }),
+    };
     store.getState().offer(event);
     expect(store.getState().canPrompt).toBe(true);
     expect(JSON.parse(storage.data.get(KEY) as string).installed).toBe(false);
@@ -207,7 +210,9 @@ describe('install store (AC-265 store rows)', () => {
     const storage = memoryStorage({ [KEY]: stored(3) });
     const store = await load(storage);
     const prompt = vi.fn(async () => undefined);
-    store.getState().offer({ prompt, userChoice: Promise.resolve({ outcome: 'accepted' as const }) });
+    store
+      .getState()
+      .offer({ prompt, userChoice: Promise.resolve({ outcome: 'accepted' as const }) });
     expect(await store.getState().promptInstall()).toBe('accepted');
     expect(prompt).toHaveBeenCalledTimes(1);
     expect(store.getState().canPrompt).toBe(false);
