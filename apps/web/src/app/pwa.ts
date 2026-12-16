@@ -1,4 +1,5 @@
 import { Workbox } from 'workbox-window';
+import { isStandalone } from '../lib/platform';
 import { useUpdateStore } from '../state/update-store';
 import { flushTelemetry, recordEvent } from './telemetry';
 
@@ -31,9 +32,7 @@ function diag(
   startTime?: number,
 ): void {
   try {
-    const standalone =
-      (typeof matchMedia === 'function' && matchMedia('(display-mode: standalone)').matches) ||
-      (navigator as { standalone?: boolean }).standalone === true;
+    const standalone = isStandalone();
     let script = '';
     if (worker?.scriptURL) {
       try {

@@ -1,4 +1,5 @@
-const STANDALONE = '(display-mode: standalone)';
+import { isStandalone } from '../lib/platform';
+
 /** Where the browser's own menu stays: text fields and values the user may copy (QA-62). */
 const KEEPS_MENU = 'input, textarea, [contenteditable], code, [data-copyable]';
 
@@ -10,7 +11,7 @@ const KEEPS_MENU = 'input, textarea, [contenteditable], code, [data-copyable]';
  */
 export function installStandaloneMenu(): () => void {
   const listener = (event: Event) => {
-    if (!window.matchMedia(STANDALONE).matches) return;
+    if (!isStandalone()) return;
     const target = event.target;
     // A Text node (or another non-Element target) is judged by its parent element.
     const el =
