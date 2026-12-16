@@ -136,19 +136,21 @@ describe('InstallPrompt', () => {
     content.remove();
   });
 
-  it('Install opens the browser dialog; dismissed counts as Not now, accepted answers installed', async () => {
+  it('Install opens the browser dialog, and the store alone records its outcome', async () => {
+    // promptInstall() answers 'dismissed' (Not now) or 'installed' itself (install-store.test.ts);
+    // the banner must not record it a second time.
     h.promptInstall.mockResolvedValueOnce('dismissed');
     render(<InstallPrompt />);
     await install();
     expect(h.promptInstall).toHaveBeenCalledTimes(1);
-    expect(h.answer).toHaveBeenCalledWith('dismissed');
+    expect(h.answer).not.toHaveBeenCalled();
     expect((document.querySelector('dialog') as HTMLDialogElement).hasAttribute('open')).toBe(
       false,
     );
-    h.answer.mockReset();
     h.promptInstall.mockResolvedValueOnce('accepted');
     await install();
-    expect(h.answer).toHaveBeenCalledWith('installed');
+    expect(h.promptInstall).toHaveBeenCalledTimes(2);
+    expect(h.answer).not.toHaveBeenCalled();
   });
 
   it('Install with no browser event opens the how-to card and answers nothing', async () => {

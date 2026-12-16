@@ -42,10 +42,10 @@ export function InstallPrompt(): ReactNode {
   };
 
   const install = async () => {
+    // The store records the browser dialog's outcome itself (accepted: installed; dismissed: Not now).
     const result = await useInstallStore.getState().promptInstall();
-    if (result === 'accepted') answer('installed');
-    else if (result === 'dismissed') answer('dismissed');
-    else setHowTo(true);
+    if (result === 'none') setHowTo(true);
+    else focusScreen();
   };
 
   const show = pathname === '/' && due && !otherNoticeSeen;

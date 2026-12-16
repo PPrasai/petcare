@@ -15,11 +15,9 @@ export function InstallRow() {
   if (installed || !isPhoneOrTablet() || isStandalone()) return null;
 
   const install = async () => {
-    const store = useInstallStore.getState();
-    const result = await store.promptInstall();
-    if (result === 'accepted') store.answer('installed');
-    else if (result === 'dismissed') store.answer('dismissed');
-    else setHowTo(true);
+    // The store records the browser dialog's outcome itself (accepted: installed; dismissed: Not now).
+    const result = await useInstallStore.getState().promptInstall();
+    if (result === 'none') setHowTo(true);
   };
 
   return (
