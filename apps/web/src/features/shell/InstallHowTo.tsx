@@ -16,16 +16,17 @@ interface InstallHowToProps {
  */
 export function InstallHowTo({ open, onClose }: InstallHowToProps): ReactNode {
   const apple = isApple();
-  const steps: Array<{ icon: IconName; text: string }> = apple
+  // F-19: the Apple step 1 picture shows both buttons it names, Share and ⋯.
+  const steps: Array<{ icons: IconName[]; text: string }> = apple
     ? [
-        { icon: 'share', text: t('install.appleStep1') },
-        { icon: 'addSquare', text: t('install.appleStep2') },
-        { icon: 'check', text: t('install.appleStep3') },
+        { icons: ['share', 'more'], text: t('install.appleStep1') },
+        { icons: ['addSquare'], text: t('install.appleStep2') },
+        { icons: ['check'], text: t('install.appleStep3') },
       ]
     : [
-        { icon: 'more', text: t('install.otherStep1') },
-        { icon: 'addSquare', text: t('install.otherStep2') },
-        { icon: 'check', text: t('install.otherStep3') },
+        { icons: ['more'], text: t('install.otherStep1') },
+        { icons: ['addSquare'], text: t('install.otherStep2') },
+        { icons: ['check'], text: t('install.otherStep3') },
       ];
   return (
     <Dialog
@@ -33,11 +34,16 @@ export function InstallHowTo({ open, onClose }: InstallHowToProps): ReactNode {
       title={t(apple ? 'install.howTitleApple' : 'install.howTitleOther')}
       onClose={onClose}
     >
-      <ol className="steps howto">
-        {steps.map((step) => (
-          <li key={step.icon + step.text}>
+      {/* role="list": Safari drops the list role when list-style is none (the numbers are drawn, as in WizardSteps). */}
+      {/* eslint-disable-next-line jsx-a11y/no-redundant-roles */}
+      <ol className="steps howto" role="list">
+        {steps.map((step, i) => (
+          <li key={step.text}>
+            <i aria-hidden="true">{i + 1}</i>
             <span className="pic" aria-hidden="true">
-              <Icon name={step.icon} />
+              {step.icons.map((name) => (
+                <Icon key={name} name={name} />
+              ))}
             </span>
             <span>{step.text}</span>
           </li>

@@ -155,6 +155,36 @@ describe('InstallPrompt', () => {
     expect(h.answer).not.toHaveBeenCalled();
   });
 
+  it('after the browser dialog, accepted or dismissed, focus moves to the screen (F-07)', async () => {
+    const content = document.createElement('main');
+    content.id = 'content';
+    content.innerHTML = '<h1>Home</h1>';
+    document.body.append(content);
+    for (const outcome of ['accepted', 'dismissed'] as const) {
+      h.promptInstall.mockResolvedValueOnce(outcome);
+      const view = render(<InstallPrompt />, {
+        container: content.appendChild(document.createElement('div')),
+      });
+      await install();
+      expect(document.activeElement?.tagName, outcome).toBe('H1');
+      (document.activeElement as HTMLElement).blur();
+      view.unmount();
+    }
+    content.remove();
+  });
+
+  it('numbers the how-to steps on screen and keeps the list role (F-02)', async () => {
+    h.promptInstall.mockResolvedValueOnce('none');
+    render(<InstallPrompt />);
+    await install();
+    const list = document.querySelector('dialog ol') as HTMLOListElement;
+    expect(list.getAttribute('role')).toBe('list');
+    const numbers = [...list.querySelectorAll(':scope > li > i[aria-hidden="true"]')].map(
+      (i) => i.textContent,
+    );
+    expect(numbers).toEqual(['1', '2', '3']);
+  });
+
   it('Install with no browser event opens the how-to card and answers nothing', async () => {
     h.promptInstall.mockResolvedValueOnce('none');
     render(<InstallPrompt />);
@@ -182,5 +212,7 @@ describe('InstallPrompt', () => {
     expect(card.querySelectorAll('ol > li')[0]?.textContent).toContain(
       "Tap the Share button. If you don't see it, tap ⋯ first.",
     );
+    // F-19: step 1's picture shows both buttons it names, Share and ⋯.
+    expect(card.querySelectorAll('ol > li:first-child .pic svg')).toHaveLength(2);
   });
 });

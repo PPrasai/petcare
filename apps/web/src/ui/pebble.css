@@ -1005,10 +1005,13 @@
     color: var(--ink);
   }
   .steps .pic {
-    display: grid;
-    place-items: center;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
     flex: none;
-    width: 36px;
+    min-width: 36px;
+    padding: 0 7px;
     height: 36px;
     border: 1px solid var(--line-strong);
     border-radius: 10px;

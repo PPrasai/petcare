@@ -119,7 +119,12 @@ export const useInstallStore = create<InstallStoreState>()((set, get) => {
       const next = apply(event);
       if (event === 'installed') kept = null;
       if (next === null) {
-        set({ due: false, canPrompt: kept !== null });
+        // Storage failed: an install is still true for this page (the row and the invitation go away).
+        set({
+          due: false,
+          canPrompt: kept !== null,
+          ...(event === 'installed' ? { installed: true } : {}),
+        });
         return;
       }
       set({ ...view(next), canPrompt: kept !== null });
