@@ -4,6 +4,7 @@ import { expect, test } from './support/test';
 import type { Page } from './support/test';
 import { addPet, addReminder, signUp, waitSynced } from './support/app';
 import { startSession } from './support/matrix';
+import { pane, waitForNeighbours } from './support/profile';
 import { settleAnimations } from './support/motion';
 
 // PR 4, QA-80 (AS-002): the motion budget, Chromium at 390 x 844, touch, CPU slowed 4x. Window (b) is the
@@ -194,8 +195,11 @@ test('M3-6: the swipe stays within the frame budget', async ({ page, browser, br
     await expect(page.locator('[role="tabpanel"] [aria-busy="true"]')).toHaveCount(0);
   }
   await settleAnimations(page);
+  // The neighbours of Health are exactly Overview and Care before the trace, so no idle render is left in it
+  // (R-SW-07). Their own render times are read from the `neighbour:<tab>` measures below, not gated.
+  await waitForNeighbours(page, ['overview', 'care']);
 
-  const box = await page.getByRole('tabpanel').boundingBox();
+  const box = await pane(page).boundingBox();
   if (!box) throw new Error('the tab panel has no box');
   const x0 = 340;
   const y = await page.evaluate((x) => {
@@ -256,6 +260,10 @@ test('M3-6: the swipe stays within the frame budget', async ({ page, browser, br
       upAt: rec.upAt,
       endIdx: rec.endIdx,
       endAt: rec.endAt,
+      neighbourMeasures: performance
+        .getEntriesByType('measure')
+        .filter((m) => m.name.startsWith('neighbour:'))
+        .map((m) => ({ name: m.name, startMs: m.startTime, durationMs: m.duration })),
     };
   });
   const trace = JSON.parse((await browser.stopTracing()).toString()) as
@@ -330,6 +338,8 @@ test('M3-6: the swipe stays within the frame budget', async ({ page, browser, br
       maxMs: Math.max(0, ...intervals),
     },
     commit: { upToSelectedMs: read.selAt - read.upAt },
+    // One reading per neighbour render (`performance.measure('neighbour:<tab>')`): recorded, never gated.
+    neighbourMeasures: read.neighbourMeasures,
   };
   await mkdir(path.dirname(EVIDENCE_M3), { recursive: true });
   const m3 = `${JSON.stringify(reading, null, 2)}\n`;
@@ -341,7 +351,7 @@ test('M3-6: the swipe stays within the frame budget', async ({ page, browser, br
   expect(gestureFrames.length, 'a long animation frame in the gesture').toBe(0);
   expect(
     layouts,
-    'more than one layout in the gesture (the skeleton insert is the one)',
+    'more than one layout in the gesture (the neighbour is shown by transform alone)',
   ).toBeLessThanOrEqual(1);
   expect(
     reading.slide.p95Ms,
