@@ -1,7 +1,8 @@
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import type { RefObject } from 'react';
 import { tabId } from '../../ui';
 import { durationMs } from '../../ui/duration';
+import { neighbourShift } from './neighbour-nojump';
 import { HOLD_MS, swipeStep, targetDirection } from './pane-swipe-machine';
 import type { SwipeContext, SwipeEvent, SwipeResult, SwipeState } from './pane-swipe-machine';
 import { PROFILE_TABS } from './profile-tabs';
@@ -9,10 +10,12 @@ import type { ProfileTab } from './profile-tabs';
 
 /**
  * The pet profile's swipe (SPEC-petcare-003 §5.12.3): native pointer events on the tab panel, for
- * touch and pen only. The pure machine decides; this hook moves the pane, shows the next tab's
- * skeleton beside it by DOM calls (no React render while the finger moves) and, on release, settles
- * back or hands the new tab to `onTab`. A layout effect keyed on `tab` then clears the inline
- * styles and the skeleton in the same commit, so no frame shows the old pane back in place.
+ * touch and pen only. The pure machine decides; this hook moves the pane, shows the neighbouring
+ * tab beside it (the real, hidden neighbour pane, or a skeleton where there is none) by inline
+ * styles and DOM calls (no React render while the finger moves) and, on release, settles back or
+ * hands the new tab to `onTab`. A layout effect keyed on `tab` then clears the inline styles of
+ * both panes and the skeleton in the same commit, so no frame shows the old pane back in place.
+ * The listeners are delegated from `.detail`: the selected pane changes at each commit.
  */
 
 const NO_START =
@@ -30,6 +33,43 @@ interface Options {
   labelOf: (tab: ProfileTab) => string;
   /** The pane is in the page (the profile has loaded). */
   ready: boolean;
+  /** A gesture ended (settled, committed, cancelled or never locked): the neighbour scheduler may retry. */
+  onRest?: () => void;
+}
+
+interface Result {
+  /** A gesture is under way or its settle has not ended: nothing may render under the finger. */
+  live: () => boolean;
+}
+
+/** A neighbour pane that can be shown for the gesture, with what is read at pointerdown. */
+interface Lead {
+  el: HTMLElement;
+  /** `y` of "No jump": the page scroll the commit will take away. */
+  y: number;
+  /** How much of its top is hidden: the part above the tab bar's bottom. */
+  clip: number;
+}
+
+const WIDE_PX = 860;
+
+/** Every inline style the hook writes on a neighbour. */
+function restNeighbour(el: HTMLElement) {
+  el.style.transform = '';
+  el.style.transition = '';
+  el.style.visibility = '';
+  el.style.clipPath = '';
+  el.style.willChange = '';
+}
+
+/** The pane's own inline styles of a gesture. */
+function restPane(el: HTMLElement) {
+  el.style.transform = '';
+  el.style.transition = '';
+  el.style.willChange = '';
+  el.style.userSelect = '';
+  el.style.visibility = '';
+  el.style.clipPath = '';
 }
 
 interface Control {
@@ -76,21 +116,30 @@ function entering(el: HTMLElement): boolean {
   return el.getAnimations().some((a) => a.playState === 'running' || a.playState === 'paused');
 }
 
-export function usePaneSwipe({ paneRef, tab, onTab, labelOf, ready }: Options): void {
+export function usePaneSwipe({ paneRef, tab, onTab, labelOf, ready, onRest }: Options): Result {
   const tabRef = useRef(tab);
   const onTabRef = useRef(onTab);
   const labelRef = useRef(labelOf);
+  const restRef = useRef(onRest);
   useLayoutEffect(() => {
     tabRef.current = tab;
     onTabRef.current = onTab;
     labelRef.current = labelOf;
+    restRef.current = onRest;
   });
   const control = useRef<Control | null>(null);
   const shown = useRef(tab);
+  /** The selected pane before the last commit: the demoted element. */
+  const lastPane = useRef<HTMLElement | null>(null);
+  const liveRef = useRef(false);
+  const live = useCallback(() => liveRef.current, []);
 
   useEffect(() => {
-    const pane = paneRef.current;
-    if (!ready || !pane) return;
+    const first = paneRef.current;
+    const detail = first?.closest<HTMLElement>('.detail') ?? first?.parentElement ?? null;
+    if (!ready || !first || !detail) return;
+    /** The gesture's pane: the selected pane at pointerdown (it changes at each commit). */
+    let pane: HTMLElement = first;
 
     const pointers = new Set<number>();
     let state: SwipeState = { phase: 'idle' };
@@ -107,10 +156,21 @@ export function usePaneSwipe({ paneRef, tab, onTab, labelOf, ready }: Options): 
     let busy = false;
     let committed = false;
     let ghost: HTMLElement | null = null;
-    let ghostDir: 1 | -1 | 0 = 0;
+    /** The element that follows the finger: a neighbour pane, or the skeleton where there is none. */
+    let overlay: HTMLElement | null = null;
+    let overlayY = 0;
+    let overlayDir: 1 | -1 | 0 = 0;
+    let leads: Record<'-1' | '1', Lead | null> = { '-1': null, '1': null };
     /** Read once at pointerdown, while the tree is clean: the move and the settle read no layout. */
     let geom = { left: 0, top: 0, width: 0, height: 0, settleMs: 240 };
     let observer: MutationObserver | null = null;
+
+    /** `live` follows the state; when a gesture ends the neighbour scheduler is told (`onRest`). */
+    const syncLive = () => {
+      const was = liveRef.current;
+      liveRef.current = state.phase === 'pending' || state.phase === 'locked' || busy || committed;
+      if (was && !liveRef.current) restRef.current?.();
+    };
 
     const labelFor = (dir: 1 | -1) => {
       const next = PROFILE_TABS[ctx.index + dir];
@@ -141,26 +201,48 @@ export function usePaneSwipe({ paneRef, tab, onTab, labelOf, ready }: Options): 
       return el;
     };
 
-    /** The skeleton shows the tab the drag leads to; it is built at lock and re-labelled on a flip. */
-    const syncGhost = (dir: 1 | -1 | 0) => {
+    const hideOverlay = () => {
+      if (!overlay) return;
+      if (overlay === ghost) ghost.style.visibility = 'hidden';
+      else restNeighbour(overlay);
+      overlay = null;
+      overlayY = 0;
+    };
+
+    /**
+     * Shows the tab the drag leads to: its neighbour pane (inline `visibility`, `clip-path`,
+     * `will-change`; never its box), or the skeleton where there is none. Built at lock, swapped on a flip.
+     */
+    const syncOverlay = (dir: 1 | -1 | 0) => {
       if (reduced) return;
-      if (dir === 0) {
-        if (ghost) ghost.style.visibility = 'hidden';
-        ghostDir = 0;
+      if (dir === overlayDir && (dir === 0 || overlay)) return;
+      hideOverlay();
+      overlayDir = dir;
+      if (dir === 0) return;
+      const lead = leads[dir === 1 ? '1' : '-1'];
+      if (lead) {
+        lead.el.style.visibility = 'visible';
+        lead.el.style.willChange = 'transform';
+        lead.el.style.clipPath = `inset(${lead.clip}px 0 0 0)`;
+        overlay = lead.el;
+        overlayY = lead.y;
         return;
       }
       if (!ghost) ghost = buildGhost(dir);
-      else if (dir !== ghostDir) {
+      else {
         const label = ghost.firstElementChild;
         if (label) label.textContent = labelFor(dir);
         ghost.style.visibility = '';
       }
-      ghostDir = dir;
+      overlay = ghost;
+      overlayY = 0;
     };
 
-    const write = (paneX: number, ghostX: number | null) => {
+    const write = (paneX: number, overlayX: number | null) => {
       pane.style.transform = `translate3d(${paneX}px, 0, 0)`;
-      if (ghost && ghostX !== null) ghost.style.transform = `translate3d(${ghostX}px, 0, 0)`;
+      if (overlay && overlayX !== null) {
+        overlay.style.transform = `translate3d(${overlayX}px, ${overlayY === 0 ? '0' : `${overlayY}px`}, 0)`;
+      }
     };
 
     /**
@@ -186,8 +268,8 @@ export function usePaneSwipe({ paneRef, tab, onTab, labelOf, ready }: Options): 
     const frame = () => {
       raf = 0;
       prime();
-      syncGhost(targetDirection(offset, ctx));
-      write(offset, ghostDir * ctx.width + offset);
+      syncOverlay(targetDirection(offset, ctx));
+      write(offset, overlayDir * ctx.width + offset);
     };
     const schedule = () => {
       if (reduced || raf) return;
@@ -212,18 +294,20 @@ export function usePaneSwipe({ paneRef, tab, onTab, labelOf, ready }: Options): 
       settleTimer = 0;
       waitTimer = 0;
       stopWatching();
-      pane.style.transform = '';
-      pane.style.transition = '';
-      pane.style.willChange = '';
-      pane.style.userSelect = '';
+      restPane(pane);
+      for (const lead of Object.values(leads)) if (lead) restNeighbour(lead.el);
+      leads = { '-1': null, '1': null };
       ghost?.remove();
       ghost = null;
-      ghostDir = 0;
+      overlay = null;
+      overlayY = 0;
+      overlayDir = 0;
       offset = 0;
       busy = false;
       committed = false;
       primed = false;
       if (state.phase !== 'off') state = { phase: 'idle' };
+      syncLive();
     };
 
     const releaseCapture = () => {
@@ -270,8 +354,8 @@ export function usePaneSwipe({ paneRef, tab, onTab, labelOf, ready }: Options): 
       arm();
       const transition = `transform ${ms}ms var(--ease-out)`;
       pane.style.transition = transition;
-      if (ghost) ghost.style.transition = transition;
-      write(paneX, ghost ? ghostX : null);
+      if (overlay) overlay.style.transition = transition;
+      write(paneX, overlay ? ghostX : null);
     };
 
     const release = (decision: SwipeResult['decision']) => {
@@ -298,8 +382,8 @@ export function usePaneSwipe({ paneRef, tab, onTab, labelOf, ready }: Options): 
       prime();
       busy = true;
       if (decision.kind === 'commit') {
-        syncGhost(decision.dir);
-        write(offset, ghost ? ghostDir * ctx.width + offset : null);
+        syncOverlay(decision.dir);
+        write(offset, overlay ? overlayDir * ctx.width + offset : null);
         committed = true;
         const next = PROFILE_TABS[ctx.index + decision.dir];
         settleTo(-decision.dir * ctx.width, 0, () => {
@@ -311,12 +395,12 @@ export function usePaneSwipe({ paneRef, tab, onTab, labelOf, ready }: Options): 
           }, COMMIT_WAIT_MS);
         });
       } else {
-        write(offset, ghost ? ghostDir * ctx.width + offset : null);
-        settleTo(0, ghostDir * ctx.width, cleanup);
+        write(offset, overlay ? overlayDir * ctx.width + offset : null);
+        settleTo(0, overlayDir * ctx.width, cleanup);
       }
     };
 
-    const apply = (event: SwipeEvent) => {
+    const step = (event: SwipeEvent) => {
       const result = swipeStep(state, event, ctx);
       state = result.state;
       offset = result.offset;
@@ -341,9 +425,51 @@ export function usePaneSwipe({ paneRef, tab, onTab, labelOf, ready }: Options): 
       }
     };
 
+    const apply = (event: SwipeEvent) => {
+      step(event);
+      syncLive();
+    };
+
     function abort() {
       if (state.phase === 'locked' || state.phase === 'pending') apply({ type: 'cancel' });
     }
+
+    /**
+     * At pointerdown, on a clean tree: each neighbour's `y` ("No jump") and clip. Everything is read
+     * before anything is written; `top` is rewritten only where it changed (it is also refreshed in
+     * the profile's layout effect after each render).
+     */
+    const readLeads = () => {
+      leads = { '-1': null, '1': null };
+      if (reduced) return;
+      const S = window.scrollY;
+      const V = window.innerHeight;
+      const H = document.documentElement.scrollHeight;
+      const bar = barOf(pane);
+      const B = bar?.offsetHeight ?? 0;
+      const barBottom = bar?.getBoundingClientRect().bottom ?? 0;
+      const p = pane.getBoundingClientRect().top;
+      const h = pane.offsetHeight;
+      const wide = window.innerWidth >= WIDE_PX;
+      const writes: Array<() => void> = [];
+      for (const dir of [-1, 1] as const) {
+        const next = PROFILE_TABS[ctx.index + dir];
+        if (!next) continue;
+        const el = Array.from(detail.children).find(
+          (c): c is HTMLElement =>
+            c instanceof HTMLElement && c.classList.contains('neighbour') && c.dataset.tab === next,
+        );
+        if (!el) continue;
+        const rect = el.getBoundingClientRect();
+        const last = el.lastElementChild;
+        const n = last ? last.getBoundingClientRect().bottom - rect.top : 0;
+        const y = neighbourShift({ S, V, H, B, p, h, n, wide });
+        leads[dir === 1 ? '1' : '-1'] = { el, y, clip: Math.max(0, barBottom - (p + y)) };
+        const top = `${geom.top}px`;
+        if (el.style.top !== top) writes.push(() => (el.style.top = top));
+      }
+      for (const write of writes) write();
+    };
 
     const onDown = (event: PointerEvent) => {
       if (event.pointerType !== 'touch' && event.pointerType !== 'pen') return;
@@ -354,11 +480,17 @@ export function usePaneSwipe({ paneRef, tab, onTab, labelOf, ready }: Options): 
       }
       if (busy || state.phase !== 'idle') return;
       const target = event.target instanceof Element ? event.target : null;
+      // A gesture starts only inside `.detail > [role="tabpanel"]`: that element is its pane.
+      let candidate: Element | null = target;
+      while (candidate && candidate.parentElement !== detail) candidate = candidate.parentElement;
+      if (!(candidate instanceof HTMLElement) || candidate.getAttribute('role') !== 'tabpanel')
+        return;
       // Dialogs render inside the panel, so their touches bubble here (kept from the touch handler).
       if (!target || target.closest(NO_START) || document.querySelector('dialog[open]')) return;
-      if (scrollsSideways(target, pane)) return;
+      if (scrollsSideways(target, candidate)) return;
       const selection = window.getSelection();
       if (selection && !selection.isCollapsed) return;
+      pane = candidate;
       startTab = tabRef.current;
       reduced = reducedMotion();
       pointerId = event.pointerId;
@@ -377,6 +509,7 @@ export function usePaneSwipe({ paneRef, tab, onTab, labelOf, ready }: Options): 
         count: PROFILE_TABS.length,
       };
       offset = 0;
+      readLeads();
       apply({
         type: 'down',
         id: event.pointerId,
@@ -430,37 +563,45 @@ export function usePaneSwipe({ paneRef, tab, onTab, labelOf, ready }: Options): 
       if (state.phase === 'off') state = { phase: 'idle' };
     };
 
-    pane.addEventListener('pointerdown', onDown);
-    pane.addEventListener('pointermove', onMove);
-    pane.addEventListener('pointerup', onUp);
-    pane.addEventListener('pointercancel', onCancel);
+    detail.addEventListener('pointerdown', onDown);
+    detail.addEventListener('pointermove', onMove);
+    detail.addEventListener('pointerup', onUp);
+    detail.addEventListener('pointercancel', onCancel);
     control.current = {
       swiped: () => committed,
       reduced: () => reduced,
       reset: cleanup,
     };
     return () => {
-      pane.removeEventListener('pointerdown', onDown);
-      pane.removeEventListener('pointermove', onMove);
-      pane.removeEventListener('pointerup', onUp);
-      pane.removeEventListener('pointercancel', onCancel);
+      detail.removeEventListener('pointerdown', onDown);
+      detail.removeEventListener('pointermove', onMove);
+      detail.removeEventListener('pointerup', onUp);
+      detail.removeEventListener('pointercancel', onCancel);
       cleanup();
       control.current = null;
     };
   }, [ready, paneRef]);
 
-  // One commit: the new tab is in, so the inline transform, transition and skeleton go, the new
-  // pane enters (a tap or an arrow key slides it in; a committed swipe already moved), and focus
-  // lands on the selected tab when it was in the old pane or on the body.
+  // One commit: the new tab is in, so the inline styles of the promoted and the demoted pane and the
+  // skeleton go (this runs before the profile's scroll-under-the-bar effect: it is declared later),
+  // the new pane enters (a tap or an arrow key slides it in; a committed swipe already moved), and
+  // focus lands on the selected tab when it was on the body, in the demoted pane or in the new pane.
   useLayoutEffect(() => {
+    const pane = paneRef.current;
+    const demoted = lastPane.current;
+    lastPane.current = pane;
     const previous = shown.current;
     if (previous === tab) return;
     shown.current = tab;
-    const pane = paneRef.current;
     if (!pane) return;
     const swiped = control.current?.swiped() ?? false;
     const reduced = control.current?.reduced() ?? false;
     control.current?.reset();
+    if (demoted && demoted !== pane) {
+      restPane(demoted);
+      setEnter(demoted, null);
+    }
+    restPane(pane);
     const bar = barOf(pane);
     if (swiped && !reduced) {
       setEnter(pane, null);
@@ -474,9 +615,16 @@ export function usePaneSwipe({ paneRef, tab, onTab, labelOf, ready }: Options): 
     }
     if (swiped) {
       const active = document.activeElement;
-      if (!active || active === document.body || pane.contains(active)) {
+      if (
+        !active ||
+        active === document.body ||
+        pane.contains(active) ||
+        active.closest('.tabpane.neighbour') !== null
+      ) {
         document.getElementById(tabId(tab))?.focus({ preventScroll: true });
       }
     }
   }, [tab, paneRef]);
+
+  return { live };
 }

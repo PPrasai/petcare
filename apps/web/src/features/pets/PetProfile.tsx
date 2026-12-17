@@ -75,10 +75,33 @@ export function PetProfile({ petId, tab, onTab, headingLevel, strip }: PetProfil
     observer.observe(node);
     return () => observer.disconnect();
   }, [loaded, petId]);
+  const panel = useRef<HTMLDivElement>(null);
+  // The neighbours' scheduler and the swipe. `usePaneSwipe` is called above the scroll-under-the-bar
+  // effect below: React runs a component's layout effects in declaration order, so the commit clears
+  // the promoted pane's inline transform before that effect reads its `getBoundingClientRect().top`
+  // (SPEC-petcare-003 5.12.3, R2 N-1).
+  const gesture = useRef<() => boolean>(() => false);
+  const neighbours = useNeighbourTabs({
+    tab,
+    loaded,
+    live: () => gesture.current(),
+    animating: () => [panel.current, panel.current?.previousElementSibling],
+  });
+  const order = neighbours.order;
+  const swipe = usePaneSwipe({
+    paneRef: panel,
+    tab,
+    onTab,
+    labelOf: (id) => t(`profile.tab.${id}`),
+    ready: loaded,
+    onRest: neighbours.onRest,
+  });
+  useEffect(() => {
+    gesture.current = swipe.live;
+  }, [swipe.live]);
   // A new tab keeps the scroll position, but when the page was scrolled past the sticky tab bar,
   // the new tab starts right under the bar instead of somewhere in its middle (phone only; from
   // 860 px the tabs do not stick).
-  const panel = useRef<HTMLDivElement>(null);
   const shownTab = useRef(tab);
   useLayoutEffect(() => {
     if (shownTab.current === tab) return;
@@ -95,6 +118,7 @@ export function PetProfile({ petId, tab, onTab, headingLevel, strip }: PetProfil
     const node = panel.current;
     if (!node) return;
     const top = `${node.offsetTop}px`;
+    if (node.style.top) node.style.top = '';
     for (const el of node.parentElement?.querySelectorAll<HTMLElement>(
       ':scope > .tabpane.neighbour',
     ) ?? []) {
@@ -107,21 +131,6 @@ export function PetProfile({ petId, tab, onTab, headingLevel, strip }: PetProfil
     id,
     label: t(`profile.tab.${id}`),
   }));
-
-  const neighbours = useNeighbourTabs({
-    tab,
-    loaded,
-    live: () => false,
-    animating: () => [panel.current, panel.current?.previousElementSibling],
-  });
-  const order = neighbours.order;
-  usePaneSwipe({
-    paneRef: panel,
-    tab,
-    onTab,
-    labelOf: (id) => t(`profile.tab.${id}`),
-    ready: loaded,
-  });
 
   if (pet.isSuccess && !pet.data) {
     return (
