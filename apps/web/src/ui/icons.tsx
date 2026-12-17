@@ -42,6 +42,9 @@ const PATHS = {
   eyeOff:
     '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/><path d="M4 20L20 4"/>',
   walk: '<circle cx="13" cy="4.5" r="1.8"/><path d="M9 21l2-6-2.5-2.5L10 8l4 1.5 2 3.5M11 15l3 2 1 4M10 8l-3 3"/>',
+  share:
+    '<path d="M12 15V4M8.5 7.5L12 4l3.5 3.5"/><path d="M7.5 10H6a1 1 0 00-1 1v8a1 1 0 001 1h12a1 1 0 001-1v-8a1 1 0 00-1-1h-1.5"/>',
+  addSquare: '<rect x="4" y="4" width="16" height="16" rx="3.5"/><path d="M12 8.5v7M8.5 12h7"/>',
 } as const;
 
 export type IconName = keyof typeof PATHS;

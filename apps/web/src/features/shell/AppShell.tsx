@@ -13,6 +13,7 @@ import { useWideScreen } from '../shared/use-wide-screen';
 import { SyncIndicator } from '../sync/SyncIndicator';
 import { useRejectedToast } from '../sync/use-rejected-toast';
 import { DemoBanner } from './DemoBanner';
+import { InstallPrompt } from './InstallPrompt';
 import { EMERGENCY, EXPENSES, HOME, MORE, isCurrent, openPetId } from './destinations';
 import type { Destination } from './destinations';
 import { Sidebar } from './Sidebar';
@@ -104,6 +105,7 @@ export function AppShell({ children }: { children?: ReactNode }): ReactNode {
         <main id="content" className="main">
           <UpdateBanner />
           <ResumeNotice />
+          <InstallPrompt />
           {children ?? <Outlet />}
         </main>
       </div>
