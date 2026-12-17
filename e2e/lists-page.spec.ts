@@ -1,6 +1,7 @@
 import { expect, test } from './support/test';
 import type { Page } from './support/test';
 import { addPet, createInvite, signUp, waitSynced } from './support/app';
+import { pane } from './support/profile';
 import {
   FIXED,
   completion,
@@ -287,7 +288,7 @@ test.describe('at 390', () => {
       completion(momo, r as string, '2026-12-17T06:00:00Z', '2026-12-17T07:00:00Z'),
     ]);
     await pull(page, `/pets/${momo}?tab=overview`);
-    await expect(page.locator('.task').filter({ hasText: 'Drops' })).toBeVisible();
+    await expect(pane(page).locator('.task').filter({ hasText: 'Drops' })).toBeVisible();
     await context.setOffline(true);
     await page.reload();
     await page
@@ -358,7 +359,9 @@ test.describe('at 390', () => {
     await push(page, doneWorld(momo, biralo));
     const style = (name: string) =>
       page.evaluate((n) => {
-        const h = [...document.querySelectorAll('h2, h3')].find((e) => e.textContent === n);
+        // The profile's selected panel when there is one (Rule NB-E2E), else the whole page (/list).
+        const root = document.querySelector('[role="tabpanel"]') ?? document;
+        const h = [...root.querySelectorAll('h2, h3')].find((e) => e.textContent === n);
         const c = h ? getComputedStyle(h) : null;
         return c ? [c.fontFamily, c.fontSize, c.fontWeight] : null;
       }, name);
