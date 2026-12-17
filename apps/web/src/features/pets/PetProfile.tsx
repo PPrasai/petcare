@@ -117,11 +117,14 @@ export function PetProfile({ petId, tab, onTab, headingLevel, strip }: PetProfil
   useLayoutEffect(() => {
     const node = panel.current;
     if (!node) return;
-    const top = `${node.offsetTop}px`;
-    if (node.style.top) node.style.top = '';
-    for (const el of node.parentElement?.querySelectorAll<HTMLElement>(
+    const neighbours = node.parentElement?.querySelectorAll<HTMLElement>(
       ':scope > .tabpane.neighbour',
-    ) ?? []) {
+    );
+    if (node.style.top) node.style.top = '';
+    // No neighbours (desktop, or at rest before the first one): no layout read.
+    if (!neighbours || neighbours.length === 0) return;
+    const top = `${node.offsetTop}px`;
+    for (const el of neighbours) {
       if (el.style.top !== top) el.style.top = top;
     }
   });

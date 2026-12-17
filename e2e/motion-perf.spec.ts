@@ -37,7 +37,12 @@ const EVIDENCE = process.env.PR4_PERF_OUT ?? '.aeom/evidence/pr4-perf-m4.json';
 // F-07): from `pointerup` to the `transitionend` of the pane's settle, at least `MIN_SETTLE_INTERVALS` frame
 // intervals, so a window that holds a frame or two cannot pass for it. The commit's own task is a reading, not gated. The finger is a run of
 // synthetic touch `PointerEvent`s with time stamps the spec sets (24 moves 16 ms apart, S-42).
-const EVIDENCE_M3 = process.env.PR4_PERF_M3_OUT ?? '.aeom/evidence/pr4-perf-m3.json';
+// A forced run (PETCARE_NEIGHBOURS_NOW) never overwrites the default run's reading.
+const EVIDENCE_M3 =
+  process.env.PR4_PERF_M3_OUT ??
+  (process.env.PETCARE_NEIGHBOURS_NOW
+    ? '.aeom/evidence/pr4-perf-m3-forced.json'
+    : '.aeom/evidence/pr4-perf-m3.json');
 const LONG_TASK_MS = 50;
 const MOVES = 24;
 const MOVE_MS = 16;

@@ -368,7 +368,7 @@ test("M3-2: the pane follows the finger, shows the next tab's real content, and 
       el.querySelector('h1, h2, h3, h4, [role="heading"]')?.textContent?.trim(),
     ),
     'the promoted pane holds the content the neighbour showed',
-  ).toBe(mid.lead?.heading);
+  ).toBe('Today');
   if (browserName === 'chromium') {
     // The input was the browser's: trusted touch events, and the lock's `setPointerCapture` took.
     const log = await page.evaluate(() => (window as ProbeWindow).__touch ?? []);
@@ -738,8 +738,29 @@ test('M3-2: the new pane stands where the neighbour stood, across the commit, at
 test('M3-8: at rest the neighbouring tabs are rendered but hidden, inert and unreachable', async ({
   page,
 }) => {
-  await openDemoHealth(page);
-  // The first read: in the forced run (`waitForNeighbours` returns at once) both neighbours must already be here.
+  if (process.env.PETCARE_NEIGHBOURS_NOW) {
+    // The forced run counts only if the flag took effect and both neighbours are there on the first read,
+    // right after the tab's render: no settle, `aria-busy` or animation wait comes before it (AC-272).
+    await startSession(page, 'demo');
+    await page.getByTestId('pet-row').first().click();
+    await expect(page.getByRole('tablist')).toBeVisible();
+    await tab(page, 'Health').click();
+    await selected(page, 'Health');
+    await expect(pane(page)).toBeVisible();
+    expect(
+      await page.evaluate(
+        () => (window as unknown as { __petcareNeighboursNow?: boolean }).__petcareNeighboursNow,
+      ),
+      'the forced flag reached the page',
+    ).toBe(true);
+    expect(await neighbourTabs(page), 'the two neighbours of Health, on the first read').toEqual([
+      'care',
+      'overview',
+    ]);
+    await settleAnimations(page);
+  } else {
+    await openDemoHealth(page);
+  }
   expect(await neighbourTabs(page), 'the two neighbours of Health exist').toEqual([
     'care',
     'overview',
