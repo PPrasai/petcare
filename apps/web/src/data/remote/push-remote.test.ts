@@ -9,8 +9,13 @@ const IPAD_DESKTOP_UA =
 const IPHONE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15';
 const CHROME_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0 Safari/537.36';
 
-function env(userAgent: string, maxTouchPoints: number, standalone: boolean) {
-  vi.stubGlobal('navigator', { userAgent, maxTouchPoints, serviceWorker: {} });
+function env(userAgent: string, maxTouchPoints: number, standalone: boolean, legacyStandalone = false) {
+  vi.stubGlobal('navigator', {
+    userAgent,
+    maxTouchPoints,
+    serviceWorker: {},
+    ...(legacyStandalone ? { standalone: true } : {}),
+  });
   vi.stubGlobal('matchMedia', (q: string) => ({
     matches: standalone && q === '(display-mode: standalone)',
   }));
@@ -32,6 +37,11 @@ describe('support', () => {
 
   it('an iPad with the desktop user agent, installed, is ready', () => {
     env(IPAD_DESKTOP_UA, 5, true);
+    expect(createPushRemote().support('key')).toBe('ready');
+  });
+
+  it('an iPad installed from Safari (navigator.standalone, no display-mode match) is ready', () => {
+    env(IPAD_DESKTOP_UA, 5, false, true);
     expect(createPushRemote().support('key')).toBe('ready');
   });
 

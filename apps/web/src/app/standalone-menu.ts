@@ -6,8 +6,8 @@ const KEEPS_MENU = 'input, textarea, [contenteditable], code, [data-copyable]';
 /**
  * No long-press browser menu in the installed app (SPEC-petcare-003 5.9.5): one capture
  * `contextmenu` listener on `document` that prevents the default unless the target is a field or a
- * copyable value. It asks the media query on every event, so it is right when the media changes,
- * and the browser tab is left alone. Installed once at start-up; returns its own uninstall.
+ * copyable value. It asks `isStandalone()` on every event, so it is right when the display mode
+ * changes, and the browser tab is left alone. Installed once at start-up; returns its own uninstall.
  */
 export function installStandaloneMenu(): () => void {
   const listener = (event: Event) => {
