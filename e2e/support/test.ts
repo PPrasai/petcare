@@ -6,12 +6,6 @@ import type { Browser, BrowserContext } from '@playwright/test';
 export * from '@playwright/test';
 
 /**
- * The CPU slowdown for stability runs (aeom recipe ui-checks-playwright.md#settled): with
- * AEOM_CPU_THROTTLE=4, Chromium runs four times slower, as CI's machines can. A race that waits on a
- * value that only looks stable fails here before it fails on CI (DEF-013). Unset, it does nothing.
- * WebKit and Firefox have no CPU throttle: there a stability run only repeats.
- */
-/**
  * With PETCARE_NEIGHBOURS_NOW=1 the app renders a pet profile's whole adjacent set of tabs in its first
  * render (SPEC-petcare-003 §5.12.3, "One forced run"): it reads `window.__petcareNeighboursNow` at the
  * profile's mount. An init script on every context sets it before any page script runs.
@@ -46,6 +40,12 @@ export const test = base.extend<{ cpuThrottle: undefined }>({
     if (neighboursNow) await forceNeighbours(context);
     await use(context);
   },
+  /**
+   * The CPU slowdown for stability runs (aeom recipe ui-checks-playwright.md#settled): with
+   * AEOM_CPU_THROTTLE=4, Chromium runs four times slower, as CI's machines can. A race that waits on a
+   * value that only looks stable fails here before it fails on CI (DEF-013). Unset, it does nothing.
+   * WebKit and Firefox have no CPU throttle: there a stability run only repeats.
+   */
   cpuThrottle: [
     async ({ page, browserName }, use) => {
       const rate = Number(process.env.AEOM_CPU_THROTTLE ?? 1);
