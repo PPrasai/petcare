@@ -47,7 +47,8 @@
   },
   "pnpm": {
     "overrides": {
-      "cross-spawn@>=7.0.0 <7.1.0": "^7.1.2"
+      "cross-spawn@>=7.0.0 <7.1.0": "^7.1.2",
+      "vite@>=8.3.0 <8.3.7": "8.3.8"
     },
     "auditConfig": {
       "ignoreGhsas": [
