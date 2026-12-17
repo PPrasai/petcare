@@ -53,7 +53,7 @@ function restoreFocus(before: Element | null, released: boolean): void {
     name === undefined
       ? null
       : Array.from(document.querySelectorAll<HTMLElement>('[data-focus]')).find(
-          (el) => el.dataset.focus === name && el.isConnected,
+          (el) => el.dataset.focus === name && el.isConnected && el.closest('[inert]') === null,
         );
   if (same) {
     same.focus();
@@ -62,7 +62,7 @@ function restoreFocus(before: Element | null, released: boolean): void {
   // The first heading that is shown: the other tier's heading may be in the page, hidden by CSS.
   const heading = Array.from(
     document.querySelectorAll<HTMLElement>('#content h1, #content h2'),
-  ).find((el) => el.checkVisibility?.() ?? true);
+  ).find((el) => el.closest('[inert]') === null && (el.checkVisibility?.() ?? true));
   if (!heading) return;
   if (heading.tabIndex < 0 && !heading.hasAttribute('tabindex')) heading.tabIndex = -1;
   heading.focus();

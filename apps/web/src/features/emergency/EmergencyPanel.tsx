@@ -291,7 +291,10 @@ export function EmergencyPanel({
   });
   useEffect(() => {
     if (focusNext.current === null) return;
-    const target = document.querySelector<HTMLElement>(`[data-focus="${focusNext.current}"]`);
+    // Skip an inert copy in a hidden neighbour pane (R-SW-11).
+    const target = Array.from(
+      document.querySelectorAll<HTMLElement>(`[data-focus="${focusNext.current}"]`),
+    ).find((el) => el.closest('[inert]') === null);
     if (!target) return;
     target.focus();
     focusNext.current = null;
