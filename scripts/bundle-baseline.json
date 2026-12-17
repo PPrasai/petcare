@@ -250,6 +250,12 @@
       "precacheBytes": 1386043,
       "entryChunkGzipBytes": 175490,
       "exception": "DIS-petcare-027"
+    },
+    {
+      "slice": "inc003",
+      "commit": "9a117c4 (INC-003 install prompt + vite 8.3.8), .aeom/evidence/inc003-9a117c4-qa36.txt",
+      "precacheBytes": 1393616,
+      "entryChunkGzipBytes": 175807
     }
   ]
 }
