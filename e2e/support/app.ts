@@ -200,9 +200,10 @@ export async function userId(page: Page): Promise<string> {
  * start open: then there is nothing to click.
  */
 export async function openDisclosure(page: Page, title: string) {
-  const summary = page.locator('summary').filter({ hasText: title });
+  // `:not(.tabpane.neighbour *)` skips the hidden copy of a neighbouring tab (Rule NB-E2E).
+  const summary = page.locator('summary:not(.tabpane.neighbour *)').filter({ hasText: title });
   const panel = page
-    .locator('.card')
+    .locator('.card:not(.tabpane.neighbour *)')
     .filter({ has: page.getByRole('heading', { level: 2, name: title, exact: true }) });
   await summary.or(panel).first().waitFor();
   // From 860 px a disclosure starts open: only a closed one needs the click.
