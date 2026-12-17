@@ -6,6 +6,7 @@ import { registerServiceWorker } from './app/pwa';
 import { installPushMessages } from './app/push-messages';
 import { createRuntime } from './app/runtime';
 import { router } from './app/router';
+import { captureInstallEvents } from './app/install';
 import { installStandaloneMenu } from './app/standalone-menu';
 import { recordEvent, startBrowserTelemetry } from './app/telemetry';
 import { useSessionStore } from './state/session';
@@ -26,6 +27,7 @@ const runtime = createRuntime();
 // Listen from the start so a message sent while the app boots is not lost.
 installPushMessages(runtime.queryClient, router);
 installStandaloneMenu();
+captureInstallEvents();
 await runtime.bootstrap();
 createRoot(container).render(
   <StrictMode>

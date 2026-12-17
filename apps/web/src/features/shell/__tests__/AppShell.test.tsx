@@ -20,6 +20,7 @@ vi.mock('../../shared/form-stack/ResumeNotice', () => ({
   ResumeNotice: () => <div id="resume" />,
 }));
 vi.mock('../DemoBanner', () => ({ DemoBanner: () => <div id="demo" /> }));
+vi.mock('../InstallPrompt', () => ({ InstallPrompt: () => <div id="install" /> }));
 vi.mock('../../shared/permissions', () => ({ useCan: () => true }));
 vi.mock('../../sync/use-rejected-toast', () => ({ useRejectedToast: () => undefined }));
 vi.mock('../../shared/pet-flags', () => ({ useEmergencySummaryPoll: () => undefined }));
@@ -56,12 +57,13 @@ const flip = (to: boolean) =>
   });
 
 describe('AppShell', () => {
-  it('renders the resume notice beside the update banner, above the routed page (SPEC-petcare-004 5.7.5)', () => {
+  it('renders the resume notice beside the update banner, then the install invitation, above the routed page (SPEC-petcare-004 5.7.5, INC-petcare-003 Q-G)', () => {
     const { container } = render(<AppShell />);
     const main = container.querySelector('main#content') as HTMLElement;
     expect(Array.from(main.children).map((c) => c.id || c.tagName.toLowerCase())).toEqual([
       'update',
       'resume',
+      'install',
       'input',
     ]);
   });

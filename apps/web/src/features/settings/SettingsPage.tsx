@@ -10,6 +10,7 @@ import { useWideScreen } from '../shared/use-wide-screen';
 import { SignOutButton } from '../sync/SignOutButton';
 import { SignInCard } from './AccountsPanel';
 import { CalendarRow } from './CalendarPanel';
+import { InstallRow } from './InstallRow';
 import { DataCard } from './DataPanel';
 import { PushRow } from './NotificationsPanel';
 import { PreferencesPanel } from './PreferencesPanel';
@@ -67,6 +68,7 @@ export function SettingsPage() {
     <Card data-area="notif">
       <PushRow demoNoteId={DEMO_NOTE} />
       <CalendarRow demoNoteId={DEMO_NOTE} />
+      <InstallRow />
     </Card>
   );
   const prefs = <PreferencesPanel />;
