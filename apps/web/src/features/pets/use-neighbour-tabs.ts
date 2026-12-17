@@ -87,11 +87,11 @@ export function useNeighbourTabs({ tab, loaded, live, animating }: Options): Res
   const askRef = useRef<(() => void) | null>(null);
   /** The neighbour whose render is under way: from the callback's start to the layout effect after its commit. */
   const measuring = useRef<{ tab: ProfileTab; start: number } | null>(null);
+  /** The set the scheduler last decided, written where it is decided (not after a commit), so a tab is never added twice. */
   const renderedRef = useRef(rendered);
   useEffect(() => {
     liveRef.current = live;
     animatingRef.current = animating;
-    renderedRef.current = rendered;
   });
 
   // The commit render keeps every pane already rendered and adds the selected one (the keyed pane
@@ -110,6 +110,8 @@ export function useNeighbourTabs({ tab, loaded, live, animating }: Options): Res
     let cancelled = false;
     let cancelIdle: (() => void) | null = null;
     let waitingForRest = false;
+    /** Tabs whose chunk failed to load: not asked for again until a tab change or the browser is back online. */
+    const failed = new Set<ProfileTab>();
 
     const callback = () => {
       cancelIdle = null;
@@ -127,17 +129,37 @@ export function useNeighbourTabs({ tab, loaded, live, animating }: Options): Res
       const after = next ? inTabOrder([...kept, next]) : kept;
       if (after.length !== current.size || after.some((t) => !current.has(t))) {
         if (next) measuring.current = { tab: next, start: performance.now() };
-        startTransition(() => setRendered(after));
+        const before = renderedRef.current;
+        renderedRef.current = after;
+        startTransition(() =>
+          setRendered((prev) => {
+            // The render may run after a gesture began: commit nothing then, and ask again at rest.
+            if (!liveRef.current()) return after;
+            renderedRef.current = before;
+            if (measuring.current?.tab === next) measuring.current = null;
+            waitingForRest = true;
+            return prev;
+          }),
+        );
       }
       if (next) {
         if (missing.length > 1) ask();
-      } else if (missing.length > 0) {
-        // Every missing neighbour waits for a chunk: ask again once the first has arrived.
-        void loadPane(missing[0] as ProfileTab)
-          .catch(() => undefined)
-          .then(() => {
-            if (!cancelled) ask();
-          });
+      } else {
+        const waitFor = missing.find((t) => !failed.has(t));
+        if (waitFor) {
+          // Every missing neighbour waits for a chunk: ask again once the first has arrived. A failed
+          // load is not retried here (the browser caches it): the tab waits for a tab change or `online`.
+          void loadPane(waitFor).then(
+            () => {
+              if (!cancelled) ask();
+            },
+            () => {
+              if (cancelled) return;
+              failed.add(waitFor);
+              if (missing.some((t) => !failed.has(t))) ask();
+            },
+          );
+        }
       }
     };
     const ask = () => {
@@ -150,12 +172,20 @@ export function useNeighbourTabs({ tab, loaded, live, animating }: Options): Res
       ask();
     };
 
+    const onOnline = () => {
+      if (cancelled || failed.size === 0) return;
+      failed.clear();
+      ask();
+    };
+    window.addEventListener('online', onOnline);
+
     void animationsEnded(animatingRef.current().filter((el): el is Element => !!el)).then(() => {
       if (!cancelled) ask();
     });
     return () => {
       cancelled = true;
       cancelIdle?.();
+      window.removeEventListener('online', onOnline);
       if (askRef.current) askRef.current = null;
     };
   }, [mode, loaded, tab]);

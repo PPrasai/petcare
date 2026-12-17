@@ -5,14 +5,15 @@ import type { ProfileTab } from '../profile-tabs';
 
 const chunks = vi.hoisted(() => ({
   ready: new Set<string>(),
-  loads: [] as Array<{ tab: string; resolve: () => void }>,
+  loads: [] as Array<{ tab: string; resolve: () => void; reject: () => void }>,
 }));
 vi.mock('../lazy-panes', () => ({
   paneReady: (tab: string) => chunks.ready.has(tab),
   loadPane: (tab: string) =>
-    new Promise<void>((resolve) => {
+    new Promise<void>((resolve, reject) => {
       chunks.loads.push({
         tab,
+        reject: () => reject(new Error('chunk failed')),
         resolve: () => {
           chunks.ready.add(tab);
           resolve();
@@ -168,6 +169,97 @@ describe('useNeighbourTabs', () => {
     expect(measure).toHaveBeenCalledWith('neighbour:overview', { start: expect.any(Number) });
     await idle();
     expect(measure).toHaveBeenCalledWith('neighbour:care', { start: expect.any(Number) });
+    measure.mockRestore();
+  });
+
+  it('does not ask again for a tab whose chunk failed, until a tab change', async () => {
+    chunks.ready.delete('overview');
+    chunks.ready.delete('care');
+    const { result, rerender } = setup('health');
+    await idle();
+    expect(chunks.loads.map((l) => l.tab)).toEqual(['overview']);
+    await act(async () => {
+      chunks.loads[0]?.reject();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    // the next missing neighbour is tried, the failed one is not asked for again
+    await idle();
+    await act(async () => {
+      chunks.loads[1]?.reject();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    for (let i = 0; i < 5; i++) await idle();
+    expect(chunks.loads.map((l) => l.tab)).toEqual(['overview', 'care']);
+    expect(result.current.order).toEqual(['health']);
+    chunks.ready.delete('files');
+    rerender({ tab: 'care' });
+    await idle();
+    expect(chunks.loads.map((l) => l.tab)).toEqual(['overview', 'care', 'files']);
+  });
+
+  it('asks again for a failed tab when the browser comes online, and cleans the listener up', async () => {
+    chunks.ready.delete('overview');
+    chunks.ready.add('care');
+    const { result, unmount } = setup('health');
+    await idle();
+    await idle();
+    expect(result.current.order).toEqual(['health', 'care']);
+    expect(chunks.loads.map((l) => l.tab)).toEqual(['overview']);
+    await act(async () => {
+      chunks.loads[0]?.reject();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    for (let i = 0; i < 3; i++) await idle();
+    expect(chunks.loads).toHaveLength(1);
+    await act(async () => {
+      window.dispatchEvent(new Event('online'));
+      await vi.advanceTimersByTimeAsync(200);
+    });
+    expect(chunks.loads.map((l) => l.tab)).toEqual(['overview', 'overview']);
+    unmount();
+    await act(async () => {
+      window.dispatchEvent(new Event('online'));
+      await vi.advanceTimersByTimeAsync(200);
+    });
+    expect(chunks.loads).toHaveLength(2);
+  });
+
+  it('commits no neighbour when a gesture starts after the callback began', async () => {
+    // The gesture goes live between the callback's check (call 1) and the commit (the state updater).
+    let calls = 0;
+    let lateGesture = true;
+    const { result } = renderHook(() =>
+      useNeighbourTabs({
+        tab: 'health',
+        loaded: true,
+        live: () => {
+          calls += 1;
+          return lateGesture && calls > 1;
+        },
+        animating: () => [],
+      }),
+    );
+    await idle();
+    expect(calls).toBeGreaterThan(1);
+    expect(result.current.order).toEqual(['health']);
+    // the gesture is over: the scheduler asks again and the neighbour commits
+    lateGesture = false;
+    act(() => result.current.onRest());
+    await idle();
+    expect(result.current.order).toEqual(['health', 'overview']);
+  });
+
+  it('never re-adds a neighbour that was already decided (no repeated measure)', async () => {
+    const measure = vi
+      .spyOn(performance, 'measure')
+      .mockImplementation(() => ({}) as PerformanceMeasure);
+    const { result } = setup('health');
+    await idle();
+    await idle();
+    await idle();
+    await idle();
+    expect(result.current.order).toEqual(['health', 'overview', 'care']);
+    expect(measure.mock.calls.map((c) => c[0])).toEqual(['neighbour:overview', 'neighbour:care']);
     measure.mockRestore();
   });
 
