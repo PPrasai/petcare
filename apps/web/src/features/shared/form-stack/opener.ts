@@ -63,7 +63,11 @@ export function focusLost(): boolean {
  * screen (its heading), never body. Call it once the dialog is closed; a modal dialog makes the page inert.
  */
 export function returnFocus(key: string): void {
-  const target = document.querySelector<HTMLElement>(`[data-focus="${key}"]`);
+  // A hidden neighbour pane of the profile may hold an inert copy: skip it (R-SW-11).
+  const target =
+    Array.from(document.querySelectorAll<HTMLElement>(`[data-focus="${key}"]`)).find(
+      (el) => el.closest('[inert]') === null,
+    ) ?? null;
   const lost = focusLost();
   if (target && lost) target.focus();
   else if (!target && lost) focusScreen();

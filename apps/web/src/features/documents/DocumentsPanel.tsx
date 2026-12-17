@@ -25,6 +25,7 @@ import { FILE_ACCEPT, FilePicker, fileProblem, useMaxFileBytes } from '../files/
 import { FileViewButton, useFileViewer } from '../files/FileViewButton';
 import { EditButton, useEditTap } from '../shared/EditButton';
 import { useCan, useCanDelete, useHouseholdId } from '../shared/permissions';
+import { whenPaneRests } from '../shared/pane-gesture';
 import { useRemoval } from '../shared/removal';
 import { useSaveFailure } from '../shared/save-failure';
 import { useServices } from '../shared/services-context';
@@ -197,7 +198,13 @@ function EditDocument({ doc, onClose }: { doc: StoredRecord; onClose: () => void
 }
 
 /** One photo as a tile. The picture loads the first time the tile scrolls into view. */
-function PhotoTile({ doc, onEdit }: { doc: StoredRecord; onEdit: (doc: StoredRecord) => void }) {
+export function PhotoTile({
+  doc,
+  onEdit,
+}: {
+  doc: StoredRecord;
+  onEdit: (doc: StoredRecord) => void;
+}) {
   const { files } = useServices();
   const canEdit = useCan('update', 'document');
   const canDelete = useCanDelete('document');
@@ -228,6 +235,7 @@ function PhotoTile({ doc, onEdit }: { doc: StoredRecord; onEdit: (doc: StoredRec
     if (!el) return;
     let live = true;
     let loaded: string | null = null;
+    let cancelWait: (() => void) | null = null;
     const load = () => {
       void files
         .open(fileId)
@@ -235,7 +243,12 @@ function PhotoTile({ doc, onEdit }: { doc: StoredRecord; onEdit: (doc: StoredRec
           if (!view) return;
           if (live) {
             loaded = view.url;
-            setUrl(view.url);
+            // A tile that comes into view while a swipe is live keeps its URL and sets it at rest,
+            // so no React render runs under the finger (SPEC-petcare-003 5.12.3, R2 N-3).
+            cancelWait = whenPaneRests(() => {
+              cancelWait = null;
+              if (live) setUrl(view.url);
+            });
           } else files.release(view.url);
         })
         .catch(() => undefined);
@@ -244,6 +257,7 @@ function PhotoTile({ doc, onEdit }: { doc: StoredRecord; onEdit: (doc: StoredRec
       load();
       return () => {
         live = false;
+        cancelWait?.();
         if (loaded) files.release(loaded);
       };
     }
@@ -256,6 +270,7 @@ function PhotoTile({ doc, onEdit }: { doc: StoredRecord; onEdit: (doc: StoredRec
     observer.observe(el);
     return () => {
       live = false;
+      cancelWait?.();
       observer.disconnect();
       if (loaded) files.release(loaded);
     };

@@ -131,7 +131,12 @@ export function FormStackHost() {
     const closed = takeLastClosed();
     if (!closed) return;
     const selector = focusSelectorAfterClose(closed);
-    const target = selector ? document.querySelector<HTMLElement>(selector) : null;
+    // A hidden neighbour pane of the profile may hold an inert copy: skip it (R-SW-11).
+    const target = selector
+      ? (Array.from(document.querySelectorAll<HTMLElement>(selector)).find(
+          (el) => el.closest('[inert]') === null,
+        ) ?? null)
+      : null;
     const lost = focusLost();
     if (target && (closed.returnTo || lost)) target.focus();
     // The opener is gone (swapped, or never had focus): the heading, never body (review S2 F8).

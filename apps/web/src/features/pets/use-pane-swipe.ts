@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import type { RefObject } from 'react';
 import { tabId } from '../../ui';
+import { setPaneGesture } from '../shared/pane-gesture';
 import { durationMs } from '../../ui/duration';
 import { neighbourShift } from './neighbour-nojump';
 import { HOLD_MS, swipeStep, targetDirection } from './pane-swipe-machine';
@@ -169,6 +170,7 @@ export function usePaneSwipe({ paneRef, tab, onTab, labelOf, ready, onRest }: Op
     const syncLive = () => {
       const was = liveRef.current;
       liveRef.current = state.phase === 'pending' || state.phase === 'locked' || busy || committed;
+      if (was !== liveRef.current) setPaneGesture(liveRef.current);
       if (was && !liveRef.current) restRef.current?.();
     };
 

@@ -158,6 +158,19 @@ describe('useNeighbourTabs', () => {
     expect(result.current.order).toEqual(['overview', 'files'].reverse());
   });
 
+  it('marks each neighbour render with performance.measure(neighbour:<tab>)', async () => {
+    const measure = vi
+      .spyOn(performance, 'measure')
+      .mockImplementation(() => ({}) as PerformanceMeasure);
+    setup('health');
+    await idle();
+    expect(measure).toHaveBeenCalledTimes(1);
+    expect(measure).toHaveBeenCalledWith('neighbour:overview', { start: expect.any(Number) });
+    await idle();
+    expect(measure).toHaveBeenCalledWith('neighbour:care', { start: expect.any(Number) });
+    measure.mockRestore();
+  });
+
   describe('the forced-run flag', () => {
     it('renders the whole adjacent set in the first render and at each commit', () => {
       (window as { __petcareNeighboursNow?: boolean }).__petcareNeighboursNow = true;

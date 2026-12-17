@@ -191,3 +191,33 @@ describe('focus after a tier change', () => {
     expect(spy).not.toHaveBeenCalled();
   });
 });
+
+describe('focus after a tier change skips inert copies (R-SW-11)', () => {
+  it('moves to the data-focus element outside an inert copy', async () => {
+    document.body.innerHTML =
+      '<main id="content"><h1>Title</h1><div inert><button data-focus="x" id="copy">c</button></div>' +
+      '<button data-focus="x" id="old">a</button></main>';
+    const old = document.getElementById('old') as HTMLElement;
+    old.focus();
+    beginTierChange();
+    old.removeAttribute('id');
+    old.remove();
+    const fresh = document.createElement('button');
+    fresh.dataset.focus = 'x';
+    fresh.id = 'fresh';
+    document.getElementById('content')?.append(fresh);
+    await flush();
+    expect(document.activeElement?.id).toBe('fresh');
+  });
+
+  it('falls back to a heading outside an inert copy', async () => {
+    document.body.innerHTML =
+      '<main id="content"><div inert><h2 id="copy">Copy</h2></div><h2 id="h">Real</h2><button id="old">a</button></main>';
+    const old = document.getElementById('old') as HTMLElement;
+    old.focus();
+    beginTierChange();
+    old.remove();
+    await flush();
+    expect(document.activeElement?.id).toBe('h');
+  });
+});

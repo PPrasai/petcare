@@ -1,4 +1,4 @@
-import { startTransition, useCallback, useEffect, useRef, useState } from 'react';
+import { startTransition, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { loadPane, paneReady } from './lazy-panes';
 import { PROFILE_TABS } from './profile-tabs';
 import type { ProfileTab } from './profile-tabs';
@@ -85,6 +85,8 @@ export function useNeighbourTabs({ tab, loaded, live, animating }: Options): Res
   const liveRef = useRef(live);
   const animatingRef = useRef(animating);
   const askRef = useRef<(() => void) | null>(null);
+  /** The neighbour whose render is under way: from the callback's start to the layout effect after its commit. */
+  const measuring = useRef<{ tab: ProfileTab; start: number } | null>(null);
   const renderedRef = useRef(rendered);
   useEffect(() => {
     liveRef.current = live;
@@ -124,6 +126,7 @@ export function useNeighbourTabs({ tab, loaded, live, animating }: Options): Res
       const next = missing.find((t) => paneReady(t));
       const after = next ? inTabOrder([...kept, next]) : kept;
       if (after.length !== current.size || after.some((t) => !current.has(t))) {
+        if (next) measuring.current = { tab: next, start: performance.now() };
         startTransition(() => setRendered(after));
       }
       if (next) {
@@ -156,6 +159,18 @@ export function useNeighbourTabs({ tab, loaded, live, animating }: Options): Res
       if (askRef.current) askRef.current = null;
     };
   }, [mode, loaded, tab]);
+
+  // `neighbour:<tab>` (read by M3-6): the callback's start to the layout effect after its commit.
+  useLayoutEffect(() => {
+    const m = measuring.current;
+    if (!m || !rendered.includes(m.tab)) return;
+    measuring.current = null;
+    try {
+      performance.measure(`neighbour:${m.tab}`, { start: m.start });
+    } catch {
+      // A browser without the options form of `measure` has no reading to give.
+    }
+  }, [rendered]);
 
   const onRest = useCallback(() => askRef.current?.(), []);
   return { order, onRest };
