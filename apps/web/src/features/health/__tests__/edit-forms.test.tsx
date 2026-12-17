@@ -385,3 +385,37 @@ describe('medication, symptom and condition forms are stack kinds that keep thei
     });
   });
 });
+
+describe('on a phone the row title is the edit target, and its name holds the visible title (DEF-084, WCAG 2.5.3)', () => {
+  beforeEach(() => {
+    vi.stubGlobal('matchMedia', () => ({
+      matches: false,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+  });
+
+  it('a visit with a reason is named by the reason, then the date', async () => {
+    mount();
+    // On a phone the Vet visits card starts closed; open it as the browser would.
+    const details = (await screen.findByText('Vet visits')).closest(
+      'details',
+    ) as HTMLDetailsElement;
+    details.open = true;
+    fireEvent(details, new Event('toggle'));
+    const target = await screen.findByRole('button', { name: /^Edit Checkup, / });
+    expect(target.textContent).toBe('Checkup');
+  });
+
+  it('a symptom is named by its description, then the date', async () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ServicesProvider value={services}>
+          <SymptomsPanel petId="p1" />
+        </ServicesProvider>
+      </QueryClientProvider>,
+    );
+    const target = await screen.findByRole('button', { name: /^Edit Scabs, / });
+    expect(target.textContent).toBe('Scabs');
+  });
+});
