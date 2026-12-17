@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { devices, expect, test } from './support/test';
+import { devices, expect, test, throttleCpu } from './support/test';
 import type { Browser, BrowserContext, Page } from './support/test';
 import { appBaseURL } from './support/base-url';
 import { cellMode, cellScheme } from './support/matrix';
@@ -68,6 +68,7 @@ async function newDevice(
     }, extra.mode);
   }
   const page = await context.newPage();
+  await throttleCpu(page); // stability runs slow these pages too (the fixture only slows `page`)
   await page.clock.install({ time: dayAt(1) });
   return { context, page };
 }
@@ -126,7 +127,9 @@ async function goHome(page: Page) {
   await expect(homeGreeting(page)).toBeVisible();
 }
 async function openSettings(page: Page) {
-  const settings = page.getByRole('link', { name: 'Settings', exact: true }).first();
+  // The sidebar link is named "Settings"; on a phone the More page's row adds its subtitle
+  // ("Settings Reminders, sign-in, your data"), so the name only has to start with Settings.
+  const settings = page.getByRole('link', { name: /^Settings\b/ }).first();
   if (!(await settings.isVisible())) {
     await page
       .getByRole('navigation', { name: 'Main' })
@@ -348,6 +351,17 @@ test('without a browser install button, Install opens a how-to card with three s
       await expect(items.nth(i)).toContainText(text);
       // Each step has its picture, hidden from assistive technology.
       await expect(items.nth(i).locator('[aria-hidden="true"]').first()).toBeAttached();
+      // Q-F "small picture": a step is one row (its number, picture and text side by side) and the
+      // picture stays small (it once stretched to the card's width on a phone, eval D-4).
+      const number = await items.nth(i).locator('i').boundingBox();
+      const pic = await items.nth(i).locator('.pic').boundingBox();
+      expect(pic?.width ?? Infinity, `step ${i + 1} picture width`).toBeLessThanOrEqual(80);
+      expect(
+        Math.abs(
+          (number?.y ?? 0) + (number?.height ?? 0) / 2 - ((pic?.y ?? 0) + (pic?.height ?? 0) / 2),
+        ),
+        `step ${i + 1} number and picture on one row`,
+      ).toBeLessThanOrEqual(4);
     }
   };
   /** Opens the card from `trigger`, checks it, then closes it with Escape and again with Done; focus returns each time. */
@@ -453,9 +467,9 @@ test('a desktop never sees the invitation or the Settings row, even when the bro
   }
 });
 
-test('the invitation and the how-to card have no serious axe finding and no sideways scroll, in light and dark', async ({
-  browser,
-}) => {
+// AC-270's title names this group; each cell and scheme is its own test, so each has its own time
+// budget (8 page loads and 8 axe scans did not fit one 30 s budget on a 4x slowed CPU).
+test.describe('the invitation and the how-to card have no serious axe finding and no sideways scroll, in light and dark', () => {
   const axe = async (page: Page, where: string) => {
     await settleAnimations(page);
     const results = await new AxeBuilder({ page })
@@ -478,81 +492,89 @@ test('the invitation and the how-to card have no serious axe finding and no side
 
   for (const cell of cells) {
     for (const theme of ['light', 'dark'] as const) {
-      const where = `${cell.name}/${theme}`;
-      const extra = { mode: cellMode(theme), scheme: cellScheme(theme) };
+      test(`${cell.name}, ${theme}`, async ({ browser }) => {
+        const where = `${cell.name}/${theme}`;
+        const extra = { mode: cellMode(theme), scheme: cellScheme(theme) };
 
-      // The invitation, then the other browsers' card from its Install button (no event here).
-      const device = await newDevice(browser, cell.options, extra);
-      try {
-        const page = device.page;
-        expect(await coarseAtSignIn(page), `${where} is a coarse pointer`).toBe(true);
-        await page.getByRole('button', { name: 'Try the demo' }).click();
-        await openingRecorded(page, 1);
-        await reload(page, 2);
-        await reload(page, 3);
+        // The invitation, then the other browsers' card from its Install button (no event here).
+        const device = await newDevice(browser, cell.options, extra);
+        try {
+          const page = device.page;
+          expect(await coarseAtSignIn(page), `${where} is a coarse pointer`).toBe(true);
+          await page.getByRole('button', { name: 'Try the demo' }).click();
+          await openingRecorded(page, 1);
+          await reload(page, 2);
+          await reload(page, 3);
 
-        const region = banner(page);
-        await expect(region).toBeVisible();
-        await axe(page, `${where} invitation`);
-        expect(await sideways(page), `${where} invitation scrolls sideways`).toBeLessThanOrEqual(0);
+          const region = banner(page);
+          await expect(region).toBeVisible();
+          await axe(page, `${where} invitation`);
+          expect(await sideways(page), `${where} invitation scrolls sideways`).toBeLessThanOrEqual(
+            0,
+          );
 
-        // Its three buttons, reached by Tab in reading order.
-        const reached: string[] = [];
-        for (let i = 0; i < 60 && reached.length < 3; i++) {
-          await page.keyboard.press('Tab');
-          const name = await region.evaluate((r) => {
-            const a = document.activeElement;
-            return a && r.contains(a) ? (a.textContent ?? '').trim() : null;
-          });
-          if (name !== null) reached.push(name);
+          // Its three buttons, reached by Tab in reading order.
+          const reached: string[] = [];
+          for (let i = 0; i < 60 && reached.length < 3; i++) {
+            await page.keyboard.press('Tab');
+            const name = await region.evaluate((r) => {
+              const a = document.activeElement;
+              return a && r.contains(a) ? (a.textContent ?? '').trim() : null;
+            });
+            if (name !== null) reached.push(name);
+          }
+          expect(reached, `${where} Tab order`).toEqual(['Install', 'Not now', "Don't ask again"]);
+          for (const name of ['Install', 'Not now', "Don't ask again"] as const) {
+            await tall(page, bannerButton(page, name), `${where} "${name}"`);
+          }
+
+          await bannerButton(page, 'Install').click();
+          const dialog = card(page, 'Install PetCare');
+          await expect(dialog).toBeVisible();
+          await expect(dialog.locator('ol')).toHaveCount(1);
+          await expect(dialog.locator('ol li [aria-hidden="true"]').first()).toBeAttached();
+          await axe(page, `${where} other card`);
+          await tall(
+            page,
+            dialog.getByRole('button', { name: 'Done', exact: true }),
+            `${where} Done`,
+          );
+          expect(await sideways(page), `${where} other card scrolls sideways`).toBeLessThanOrEqual(
+            0,
+          );
+        } finally {
+          await device.context.close();
         }
-        expect(reached, `${where} Tab order`).toEqual(['Install', 'Not now', "Don't ask again"]);
-        for (const name of ['Install', 'Not now', "Don't ask again"] as const) {
-          await tall(page, bannerButton(page, name), `${where} "${name}"`);
-        }
 
-        await bannerButton(page, 'Install').click();
-        const dialog = card(page, 'Install PetCare');
-        await expect(dialog).toBeVisible();
-        await expect(dialog.locator('ol')).toHaveCount(1);
-        await expect(dialog.locator('ol li [aria-hidden="true"]').first()).toBeAttached();
-        await axe(page, `${where} other card`);
-        await tall(
-          page,
-          dialog.getByRole('button', { name: 'Done', exact: true }),
-          `${where} Done`,
-        );
-        expect(await sideways(page), `${where} other card scrolls sideways`).toBeLessThanOrEqual(0);
-      } finally {
-        await device.context.close();
-      }
-
-      // The Apple card, from Settings, on the Apple user agent of the cell.
-      const ios = await newDevice(browser, { ...cell.options, ...cell.apple }, extra);
-      try {
-        const page = ios.page;
-        if (cell.name === 'tablet') {
-          await ios.context.addInitScript(() => {
-            Object.defineProperty(navigator, 'maxTouchPoints', { get: () => 5 });
-          });
+        // The Apple card, from Settings, on the Apple user agent of the cell.
+        const ios = await newDevice(browser, { ...cell.options, ...cell.apple }, extra);
+        try {
+          const page = ios.page;
+          if (cell.name === 'tablet') {
+            await ios.context.addInitScript(() => {
+              Object.defineProperty(navigator, 'maxTouchPoints', { get: () => 5 });
+            });
+          }
+          await startDemo(page);
+          await openSettings(page);
+          await settingsInstall(page).click();
+          const dialog = card(page, 'Add PetCare to your Home Screen');
+          await expect(dialog).toBeVisible();
+          await expect(dialog.locator('ol')).toHaveCount(1);
+          await expect(dialog.locator('ol li [aria-hidden="true"]').first()).toBeAttached();
+          await axe(page, `${where} Apple card`);
+          await tall(
+            page,
+            dialog.getByRole('button', { name: 'Done', exact: true }),
+            `${where} Apple Done`,
+          );
+          expect(await sideways(page), `${where} Apple card scrolls sideways`).toBeLessThanOrEqual(
+            0,
+          );
+        } finally {
+          await ios.context.close();
         }
-        await startDemo(page);
-        await openSettings(page);
-        await settingsInstall(page).click();
-        const dialog = card(page, 'Add PetCare to your Home Screen');
-        await expect(dialog).toBeVisible();
-        await expect(dialog.locator('ol')).toHaveCount(1);
-        await expect(dialog.locator('ol li [aria-hidden="true"]').first()).toBeAttached();
-        await axe(page, `${where} Apple card`);
-        await tall(
-          page,
-          dialog.getByRole('button', { name: 'Done', exact: true }),
-          `${where} Apple Done`,
-        );
-        expect(await sideways(page), `${where} Apple card scrolls sideways`).toBeLessThanOrEqual(0);
-      } finally {
-        await ios.context.close();
-      }
+      });
     }
   }
 });

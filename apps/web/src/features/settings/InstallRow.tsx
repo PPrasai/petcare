@@ -3,6 +3,7 @@ import { t } from '../../i18n/t';
 import { isPhoneOrTablet, isStandalone } from '../../lib/platform';
 import { useInstallStore } from '../../state/install-store';
 import { Button, Line } from '../../ui';
+import { focusScreen } from '../shared/form-stack/opener';
 import { InstallHowTo } from '../shell/InstallHowTo';
 
 /**
@@ -18,6 +19,8 @@ export function InstallRow() {
     // The store records the browser dialog's outcome itself (accepted: installed; dismissed: Not now).
     const result = await useInstallStore.getState().promptInstall();
     if (result === 'none') setHowTo(true);
+    // Accepted: the row goes away with its button, so focus moves to the screen instead of the body.
+    else if (result === 'accepted') focusScreen();
   };
 
   return (

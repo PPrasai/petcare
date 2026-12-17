@@ -76,6 +76,24 @@ describe('install store (AC-265 store rows)', () => {
     }
   });
 
+  it('an accepted install is kept for this page even when storage throws (F-04)', async () => {
+    const backing = memoryStorage({ [KEY]: stored(5) });
+    const broken = {
+      ...backing,
+      getItem: () => {
+        throw new Error('blocked');
+      },
+      setItem: () => {
+        throw new Error('quota');
+      },
+    };
+    const store = await load(broken);
+    store.getState().recordOpen();
+    store.getState().answer('installed');
+    expect(store.getState().installed).toBe(true);
+    expect(store.getState().due).toBe(false);
+  });
+
   it('no storage at all gives no invitation', async () => {
     const store = await load(null, { noAccount: true });
     store.getState().recordOpen();

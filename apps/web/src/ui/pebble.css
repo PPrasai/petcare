@@ -999,21 +999,48 @@
     flex-wrap: wrap;
     gap: 8px;
   }
-  /* The how-to card: the numbered steps, each with a picture of the button to tap. */
-  .steps.howto li {
+  /* The how-to card (INC-003 Q-F): the numbered steps, each with a small picture of the button to tap.
+     It shows in a dialog at every width and on every page, so it has its own class and all its own rules
+     here: it never shares the Add pet wizard's `.steps` class, its rules or its test selectors. */
+  .howto-steps {
+    list-style: none;
+    margin: 0 0 14px;
+    padding: 0;
+  }
+  .howto-steps li {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 0;
     font-weight: 400;
     color: var(--ink);
   }
-  .steps .pic {
+  .howto-steps i {
     display: grid;
     place-items: center;
     flex: none;
-    width: 36px;
+    width: 26px;
+    height: 26px;
+    border: 2px solid var(--line-strong);
+    border-radius: 50%;
+    font-size: 12px;
+    font-weight: 700;
+    font-style: normal;
+  }
+  .howto-steps .pic {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    flex: none;
+    box-sizing: border-box;
+    min-width: 36px;
     height: 36px;
+    padding: 0 7px;
     border: 1px solid var(--line-strong);
     border-radius: 10px;
   }
-  .steps .pic svg {
+  .howto-steps .pic svg {
     width: 20px;
     height: 20px;
   }
