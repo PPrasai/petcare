@@ -4172,6 +4172,12 @@
        by the skeleton's offset mid-drag (M3-2, scrollWidth 589 at 390). */
     position: relative;
   }
+  /* DEF-086: from 860 px the grid's panels scroll inside. A scroll container starts its own touch-action, so
+     without this a sideways drag on a panel was the browser's (pointercancel after one move). Up and down
+     stays the panel's; a sideways scroller (.tscroll) keeps its own. */
+  .tabpane [data-area] {
+    touch-action: pan-y;
+  }
   .tabpane[data-enter='start'] {
     animation: pane-in-start var(--dur-2) var(--ease-out);
   }

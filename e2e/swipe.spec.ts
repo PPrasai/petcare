@@ -650,6 +650,81 @@ test('M3-2: a drag that locks one way and turns back past the start shows the ot
 type FrameWindow = Window & { __nbMark?: Element; __nbFrames?: { top: number; panel: boolean }[] };
 
 /** Init script: each frame, the marked element's top and whether it is the tab panel yet. */
+test.describe('a wide touch screen', () => {
+  test.use({ viewport: { width: 1024, height: 1366 } });
+
+  // DEF-086: from 860 px the profile's panels scroll inside (`overflow: auto`). A scroll container starts its own
+  // touch-action, so a drag that began on a panel was the browser's: one move, then `pointercancel`.
+  test('M3-2: from 860 px a swipe that starts on a panel that scrolls inside commits, and the panel still scrolls', async ({
+    page,
+    browserName,
+  }) => {
+    test.skip(
+      browserName !== 'chromium',
+      "touch-action is the browser's: only CDP touch input reads it",
+    );
+    await openDemoHealth(page);
+    const width = await paneWidth(page);
+    const fraction = 0.4;
+    // A free start point on a panel that scrolls inside, far enough right for a 40 % drag to stay on screen.
+    const start = await page.evaluate(
+      ({ ignored, reach }) => {
+        const pane = document.querySelector<HTMLElement>('[role="tabpanel"]');
+        if (!pane) throw new Error('no tab panel');
+        const panels = [...pane.querySelectorAll<HTMLElement>('[data-area]')].filter(
+          (el) =>
+            /auto|scroll/.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight,
+        );
+        for (const [index, panel] of panels.entries()) {
+          const r = panel.getBoundingClientRect();
+          const x = Math.round(r.right - 40);
+          if (x - reach < 40) continue;
+          for (let y = r.top + 40; y < Math.min(r.bottom, window.innerHeight) - 40; y += 12) {
+            const hit = document.elementFromPoint(x, y);
+            if (!hit || !panel.contains(hit) || hit.closest(ignored)) continue;
+            let sideways = false;
+            for (let el: Element | null = hit; el && el !== pane; el = el.parentElement) {
+              if (el.scrollWidth > el.clientWidth) sideways = true;
+            }
+            if (!sideways) return { x, y: Math.round(y), area: panel.dataset.area ?? '', index };
+          }
+        }
+        return null;
+      },
+      { ignored: IGNORED, reach: width * fraction },
+    );
+    expect(start, 'a panel that scrolls inside, with a free start point').not.toBeNull();
+    if (!start) return;
+    const from = { x: start.x, y: start.y };
+    const to = { x: start.x - width * fraction, y: start.y };
+    const finger = new Finger(page);
+
+    await finger.down(from);
+    await finger.drag(from, to, 6, 16);
+    await frame(page);
+    expect(isLive(await midDrag(page)), 'the drag that started on the panel is live').toBe(true);
+    await finger.up(to);
+    await selected(page, 'Care');
+    await atRest(page, 'from a panel');
+    await settled(page);
+
+    // Up and down inside that panel is still the browser's: the panel scrolls and the tab stays.
+    await toTab(page, 'Health', ['overview', 'care']);
+    const panel = pane(page).locator(`[data-area="${start.area}"]`);
+    await expect(panel).toHaveJSProperty('scrollTop', 0);
+    const box = await panel.boundingBox();
+    if (!box) throw new Error('the panel has no box');
+    const low = { x: box.x + box.width / 2, y: Math.min(box.y + box.height, 1366) - 60 };
+    await finger.down(low);
+    await finger.drag(low, { x: low.x, y: low.y - 200 }, 8, 16);
+    await finger.up({ x: low.x, y: low.y - 200 });
+    await expect
+      .poll(() => panel.evaluate((el) => el.scrollTop), { message: 'the panel scrolled' })
+      .toBeGreaterThan(0);
+    await selected(page, 'Health');
+  });
+});
+
 function jumpRecorder() {
   const w = window as FrameWindow;
   w.__nbFrames = [];
