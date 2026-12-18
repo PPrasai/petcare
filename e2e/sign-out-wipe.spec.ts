@@ -10,7 +10,8 @@ const databases = (page: Page) =>
 test('sign-out wipes the local database and file cache', async ({ page }) => {
   // DEF-043: no uncaught exception across sign-up, Settings, sign-out and the next sign-up.
   const pageErrors: string[] = [];
-  page.on('pageerror', (e) => pageErrors.push(e.stack ?? e.message));
+  // DEF-085: a stack-less page error has stack ''; fall back to its name and message.
+  page.on('pageerror', (e) => pageErrors.push(e.stack || `${e.name}: ${e.message}`));
   await signUp(page, 'wipea');
   const a = await userId(page);
   await addPet(page, 'SecretPet');
