@@ -304,6 +304,28 @@ describe('diagnostic spans (ops/prod-logging)', () => {
     scriptURL: 'https://petcare.example/sw.js?secret=1',
   });
 
+  it("reads the installed state from lib/platform: an iPad's navigator.standalone counts (IF-122)", async () => {
+    vi.stubGlobal('navigator', {
+      userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Safari/605.1.15',
+      maxTouchPoints: 5,
+      standalone: true,
+      serviceWorker: {
+        getRegistration: async () => ({ waiting: browserWaiting }),
+        get controller() {
+          return controller;
+        },
+        addEventListener: () => undefined,
+      },
+    });
+    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+    const { registerServiceWorker } = await load();
+    browserWaiting = waitingWorker();
+    registerServiceWorker();
+    await settle();
+    FakeWorkbox.last?.emit('waiting', { isUpdate: true });
+    expect(attrs('pwa.update.offered')?.standalone).toBe(true);
+  });
+
   it('records pwa.update.offered once, with how it was found and only non-personal attributes', async () => {
     const { registerServiceWorker } = await load();
     browserWaiting = waitingWorker();

@@ -63,6 +63,18 @@ describe('standalone', () => {
   });
 });
 
+describe('an iPad installed from Safari', () => {
+  it('is standalone by navigator.standalone alone, with the desktop user agent (IF-122)', () => {
+    standalone = false;
+    vi.stubGlobal('navigator', {
+      userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Safari/605.1.15',
+      maxTouchPoints: 5,
+      standalone: true,
+    });
+    expect(prevented('btn')).toBe(true);
+  });
+});
+
 describe('a Text node target', () => {
   it('is judged by its parent element', () => {
     const text = document.getElementById('code-child')?.firstChild as Node;

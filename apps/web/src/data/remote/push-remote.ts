@@ -1,10 +1,6 @@
 import type { PushControl, PushState, PushSupport } from '../../application/ports/push-control';
+import { isApple, isStandalone } from '../../lib/platform';
 import { http } from './http';
-
-const isIos = () => /iPad|iPhone|iPod/.test(navigator.userAgent);
-const isInstalled = () =>
-  window.matchMedia('(display-mode: standalone)').matches ||
-  (navigator as unknown as { standalone?: boolean }).standalone === true;
 
 /** The base64url VAPID key as the bytes `pushManager.subscribe` wants. */
 function keyBytes(key: string): Uint8Array<ArrayBuffer> {
@@ -27,7 +23,7 @@ export function createPushRemote(): PushControl {
   return {
     support(vapidPublicKey): PushSupport {
       // iOS delivers web push only to an installed (home screen) app.
-      if (isIos() && !isInstalled()) return 'needsInstall';
+      if (isApple() && !isStandalone()) return 'needsInstall';
       if (
         !('serviceWorker' in navigator) ||
         !('PushManager' in window) ||
