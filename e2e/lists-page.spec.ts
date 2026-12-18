@@ -371,6 +371,8 @@ test.describe('at 390', () => {
     ] as const) {
       await page.setViewportSize(size);
       await pull(page, `/pets/${momo}?tab=overview`);
+      // DEF-087: `style` reads at once; the selected panel renders after the navigation is in.
+      await expect(pane(page).getByRole('heading', { name: 'Up next', exact: true })).toBeVisible();
       const upnext = await style('Up next');
       await pull(page, `/list?mode=done&pet=${momo}`);
       const group = card(page, 'Last week');
