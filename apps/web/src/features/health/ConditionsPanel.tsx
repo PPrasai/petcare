@@ -489,7 +489,10 @@ export function SymptomsPanel({ petId }: { petId: string }) {
     const description = String(s.data.description);
     return (
       <Line
-        titleProps={canEdit ? tap(date, () => openSymptomForm(petId, s)) : undefined}
+        // DEF-084: the name holds the visible title (the description), WCAG 2.5.3.
+        titleProps={
+          canEdit ? tap(`${description}, ${date}`, () => openSymptomForm(petId, s)) : undefined
+        }
         key={s.id}
         title={description}
         sub={

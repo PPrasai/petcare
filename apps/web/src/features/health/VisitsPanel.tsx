@@ -194,11 +194,15 @@ function VisitList({ petId }: { petId: string }) {
                 ? t('visit.followUpValue', { date: formatDate(String(v.data.followUpOn), prefs) })
                 : '',
             ].filter(Boolean);
+            const title = v.data.reason ? String(v.data.reason) : date;
+            // DEF-084: on a phone the title is the edit target, so its name holds the visible title
+            // (WCAG 2.5.3), with the date when the title is not the date.
+            const editName = title === date ? date : `${title}, ${date}`;
             return (
               <Line
-                titleProps={canEdit ? tap(date, () => openForm(v)) : undefined}
+                titleProps={canEdit ? tap(editName, () => openForm(v)) : undefined}
                 key={v.id}
-                title={v.data.reason ? String(v.data.reason) : date}
+                title={title}
                 sub={
                   <>
                     {date}
