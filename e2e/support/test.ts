@@ -1,9 +1,20 @@
 import { test as base } from '@playwright/test';
-import type { BrowserContext, Page } from '@playwright/test';
+import type { Browser, BrowserContext, Page } from '@playwright/test';
 
 // Every spec imports `test` and `expect` from here, so the fixtures below reach all of them. The rest of
 // `@playwright/test` (types such as `Page`) is re-exported unchanged.
 export * from '@playwright/test';
+
+/**
+ * With PETCARE_NEIGHBOURS_NOW=1 the app renders a pet profile's whole adjacent set of tabs in its first
+ * render (SPEC-petcare-003 §5.12.3, "One forced run"): it reads `window.__petcareNeighboursNow` at the
+ * profile's mount. An init script on every context sets it before any page script runs.
+ */
+const neighboursNow = !!process.env.PETCARE_NEIGHBOURS_NOW;
+const forceNeighbours = (context: BrowserContext) =>
+  context.addInitScript(() => {
+    (window as unknown as { __petcareNeighboursNow: boolean }).__petcareNeighboursNow = true;
+  });
 
 /**
  * T-SEED (INC-petcare-003 5.2): starts every context with the install invitation answered ("Don't ask
@@ -52,6 +63,29 @@ export const test = base.extend<{
   /** 'seeded' (default): the install invitation starts answered (T-SEED). 'live': it starts as a new device. */
   installPrompt: 'seeded' | 'live';
 }>({
+  // A spec that makes its own context through `browser.newContext` gets the same init script.
+  browser: [
+    async ({ browser }, use) => {
+      if (!neighboursNow) return use(browser);
+      const original = browser.newContext.bind(browser);
+      const wrapped: Browser['newContext'] = async (options) => {
+        const context = await original(options);
+        await forceNeighbours(context);
+        return context;
+      };
+      browser.newContext = wrapped;
+      try {
+        await use(browser);
+      } finally {
+        browser.newContext = original;
+      }
+    },
+    { scope: 'worker' },
+  ],
+  context: async ({ context }, use) => {
+    if (neighboursNow) await forceNeighbours(context);
+    await use(context);
+  },
   installPrompt: ['seeded', { option: true }],
   installSeed: [
     async ({ context, installPrompt }, use) => {

@@ -1,6 +1,7 @@
 import { expect, test } from './support/test';
 import type { Page } from './support/test';
 import { waitSynced } from './support/app';
+import { pane } from './support/profile';
 import { completion, pull, push, reminder, routine, startList, walkLog } from './support/lists';
 
 // INC-petcare-001: short lists on a phone (Up next, Care, Recent activity) and the wide Home panels.
@@ -9,7 +10,8 @@ test.use({ timezoneId: 'UTC', locale: 'en-US' });
 
 const PHONE = { width: 390, height: 844 };
 const WIDE = { width: 1280, height: 800 };
-const rowsIn = (page: Page, area: string) => page.locator(`[data-area="${area}"] .task`);
+// Rule NB-E2E: a profile's content is read from the selected panel, never from a hidden neighbour tab.
+const rowsIn = (page: Page, area: string) => pane(page).locator(`[data-area="${area}"] .task`);
 // The toast stays 5 seconds (home.spec.ts waits 10).
 // The Undo toast stays five seconds; the page clock ends the hold at once.
 const toastGone = async (page: Page) => {
@@ -22,7 +24,10 @@ const toastGone = async (page: Page) => {
   await expect(page.locator('.toast')).toHaveCount(0);
 };
 const moreActions = (page: Page, title: string) =>
-  page.getByLabel(new RegExp(`^More actions: ${title}`)).first();
+  page
+    .getByLabel(new RegExp(`^More actions: ${title}`))
+    .filter({ visible: true })
+    .first();
 const act = async (page: Page, title: string, action: string) => {
   await moreActions(page, title).click();
   await page.getByRole('button', { name: action, exact: true }).click();
@@ -103,7 +108,7 @@ test.describe('on a phone', () => {
     await expect(rows.nth(0)).toContainText('Done by you');
     await expect(rows).toHaveCount(3);
     await toastGone(page);
-    await expect(page.locator('[data-area="upnext"]')).not.toContainText('Task A');
+    await expect(pane(page).locator('[data-area="upnext"]')).not.toContainText('Task A');
     await expect(rows.nth(2)).toContainText('Task D');
     await expect(page.getByRole('link', { name: '+1 more · See all' })).toBeVisible();
 
@@ -140,8 +145,8 @@ test.describe('on a phone', () => {
     await toastGone(page);
     await expect(rowsIn(page, 'today')).toHaveCount(1);
     await expect(rowsIn(page, 'today').first()).toContainText('Evening walk');
-    await expect(page.locator('[data-area="today"] .task.done')).toHaveCount(0);
-    await expect(page.locator('[data-area="today"]')).toContainText('3 of 4 done');
+    await expect(pane(page).locator('[data-area="today"] .task.done')).toHaveCount(0);
+    await expect(pane(page).locator('[data-area="today"]')).toContainText('3 of 4 done');
     await page.getByRole('link', { name: '3 done today · See all' }).click();
     await expect(page).toHaveURL(new RegExp(`/list\\?mode=done&pet=${momo}`));
     await expect(page.getByRole('button', { name: 'Done', pressed: true })).toBeVisible();
@@ -310,10 +315,10 @@ test.describe('holding rows on a phone', () => {
     await act(page, 'Task D', 'Done');
     expect(await boxes()).toEqual(before);
     for (const title of ['Task A', 'Task C', 'Task D']) {
-      await expect(page.locator('[data-area="today"]')).toContainText(`${title}`);
+      await expect(pane(page).locator('[data-area="today"]')).toContainText(`${title}`);
     }
     await expect(
-      page.locator('[data-area="today"] .task').filter({ hasText: 'Done by you' }),
+      pane(page).locator('[data-area="today"] .task').filter({ hasText: 'Done by you' }),
     ).toHaveCount(3);
     await toastGone(page);
     await expect(rows).toHaveCount(2);

@@ -232,7 +232,9 @@ forEachCell(
             // 4. two-column screens; from 860 px a panel grid has the tracks of its tier (SPEC-petcare-004 5.5)
             if (desk && !narrow) {
               const main = document.querySelector('main');
-              const grid = document.querySelector('main .two[data-layout]');
+              const grid = document.querySelector(
+                'main .two[data-layout]:not(.tabpane.neighbour *)',
+              );
               const box = main ? getComputedStyle(main) : null;
               const content = box
                 ? (main as HTMLElement).clientWidth -
@@ -257,7 +259,7 @@ forEachCell(
                   `.two[data-layout=${desk}] has ${tracks} columns in a ${Math.round(content)} px column, expected ${expected}`,
                 );
             } else if (two) {
-              const grid = document.querySelector('.two');
+              const grid = document.querySelector('.two:not(.tabpane.neighbour *)');
               const tracks = grid
                 ? getComputedStyle(grid).gridTemplateColumns.split(' ').filter(Boolean).length
                 : 0;

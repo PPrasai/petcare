@@ -1,9 +1,14 @@
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from './support/test';
 import type { CDPSession, Locator, Page } from './support/test';
+import { appBaseURL } from './support/base-url';
 import { startSession } from './support/matrix';
 import { settleAnimations } from './support/motion';
+import { neighbour, neighbourTabs, pane, waitForNeighbours } from './support/profile';
 
-// QA-78, SPEC-petcare-003 §5.12.3 M3-2, M3-3 and M3-4 (AC-234, AC-235, AC-236), UQ-22, UQ-10, UQ-11, Q1, Q2.
+// QA-78, SPEC-petcare-003 §5.12.3 M3-2, M3-3, M3-4, M3-8 and M3-9 (AC-234, AC-235, AC-236, AC-272 to AC-275), UQ-22,
+// UQ-10, UQ-11, Q1, Q2. Rule NB-E2E: a locator for profile content is chained from `pane(page)`, so a hidden
+// neighbour copy never matches. Each drag starts once the selected tab's neighbours exist (`waitForNeighbours`).
 // The finger is real touch input on Chromium: CDP `Input.dispatchTouchEvent`, so the browser makes the pointer
 // events, takes `touch-action: pan-y` into account and keeps a second finger (IF-111). On WebKit, which has no
 // CDP touch, it is a series of synthetic `PointerEvent`s (WAVES §9 S-36, S-42). Either way each event has a
@@ -130,30 +135,93 @@ async function settled(page: Page) {
 }
 
 const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: true });
-const pane = (page: Page) => page.getByRole('tabpanel');
 const ghosts = (page: Page) => page.locator('.tabpane.ghost');
 const selected = (page: Page, name: string) =>
   expect(tab(page, name)).toHaveAttribute('aria-selected', 'true');
 
-/** Reads the pane while a finger is down. */
-const midDrag = (page: Page) =>
-  page.evaluate(() => {
+type Marked = Element & { __marker?: boolean };
+
+/**
+ * Reads the pane while a finger is down. The neighbour that leads (`lead`, by `data-tab`) is read by name, never
+ * as the pane's next sibling; `visible` lists every neighbour whose computed `visibility` is `visible`.
+ */
+const midDrag = (page: Page, lead = 'care') =>
+  page.evaluate((lead) => {
     const pane = document.querySelector<HTMLElement>('[role="tabpanel"]');
     if (!pane) throw new Error('no tab panel');
-    const ghost = pane.nextElementSibling;
     const before = pane.previousElementSibling;
     const root = document.documentElement;
+    const visible = [...document.querySelectorAll<HTMLElement>('.tabpane.neighbour')]
+      .filter((el) => getComputedStyle(el).visibility === 'visible')
+      .map((el) => el.dataset.tab ?? '');
+    const lead_ = document.querySelector<HTMLElement>(`.tabpane.neighbour[data-tab="${lead}"]`);
+    const heading = lead_?.querySelector('h1, h2, h3, h4, [role="heading"]')?.textContent?.trim();
     return {
       transform: getComputedStyle(pane).transform,
       ghosts: document.querySelectorAll('.tabpane.ghost').length,
-      ghostIsNext: !!ghost && ghost.classList.contains('ghost'),
-      ghostHidden: ghost?.getAttribute('aria-hidden') === 'true' && ghost.hasAttribute('inert'),
+      visible,
+      lead: lead_
+        ? {
+            visibility: getComputedStyle(lead_).visibility,
+            inlineTransform: lead_.style.transform,
+            afterPane: !!(pane.compareDocumentPosition(lead_) & Node.DOCUMENT_POSITION_FOLLOWING),
+            heading: heading ?? '',
+            inert: lead_.hasAttribute('inert'),
+            ariaHidden: lead_.getAttribute('aria-hidden') === 'true',
+          }
+        : null,
       beforeIsTabs:
         !!before &&
         (before.matches('[role="tablist"]') || !!before.querySelector('[role="tablist"]')),
       overflow: root.scrollWidth - root.clientWidth,
     };
+  }, lead);
+
+/** "The drag is live": a neighbour is shown, or the skeleton stands in for one (SPEC-petcare-003 §5.12.3 Tests). */
+const isLive = (mid: { visible: string[]; ghosts: number }) =>
+  mid.visible.length > 0 || mid.ghosts > 0;
+
+/**
+ * Before a drag: marks the neighbour (a property, so no attribute changes) and watches it and its subtree. The
+ * watch lists every `childList` change and every attribute change other than the neighbour's own `style`.
+ */
+async function watchNeighbour(page: Page, tab: string) {
+  await neighbour(page, tab).evaluate((el) => {
+    (el as Marked).__marker = true;
+    const bad: string[] = [];
+    const note = (records: MutationRecord[]) => {
+      for (const r of records) {
+        if (r.type === 'childList') bad.push(`childList on <${(r.target as Element).tagName}>`);
+        else if (!(r.target === el && r.attributeName === 'style'))
+          bad.push(`attribute ${r.attributeName ?? '?'} on <${(r.target as Element).tagName}>`);
+      }
+    };
+    const observer = new MutationObserver(note);
+    observer.observe(el, { subtree: true, childList: true, attributes: true });
+    (window as WatchWindow).__nbWatch = () => {
+      note(observer.takeRecords());
+      observer.disconnect();
+      return bad;
+    };
   });
+}
+
+type WatchWindow = Window & { __nbWatch?: () => string[] };
+
+/** The changes the watch saw from its start to now; called just before the up. */
+const stopWatch = (page: Page) =>
+  page.evaluate(() => (window as WatchWindow).__nbWatch?.() ?? ['no watch was set']);
+
+/** The pane carries the marker the neighbour had before the drag: the same element was promoted. */
+const paneIsMarked = (page: Page) => pane(page).evaluate((el) => (el as Marked).__marker === true);
+
+/** A tab tap, then the neighbours of `name` exist (the drags after a tap start from here). */
+async function toTab(page: Page, name: string, neighbours: readonly string[]) {
+  await tab(page, name).click();
+  await selected(page, name);
+  await settled(page);
+  await waitForNeighbours(page, neighbours);
+}
 
 /** The pane's inline transform, which the settle must leave empty. */
 const inlineTransform = (page: Page) =>
@@ -169,7 +237,16 @@ async function atRest(page: Page, what: string) {
   await settled(page);
   await expect(ghosts(page), `${what}: no .ghost is left`).toHaveCount(0);
   expect(await inlineTransform(page), `${what}: inline transform`).toBe('');
+  expect(await shownPanes(page), `${what}: no neighbour is shown or offset`).toEqual([]);
 }
+
+/** Every `.tabpane.neighbour` that is visible or carries an inline transform. */
+const shownPanes = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>('.tabpane.neighbour')]
+      .filter((el) => getComputedStyle(el).visibility !== 'hidden' || el.style.transform !== '')
+      .map((el) => el.dataset.tab ?? ''),
+  );
 
 type ProbeWindow = Window & {
   __touch?: {
@@ -213,6 +290,7 @@ async function openDemoHealth(page: Page) {
     await expect(page.locator('[role="tabpanel"] [aria-busy="true"]')).toHaveCount(0);
   }
   await settleAnimations(page);
+  await waitForNeighbours(page, ['overview', 'care']);
 }
 
 /** A y inside the pane where a drag may start at `x`: nothing ignored under it, no sideways scroller above it. */
@@ -245,7 +323,7 @@ async function paneWidth(page: Page) {
 const START_LEFT = 340; // a left drag starts on the right, clear of the 24 px edge
 const START_RIGHT = 50;
 
-test('M3-2: the pane follows the finger, shows a skeleton, and commits past a third or on a fling', async ({
+test("M3-2: the pane follows the finger, shows the next tab's real content, and commits past a third or on a fling", async ({
   page,
   browserName,
 }) => {
@@ -257,21 +335,40 @@ test('M3-2: the pane follows the finger, shows a skeleton, and commits past a th
   const at = (fraction: number): Point => ({ x: START_LEFT - width * fraction, y });
   const finger = new Finger(page);
 
-  // 1. A drag to 40 %: the pane follows, a skeleton waits beside it, the page does not widen; release commits.
+  // 1. A drag to 40 %: the pane follows, the Care neighbour shows its real content beside it, the page does not
+  // widen and nothing in the neighbour is rendered by React; release commits and promotes that same element.
   await page.evaluate(() => ((window as ProbeWindow).__touch ?? []).splice(0));
+  await watchNeighbour(page, 'care');
   await finger.down(from);
   await finger.drag(from, at(0.4), 6, 16);
   await frame(page);
-  const mid = await midDrag(page);
+  const mid = await midDrag(page, 'care');
   expect(mid.transform, 'the pane follows the finger').not.toBe('none');
-  expect(mid.ghosts, 'one skeleton').toBe(1);
-  expect(mid.ghostIsNext, "the skeleton is the pane's nextElementSibling").toBe(true);
-  expect(mid.ghostHidden, 'the skeleton is aria-hidden and inert').toBe(true);
+  expect(mid.ghosts, 'no skeleton: the real neighbour is shown').toBe(0);
+  expect(mid.visible, 'the Care neighbour is the one shown').toEqual(['care']);
+  expect(mid.lead?.visibility, 'the Care neighbour is visible').toBe('visible');
+  expect(mid.lead?.afterPane, 'the Care neighbour comes after the pane').toBe(true);
+  expect(mid.lead?.heading, "the Care tab's first heading is in it").not.toBe('');
+  expect(mid.lead?.inert, 'the neighbour is inert').toBe(true);
+  expect(mid.lead?.ariaHidden, 'the neighbour is aria-hidden').toBe(true);
   expect(mid.beforeIsTabs, "the pane's previousElementSibling is still the tab bar").toBe(true);
   expect(mid.overflow, 'no sideways overflow mid-drag').toBeLessThanOrEqual(0);
+  expect(
+    await stopWatch(page),
+    'nothing in the neighbour changed from the first move to the up',
+  ).toEqual([]);
   await finger.up(at(0.4));
   await selected(page, 'Care');
   await atRest(page, '40 %');
+  expect(await paneIsMarked(page), 'the selected pane is the element that was the neighbour').toBe(
+    true,
+  );
+  expect(
+    await pane(page).evaluate((el) =>
+      el.querySelector('h1, h2, h3, h4, [role="heading"]')?.textContent?.trim(),
+    ),
+    'the promoted pane holds the content the neighbour showed',
+  ).toBe('Today');
   if (browserName === 'chromium') {
     // The input was the browser's: trusted touch events, and the lock's `setPointerCapture` took.
     const log = await page.evaluate(() => (window as ProbeWindow).__touch ?? []);
@@ -287,20 +384,19 @@ test('M3-2: the pane follows the finger, shows a skeleton, and commits past a th
   await settled(page);
 
   // 2. To 40 % and back to 10 %: it settles back and keeps Health.
-  await tab(page, 'Health').click();
-  await selected(page, 'Health');
-  await settled(page);
+  await toTab(page, 'Health', ['overview', 'care']);
   await finger.down(from);
   await finger.drag(from, at(0.4), 6, 16);
   await finger.drag(at(0.4), at(0.1), 4, 16);
   await frame(page);
-  expect((await midDrag(page)).ghosts, 'the drag is live at 10 %').toBe(1);
+  expect(isLive(await midDrag(page)), 'the drag is live at 10 %').toBe(true);
   await finger.up(at(0.1));
   await atRest(page, 'back to 10 %');
   await settled(page);
   await selected(page, 'Health');
 
   // 3. A fling: 30 % in 3 moves 16 ms apart commits.
+  await waitForNeighbours(page, ['overview', 'care']);
   await finger.down(from);
   await finger.drag(from, at(0.3), 3, 16);
   await finger.up(at(0.3));
@@ -309,13 +405,11 @@ test('M3-2: the pane follows the finger, shows a skeleton, and commits past a th
   await settled(page);
 
   // 4. A slow 30 %: 12 moves 100 ms apart does not.
-  await tab(page, 'Health').click();
-  await selected(page, 'Health');
-  await settled(page);
+  await toTab(page, 'Health', ['overview', 'care']);
   await finger.down(from);
   await finger.drag(from, at(0.3), 12, 100);
   await frame(page);
-  expect((await midDrag(page)).ghosts, 'the slow drag is live').toBe(1);
+  expect(isLive(await midDrag(page)), 'the slow drag is live').toBe(true);
   await finger.up(at(0.3));
   await atRest(page, 'slow 30 %');
   await settled(page);
@@ -344,7 +438,7 @@ test('M3-3: no tab change for scrollers, fields, dialogs, edges, two fingers or 
 
   // A drag that starts in the measurements table (`.tscroll`, which scrolls sideways). The demo pet may
   // have no measurement: then one is added first, so the history exists.
-  const meas = page.locator("[data-area='meas']");
+  const meas = pane(page).locator("[data-area='meas']");
   const history = meas.locator('summary').filter({ hasText: 'All measurements' });
   await expect(history.or(meas.getByText('No measurements yet.'))).toBeVisible();
   if ((await history.count()) === 0) {
@@ -356,7 +450,7 @@ test('M3-3: no tab change for scrollers, fields, dialogs, edges, two fingers or 
   if (!(await history.evaluate((el) => el.parentElement?.hasAttribute('open')))) {
     await history.click();
   }
-  const scroller = page.locator('.tscroll').first();
+  const scroller = pane(page).locator('.tscroll').first();
   await scroller.scrollIntoViewIfNeeded();
   await settled(page);
   expect(
@@ -384,7 +478,7 @@ test('M3-3: no tab change for scrollers, fields, dialogs, edges, two fingers or 
     el.prepend(input);
   });
   await probe;
-  const field = page.getByLabel('swipe probe');
+  const field = pane(page).getByLabel('swipe probe');
   await field.scrollIntoViewIfNeeded();
   const fbox = await field.boundingBox();
   if (!fbox) throw new Error('the probe field has no box');
@@ -466,9 +560,7 @@ test('M3-3: no tab change for scrollers, fields, dialogs, edges, two fingers or 
   }
 
   // On Overview a drag to the right pulls back (the rubber band) and stays.
-  await tab(page, 'Overview').click();
-  await selected(page, 'Overview');
-  await settled(page);
+  await toTab(page, 'Overview', ['health']);
   {
     const oy = await freeY(page, START_RIGHT);
     const from = { x: START_RIGHT, y: oy };
@@ -487,9 +579,7 @@ test('M3-3: no tab change for scrollers, fields, dialogs, edges, two fingers or 
   }
 
   // A press held 500 ms and then dragged: the clock is the spec's (WAVES section 1.14), and the stamps follow it.
-  await tab(page, 'Health').click();
-  await selected(page, 'Health');
-  await settled(page);
+  await toTab(page, 'Health', ['overview', 'care']);
   {
     const [from, to] = leftFrom(START_LEFT);
     await page.clock.install();
@@ -503,34 +593,320 @@ test('M3-3: no tab change for scrollers, fields, dialogs, edges, two fingers or 
   }
 });
 
-test('M3-2: a drag that locks one way, goes back past the start and is released, stays on the tab', async ({
+test('M3-2: a drag that locks one way and turns back past the start shows the other neighbour and stays on the tab', async ({
   page,
 }) => {
   await openDemoHealth(page);
   const width = await paneWidth(page);
   const y = await freeY(page, 200);
   const start = { x: 200, y };
-  const lock = { x: 180, y }; // 20 px to the left: the drag locks towards the next tab
+  const lock = { x: 180, y }; // 20 px to the left: the drag locks towards the next tab (Care)
   const finger = new Finger(page);
 
+  /** Lock towards Care, then turn back past the start to `to`; the leading neighbour changes with the turn. */
+  async function turnBack(to: Point, steps: number, what: string) {
+    await finger.down(start);
+    await finger.drag(start, lock, 2, 16);
+    await frame(page);
+    const led = await midDrag(page, 'care');
+    expect(
+      led.visible,
+      `${what}: the Care neighbour leads while the drag is left of the start`,
+    ).toEqual(['care']);
+    await finger.drag(lock, to, steps, 16);
+    await frame(page);
+    const turned = await midDrag(page, 'care');
+    expect(turned.lead?.visibility, `${what}: the Care neighbour is hidden again`).toBe('hidden');
+    expect(
+      turned.lead?.inlineTransform,
+      `${what}: the Care neighbour has no inline transform`,
+    ).toBe('');
+    expect(turned.visible, `${what}: the Overview neighbour is the one shown`).toEqual([
+      'overview',
+    ]);
+    expect(turned.ghosts, `${what}: no skeleton, Overview exists`).toBe(0);
+    await finger.up(to);
+    await atRest(page, what);
+    await selected(page, 'Health');
+    expect(
+      await page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>('.tabpane')]
+          .filter((el) => el.style.transform !== '')
+          .map((el) => el.dataset.tab ?? ''),
+      ),
+      `${what}: no inline transform is left on the pane or a neighbour`,
+    ).toEqual([]);
+  }
+
   // To the other side by distance: lock at -20, release at +40 % of the pane.
-  await finger.down(start);
-  await finger.drag(start, lock, 2, 16);
-  await finger.drag(lock, { x: 200 + width * 0.4, y }, 6, 16);
-  await frame(page);
-  expect((await midDrag(page)).ghosts, 'the drag is live, past the start').toBe(1);
-  await finger.up({ x: 200 + width * 0.4, y });
-  await atRest(page, 'back past the start by distance');
-  await selected(page, 'Health');
+  await turnBack({ x: 200 + width * 0.4, y }, 6, 'back past the start by distance');
 
   // To the other side by a fling: lock at -20, then 30 % to the right in 3 moves 16 ms apart.
   await settled(page);
-  await finger.down(start);
-  await finger.drag(start, lock, 2, 16);
-  await finger.drag(lock, { x: 200 + width * 0.3, y }, 3, 16);
-  await finger.up({ x: 200 + width * 0.3, y });
-  await atRest(page, 'back past the start by a fling');
-  await selected(page, 'Health');
+  await waitForNeighbours(page, ['overview', 'care']);
+  await turnBack({ x: 200 + width * 0.3, y }, 3, 'back past the start by a fling');
+});
+
+type FrameWindow = Window & { __nbMark?: Element; __nbFrames?: { top: number; panel: boolean }[] };
+
+/** Init script: each frame, the marked element's top and whether it is the tab panel yet. */
+function jumpRecorder() {
+  const w = window as FrameWindow;
+  w.__nbFrames = [];
+  const loop = () => {
+    const el = w.__nbMark;
+    if (el) {
+      w.__nbFrames?.push({
+        top: el.getBoundingClientRect().top,
+        panel: el.getAttribute('role') === 'tabpanel',
+      });
+    }
+    requestAnimationFrame(loop);
+  };
+  requestAnimationFrame(loop);
+}
+
+test('M3-2: the new pane stands where the neighbour stood, across the commit, at the top and scrolled', async ({
+  page,
+}) => {
+  await page.addInitScript(jumpRecorder);
+  await openDemoHealth(page);
+  const width = await paneWidth(page);
+  const finger = new Finger(page);
+
+  /** One 40 % drag towards Care with the Care neighbour marked; returns the recorded frames and the scroll. */
+  async function run(scrolled: boolean) {
+    if (scrolled) {
+      // A spacer as Health's last child: Care is then shorter than Health, so the browser clamps the scroll.
+      await pane(page).evaluate((el) => {
+        const spacer = document.createElement('div');
+        spacer.setAttribute('data-test-spacer', '');
+        spacer.style.cssText = 'height:2400px;flex-shrink:0';
+        el.append(spacer);
+      });
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      await settled(page);
+    }
+    const x = START_LEFT;
+    const y = await freeY(page, x);
+    const from = { x, y };
+    const to = { x: x - width * 0.4, y };
+    const scrollBefore = await page.evaluate(() => window.scrollY);
+    await neighbour(page, 'care').evaluate((el) => {
+      (window as FrameWindow).__nbFrames = [];
+      (window as FrameWindow).__nbMark = el;
+    });
+    await finger.down(from);
+    await finger.drag(from, to, 6, 16);
+    await frame(page);
+    await finger.up(to);
+    await selected(page, 'Care');
+    await atRest(page, scrolled ? 'scrolled commit' : 'commit at the top');
+    const frames = await page.evaluate(() => (window as FrameWindow).__nbFrames ?? []);
+    const scrollAfter = await page.evaluate(() => window.scrollY);
+    await page.evaluate(() => {
+      (window as FrameWindow).__nbMark = undefined;
+    });
+    return { frames, scrollBefore, scrollAfter };
+  }
+
+  function expectNoJump(frames: { top: number; panel: boolean }[], what: string) {
+    const first = frames.findIndex((f) => f.panel);
+    expect(first, `${what}: a frame shows the marked element as the tab panel`).toBeGreaterThan(0);
+    const before = frames[first - 1];
+    const after = frames[first];
+    expect(
+      Math.abs((after?.top ?? NaN) - (before?.top ?? NaN)),
+      `${what}: top ${before?.top} before, ${after?.top} after`,
+    ).toBeLessThanOrEqual(1);
+  }
+
+  // At scroll 0.
+  const top = await run(false);
+  expectNoJump(top.frames, 'at the top');
+
+  // Scrolled to the bottom of a Health pane that is 2400 px taller.
+  await toTab(page, 'Health', ['overview', 'care']);
+  const bottom = await run(true);
+  expectNoJump(bottom.frames, 'scrolled');
+  expect(
+    bottom.scrollAfter,
+    'the clamp and the step under the tab bar lowered the scroll',
+  ).toBeLessThan(bottom.scrollBefore);
+});
+
+test('M3-8: at rest the neighbouring tabs are rendered but hidden, inert and unreachable', async ({
+  page,
+}) => {
+  if (process.env.PETCARE_NEIGHBOURS_NOW) {
+    // The forced run counts only if the flag took effect and both neighbours are there on the first read,
+    // right after the tab's render: no settle, `aria-busy` or animation wait comes before it (AC-272).
+    await startSession(page, 'demo');
+    await page.getByTestId('pet-row').first().click();
+    await expect(page.getByRole('tablist')).toBeVisible();
+    await tab(page, 'Health').click();
+    await selected(page, 'Health');
+    await expect(pane(page)).toBeVisible();
+    expect(
+      await page.evaluate(
+        () => (window as unknown as { __petcareNeighboursNow?: boolean }).__petcareNeighboursNow,
+      ),
+      'the forced flag reached the page',
+    ).toBe(true);
+    expect(await neighbourTabs(page), 'the two neighbours of Health, on the first read').toEqual([
+      'care',
+      'overview',
+    ]);
+    await settleAnimations(page);
+  } else {
+    await openDemoHealth(page);
+  }
+  expect(await neighbourTabs(page), 'the two neighbours of Health exist').toEqual([
+    'care',
+    'overview',
+  ]);
+
+  const read = await page.evaluate(() => {
+    const detail = document.querySelector<HTMLElement>('.detail');
+    if (!detail) throw new Error('no .detail');
+    const root = document.documentElement;
+    const panels = document.querySelectorAll('[role="tabpanel"]');
+    const panel = panels[0];
+    const before = panel?.previousElementSibling;
+    const ids = [...document.querySelectorAll('[id]')].map((el) => el.id);
+    return {
+      neighbours: [...document.querySelectorAll<HTMLElement>('.tabpane.neighbour')].map((el) => ({
+        tab: el.dataset.tab,
+        visibility: getComputedStyle(el).visibility,
+        inert: el.hasAttribute('inert'),
+        ariaHidden: el.getAttribute('aria-hidden'),
+        id: el.getAttribute('id'),
+        role: el.getAttribute('role'),
+        bottom: el.getBoundingClientRect().bottom,
+      })),
+      detailBottom: detail.getBoundingClientRect().bottom,
+      panels: panels.length,
+      panelIsFirstTabpane: detail.querySelector(':scope > .tabpane') === panel,
+      beforeIsTabs:
+        !!before &&
+        (before.matches('[role="tablist"]') || !!before.querySelector('[role="tablist"]')),
+      duplicateIds: ids.filter((id, i) => ids.indexOf(id) !== i),
+      overflow: root.scrollWidth - root.clientWidth,
+    };
+  });
+  expect(read.neighbours.map((n) => n.tab).sort()).toEqual(['care', 'overview']);
+  for (const n of read.neighbours) {
+    expect(n.visibility, `${n.tab}: visibility`).toBe('hidden');
+    expect(n.inert, `${n.tab}: inert`).toBe(true);
+    expect(n.ariaHidden, `${n.tab}: aria-hidden`).toBe('true');
+    expect(n.id, `${n.tab}: no id`).toBeNull();
+    expect(n.role, `${n.tab}: no role`).toBeNull();
+    // A sub-pixel of layout rounding is not a neighbour that reaches below `.detail`.
+    expect(n.bottom, `${n.tab}: bottom is at or above .detail's bottom`).toBeLessThanOrEqual(
+      read.detailBottom + 0.5,
+    );
+  }
+  expect(read.panels, 'exactly one role="tabpanel"').toBe(1);
+  expect(read.panelIsFirstTabpane, "the tab panel is .detail's first .tabpane child").toBe(true);
+  expect(read.beforeIsTabs, "the tab panel's previousElementSibling is the tab bar").toBe(true);
+  expect(read.duplicateIds, 'every id in the document is unique').toEqual([]);
+  expect(read.overflow, 'no sideways overflow').toBeLessThanOrEqual(0);
+
+  // Tab from the tab bar through the page never reaches an element inside a neighbour.
+  await tab(page, 'Health').focus();
+  const visited: { inNeighbour: boolean; inPanel: boolean; desc: string }[] = [];
+  for (let i = 0; i < 150; i++) {
+    await page.keyboard.press('Tab');
+    const at = await page.evaluate(() => {
+      const el = document.activeElement;
+      const gone = !el || el === document.body || el === document.documentElement;
+      return {
+        gone,
+        back: el?.id === 'tab-health',
+        inNeighbour: !!el?.closest('.tabpane.neighbour'),
+        inPanel: !!el?.closest('[role="tabpanel"]'),
+        desc: el ? `${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ''}` : 'none',
+      };
+    });
+    if (at.gone || at.back) break;
+    visited.push(at);
+  }
+  expect(
+    visited.filter((v) => v.inNeighbour).map((v) => v.desc),
+    'focus never lands inside a neighbour',
+  ).toEqual([]);
+  expect(
+    visited.filter((v) => v.inPanel).length,
+    'the walk went through the selected pane',
+  ).toBeGreaterThan(0);
+
+  // axe, with the a11y.spec.ts configuration.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await settleAnimations(page);
+  const results = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .analyze();
+  const blocking = results.violations
+    .filter((v) => v.impact === 'serious' || v.impact === 'critical')
+    .map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(' | ')}`);
+  expect(blocking, 'serious or critical axe violations with the neighbours rendered').toEqual([]);
+});
+
+test('M3-9: without touch the profile renders only the selected tab', async ({
+  browser,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'WebKit has no requestIdleCallback; AC-273 reads Chromium');
+  for (const size of [
+    { width: 1280, height: 800 },
+    { width: 390, height: 844 },
+  ]) {
+    const label = `${size.width}x${size.height}`;
+    const context = await browser.newContext({
+      viewport: size,
+      hasTouch: false,
+      reducedMotion: 'no-preference',
+      baseURL: appBaseURL(),
+    });
+    context.setDefaultTimeout(15_000);
+    const page = await context.newPage();
+    try {
+      await startSession(page, 'demo');
+      await page.getByTestId('pet-row').first().click();
+      await tab(page, 'Health').click();
+      await selected(page, 'Health');
+      await settleAnimations(page);
+      // Two idle callbacks (500 ms timeout each) have run in the page: the scheduler has had its turns.
+      const idle = (n: number) =>
+        page.evaluate(async (n) => {
+          for (let i = 0; i < n; i++)
+            await new Promise<void>((r) => requestIdleCallback(() => r(), { timeout: 500 }));
+        }, n);
+      const count = () =>
+        page.evaluate(() => ({
+          neighbours: document.querySelectorAll('.tabpane.neighbour').length,
+          panes: document.querySelectorAll('.detail > .tabpane').length,
+          panels: document.querySelectorAll('.detail > .tabpane[role="tabpanel"]').length,
+        }));
+      await idle(2);
+      expect(await count(), `${label}: only the selected tab, before the tap`).toEqual({
+        neighbours: 0,
+        panes: 1,
+        panels: 1,
+      });
+      await tab(page, 'Care').click();
+      await selected(page, 'Care');
+      await settleAnimations(page);
+      await idle(2);
+      expect(await count(), `${label}: only the selected tab, after the tap`).toEqual({
+        neighbours: 0,
+        panes: 1,
+        panels: 1,
+      });
+    } finally {
+      await context.close();
+    }
+  }
 });
 
 test('M3-4: a committed swipe moves focus to the new tab and announces nothing', async ({

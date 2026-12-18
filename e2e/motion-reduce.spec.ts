@@ -4,6 +4,7 @@ import { addPet, signUp } from './support/app';
 import { appBaseURL } from './support/base-url';
 import { openPicker, openVaccinationForm } from './support/controls';
 import { enter } from './support/matrix';
+import { neighbour, pane as profilePane, waitForNeighbours } from './support/profile';
 import { SCREENS } from './support/screens';
 
 // QA-76, SPEC-petcare-003 §5.12.2 M2-6 (AC-198), UQ-13. Written from the SPEC and the frozen item; red until
@@ -360,8 +361,9 @@ test('M3-5: under reduce a swipe changes the tab without moving the page', async
       await expect(tab(name)).toHaveAttribute('aria-selected', 'true');
       await expect(page.locator('[role="tabpanel"] [aria-busy="true"]')).toHaveCount(0);
     }
-    const pane = page.getByRole('tabpanel');
-    const box = await pane.boundingBox();
+    // Each drag starts once Health's two neighbours exist: under reduce they are rendered, never shown.
+    await waitForNeighbours(page, ['overview', 'care']);
+    const box = await profilePane(page).boundingBox();
     if (!box) throw new Error('the tab panel has no box');
     const x0 = 340;
     // A start where no ignored element lies (a button or a link is fine; a field, a dialog or a scroller is not).
@@ -397,6 +399,9 @@ test('M3-5: under reduce a swipe changes the tab without moving the page', async
           transform: el ? getComputedStyle(el).transform : 'missing',
           inline: el?.style.transform ?? 'missing',
           ghosts: document.querySelectorAll('.tabpane.ghost').length,
+          shown: [...document.querySelectorAll<HTMLElement>('.tabpane.neighbour')]
+            .filter((n) => getComputedStyle(n).visibility !== 'hidden')
+            .map((n) => n.dataset.tab ?? ''),
         };
       });
     /**
@@ -414,6 +419,7 @@ test('M3-5: under reduce a swipe changes the tab without moving the page', async
       const during = await state();
       expect(during.transform, `${fraction}: the pane does not move`).toBe('none');
       expect(during.ghosts, `${fraction}: no skeleton`).toBe(0);
+      expect(during.shown, `${fraction}: every neighbour keeps visibility hidden`).toEqual([]);
       await touch(page, 'pointerup', x0 - box.width * fraction, y, t);
     };
 
@@ -426,10 +432,15 @@ test('M3-5: under reduce a swipe changes the tab without moving the page', async
       transform: 'none',
       inline: '',
       ghosts: 0,
+      shown: [],
     });
     await expect(tab('Health')).toHaveAttribute('aria-selected', 'true');
 
-    // Past it: the tab changes, and the page never moved.
+    // Past it: the tab changes, the page never moved, and the Care neighbour is promoted, not remounted. The
+    // marker is a property, set before the drag, so it is the same element if it is still there.
+    await neighbour(page, 'care').evaluate((el) => {
+      (el as Element & { __marker?: boolean }).__marker = true;
+    });
     await drag(0.4, 16);
     await expect(tab('Care')).toHaveAttribute('aria-selected', 'true');
     await frames();
@@ -437,7 +448,12 @@ test('M3-5: under reduce a swipe changes the tab without moving the page', async
       transform: 'none',
       inline: '',
       ghosts: 0,
+      shown: [],
     });
+    expect(
+      await profilePane(page).evaluate((el) => (el as Element & { __marker?: boolean }).__marker),
+      'the selected pane is the element that was the Care neighbour',
+    ).toBe(true);
     expect(await verdict(page), 'a swipe under reduce: only opacity animates').toEqual([]);
   } finally {
     await context.close();

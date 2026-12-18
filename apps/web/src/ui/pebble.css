@@ -4206,6 +4206,21 @@
       opacity: 1;
     }
   }
+  /* A neighbour stands in place over the selected pane's box (R-SW-02): `top` is the pane's offsetTop,
+     written by the profile. At rest nothing of it is painted, hit, focusable or announced; the hook
+     shows it with inline `visibility`, `transform` and `clip-path` during a drag. */
+  .tabpane.neighbour {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    overflow: clip;
+    visibility: hidden;
+    pointer-events: none;
+  }
+  .tabpane.neighbour > * {
+    flex-shrink: 0;
+  }
   .tabpane.ghost {
     position: absolute;
     pointer-events: none;

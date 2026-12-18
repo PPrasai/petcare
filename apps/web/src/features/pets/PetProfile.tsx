@@ -22,6 +22,7 @@ import type { ProfileTab } from './profile-tabs';
 import { ageText } from './age';
 import { usePetPhoto } from './PetPhoto';
 import { usePaneSwipe } from './use-pane-swipe';
+import { useNeighbourTabs } from './use-neighbour-tabs';
 
 export interface StripPet {
   id: string;
@@ -74,10 +75,33 @@ export function PetProfile({ petId, tab, onTab, headingLevel, strip }: PetProfil
     observer.observe(node);
     return () => observer.disconnect();
   }, [loaded, petId]);
+  const panel = useRef<HTMLDivElement>(null);
+  // The neighbours' scheduler and the swipe. `usePaneSwipe` is called above the scroll-under-the-bar
+  // effect below: React runs a component's layout effects in declaration order, so the commit clears
+  // the promoted pane's inline transform before that effect reads its `getBoundingClientRect().top`
+  // (SPEC-petcare-003 5.12.3, R2 N-1).
+  const gesture = useRef<() => boolean>(() => false);
+  const neighbours = useNeighbourTabs({
+    tab,
+    loaded,
+    live: () => gesture.current(),
+    animating: () => [panel.current, panel.current?.previousElementSibling],
+  });
+  const order = neighbours.order;
+  const swipe = usePaneSwipe({
+    paneRef: panel,
+    tab,
+    onTab,
+    labelOf: (id) => t(`profile.tab.${id}`),
+    ready: loaded,
+    onRest: neighbours.onRest,
+  });
+  useEffect(() => {
+    gesture.current = swipe.live;
+  }, [swipe.live]);
   // A new tab keeps the scroll position, but when the page was scrolled past the sticky tab bar,
   // the new tab starts right under the bar instead of somewhere in its middle (phone only; from
   // 860 px the tabs do not stick).
-  const panel = useRef<HTMLDivElement>(null);
   const shownTab = useRef(tab);
   useLayoutEffect(() => {
     if (shownTab.current === tab) return;
@@ -88,20 +112,28 @@ export function PetProfile({ petId, tab, onTab, headingLevel, strip }: PetProfil
     const overshoot = node.getBoundingClientRect().top - bar.offsetHeight;
     if (overshoot < 0) window.scrollBy(0, overshoot);
   }, [tab, wide]);
+  // A neighbour stands in place over the selected pane's box: its `top` is the pane's `offsetTop`
+  // (SPEC-petcare-003 5.12.3 "Its box, at rest"), written after each render of the set.
+  useLayoutEffect(() => {
+    const node = panel.current;
+    if (!node) return;
+    const neighbours = node.parentElement?.querySelectorAll<HTMLElement>(
+      ':scope > .tabpane.neighbour',
+    );
+    if (node.style.top) node.style.top = '';
+    // No neighbours (desktop, or at rest before the first one): no layout read.
+    if (!neighbours || neighbours.length === 0) return;
+    const top = `${node.offsetTop}px`;
+    for (const el of neighbours) {
+      if (el.style.top !== top) el.style.top = top;
+    }
+  });
   const photo = usePetPhoto(pet.data);
 
   const tabs: TabItem<ProfileTab>[] = PROFILE_TABS.map((id) => ({
     id,
     label: t(`profile.tab.${id}`),
   }));
-
-  usePaneSwipe({
-    paneRef: panel,
-    tab,
-    onTab,
-    labelOf: (id) => t(`profile.tab.${id}`),
-    ready: loaded,
-  });
 
   if (pet.isSuccess && !pet.data) {
     return (
@@ -194,20 +226,31 @@ export function PetProfile({ petId, tab, onTab, headingLevel, strip }: PetProfil
         ) : null}
       </div>
       <Tabs tabs={tabs} value={tab} label={t('pets.tabs')} onChange={onTab} caption={name} />
-      <div
-        ref={panel}
-        role="tabpanel"
-        id={panelId(tab)}
-        aria-labelledby={tabId(tab)}
-        className="tabpane"
-      >
-        {tab === 'overview' ? <OverviewPane pet={record} onEdit={() => setEditing(true)} /> : null}
-        <Suspense fallback={<EmptyState busy>{t('ui.loading')}</EmptyState>}>
-          {tab === 'health' ? <HealthPane pet={record} /> : null}
-          {tab === 'files' ? <FilesPane pet={record} /> : null}
-        </Suspense>
-        {tab === 'care' ? <CarePane pet={record} /> : null}
-      </div>
+      {order.map((id) => {
+        const selected = id === tab;
+        return (
+          <div
+            key={id}
+            ref={selected ? panel : undefined}
+            className={selected ? 'tabpane' : 'tabpane neighbour'}
+            data-tab={id}
+            role={selected ? 'tabpanel' : undefined}
+            id={selected ? panelId(id) : undefined}
+            aria-labelledby={selected ? tabId(id) : undefined}
+            aria-hidden={selected ? undefined : true}
+            inert={selected ? undefined : true}
+          >
+            <Suspense fallback={<EmptyState busy>{t('ui.loading')}</EmptyState>}>
+              {id === 'overview' ? (
+                <OverviewPane pet={record} onEdit={() => setEditing(true)} />
+              ) : null}
+              {id === 'health' ? <HealthPane pet={record} /> : null}
+              {id === 'files' ? <FilesPane pet={record} /> : null}
+              {id === 'care' ? <CarePane pet={record} /> : null}
+            </Suspense>
+          </div>
+        );
+      })}
       <PetEditSheet pet={record} open={wide && editing} onClose={() => setEditing(false)} />
     </div>
   );

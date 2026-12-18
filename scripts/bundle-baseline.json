@@ -256,6 +256,12 @@
       "commit": "9a117c4 (INC-003 install prompt + vite 8.3.8), .aeom/evidence/inc003-9a117c4-qa36.txt",
       "precacheBytes": 1393616,
       "entryChunkGzipBytes": 175807
+    },
+    {
+      "slice": "swipe",
+      "commit": "76a671b (swipe neighbours, PR #79, main d59ce58 merged), .aeom/evidence/swipe-76a671b-qa36.txt",
+      "precacheBytes": 1399329,
+      "entryChunkGzipBytes": 177397
     }
   ]
 }

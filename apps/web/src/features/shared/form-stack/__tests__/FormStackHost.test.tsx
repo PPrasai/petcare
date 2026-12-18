@@ -18,6 +18,7 @@ import type { StackEntry } from '../../../../state/form-stack';
 import { useSessionStore } from '../../../../state/session';
 import { FormStackHost } from '../FormStackHost';
 import { registerKind, resetKinds } from '../kinds';
+import { returnFocus } from '../opener';
 import { ResumeNotice } from '../ResumeNotice';
 import { useStackDraft } from '../useStackDraft';
 
@@ -153,5 +154,29 @@ describe('ResumeNotice', () => {
     expect(store().entries.map((e) => e.id)).toEqual(['e1']);
     expect(screen.queryByText('You have an unsaved form.')).toBeNull();
     expect(screen.getByLabelText('Name')).toHaveProperty('value', 'x');
+  });
+});
+
+describe('focus restore skips inert copies (R-SW-11)', () => {
+  // A hidden neighbour pane of the profile holds an inert copy of the opener, first in the document.
+  const withInertCopy = () => {
+    document.body.innerHTML =
+      '<main id="content"><h1>Pets</h1>' +
+      '<div inert><button id="copy" data-focus="open-x">Add</button></div>' +
+      '<div><button id="real" data-focus="open-x">Add</button></div></main>';
+  };
+
+  it('a form that closes returns focus to the opener outside the inert copy', () => {
+    withInertCopy();
+    render(<FormStackHost />);
+    const id = store().open('contact', {}, { opener: 'open-x' });
+    act(() => store().complete(id, { id: 'x', label: 'x' }));
+    expect(document.activeElement?.id).toBe('real');
+  });
+
+  it('returnFocus does the same', () => {
+    withInertCopy();
+    returnFocus('open-x');
+    expect(document.activeElement?.id).toBe('real');
   });
 });

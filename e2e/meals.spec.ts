@@ -3,6 +3,7 @@ import type { Locator, Page } from './support/test';
 import { addPet, createInvite, signUp, uniqueEmail, waitSynced } from './support/app';
 import { appBaseURL } from './support/base-url';
 import { outboxRows, pick } from './support/controls';
+import { pane } from './support/profile';
 import { petIds, pull as reload, push, uuid7 } from './support/lists';
 import type { Seed } from './support/lists';
 
@@ -58,7 +59,8 @@ const byTime = (a: Change, b: Change) =>
 // ---- the screens, found by role and name (INC-petcare-002 section 2.1 and 2.2 name each one) ----
 
 const sheet = (page: Page) => page.getByRole('dialog', { name: 'Log something' });
-const feeding = (page: Page) => page.locator(".card[data-area='feeding']");
+// Rule NB-E2E: the profile's content is read from the selected panel, never from a hidden neighbour tab.
+const feeding = (page: Page) => pane(page).locator(".card[data-area='feeding']");
 const toast = (page: Page, text: string | RegExp) =>
   page.locator('.toast').filter({ hasText: text });
 const presetButtons = (page: Page) => sheet(page).getByTestId('meal-preset');
@@ -563,7 +565,7 @@ test('Feeding is one open card at every width', async ({ page }) => {
     await page.setViewportSize(size);
     await openCare(page);
     const card = feeding(page);
-    await expect(page.locator(".card[data-area='feeding']")).toHaveCount(1);
+    await expect(pane(page).locator(".card[data-area='feeding']")).toHaveCount(1);
     await expect(
       card.getByRole('heading', { level: 2, name: 'Feeding', exact: true }),
     ).toBeVisible();
@@ -610,8 +612,8 @@ test('the person who logged a meal edits its food, amount, unit and time', async
 
   // Health, Recent activity shows the new meal and not the old one.
   await page.getByRole('tab', { name: 'Health' }).click();
-  await expect(page.getByText('Meal: Salmon, 90 g')).toBeVisible();
-  await expect(page.getByText('Kibble')).toHaveCount(0);
+  await expect(pane(page).getByText('Meal: Salmon, 90 g')).toBeVisible();
+  await expect(pane(page).getByText('Kibble')).toHaveCount(0);
 
   // The server holds one live meal and the old one only as a tombstone.
   await waitSynced(page);
@@ -666,7 +668,7 @@ test('deleting a meal offers Undo and a kept delete is gone after a reload and o
   await openCare(page);
   await expect(feeding(page)).not.toContainText('Kibble');
   await page.getByRole('tab', { name: 'Health' }).click();
-  await expect(page.getByText('Kibble')).toHaveCount(0);
+  await expect(pane(page).getByText('Kibble')).toHaveCount(0);
   await page.goto(`/list?mode=done&pet=${momo}`);
   await expect(page.locator('[data-area="done"]')).toContainText('Chicken');
   await expect(page.locator('[data-area="done"]')).not.toContainText('Kibble');

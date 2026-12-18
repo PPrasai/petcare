@@ -13,6 +13,7 @@ import {
 import { offerUpdate } from './sw-update';
 import { appBaseURL } from './base-url';
 import { pickerTrigger, segmentGroup } from './controls';
+import { pane } from './profile';
 
 /**
  * The table of screen states that QA-39 (axe), QA-40 (layout) and QA-32 walk. One entry per
@@ -101,7 +102,7 @@ const pinnedDemo = async (page: Page) => {
 const mealsOpen = async (page: Page) => {
   await pinnedDemo(page);
   await profileTab('Care')(page);
-  const feeding = page.locator(".card[data-area='feeding']");
+  const feeding = pane(page).locator(".card[data-area='feeding']");
   await expect(feeding.getByRole('heading', { level: 2, name: 'Feeding' })).toBeVisible();
   await expect(feeding.getByText(/^Last fed: |^No meals logged yet$/)).toBeVisible();
 };
@@ -300,7 +301,7 @@ const passAway = async (page: Page, name: string) => {
   await segmentGroup(dialog, 'Reason').getByRole('button', { name: 'Passed away' }).click();
   await dialog.getByRole('button', { name: 'Archive', exact: true }).click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByText(new RegExp(`^${name} passed away on `))).toBeVisible();
+  await expect(pane(page).getByText(new RegExp(`^${name} passed away on `))).toBeVisible();
 };
 /** Restores the named pet from Remembered when an earlier state archived it, and returns to Home. */
 const restoreIfArchived = async (page: Page, name: string) => {
@@ -310,7 +311,7 @@ const restoreIfArchived = async (page: Page, name: string) => {
   await page.getByRole('link').filter({ hasText: name }).click();
   await openDisclosure(page, 'Details');
   await page.getByRole('button', { name: 'Restore pet' }).click();
-  await expect(page.getByText(new RegExp(`^${name} passed away on `))).toHaveCount(0);
+  await expect(pane(page).getByText(new RegExp(`^${name} passed away on `))).toHaveCount(0);
   await page.goto('/');
   await expect(page.getByTestId('pet-row').filter({ hasText: name })).toBeVisible();
   await profile(page);
@@ -1342,10 +1343,10 @@ export const SCREENS: Screen[] = [
     ready: profile,
     open: async (page) => {
       await profileTab('Files')(page);
-      await expect(page.getByTestId('drop-zone')).toBeVisible();
+      await expect(pane(page).getByTestId('drop-zone')).toBeVisible();
       // From 860 px the grid is single until the demo's documents have loaded, then files.
       if ((page.viewportSize()?.width ?? 0) >= 860) {
-        await expect(page.locator('main .two[data-layout]')).toHaveAttribute(
+        await expect(pane(page).locator('.two[data-layout]')).toHaveAttribute(
           'data-layout',
           'files',
         );
@@ -1357,13 +1358,13 @@ export const SCREENS: Screen[] = [
     path: '/',
     session: 'demo',
     kind: 'overlay',
-    opener: (page) => page.locator('button').filter({ hasText: 'Choose a file' }),
+    opener: (page) => pane(page).locator('button').filter({ hasText: 'Choose a file' }),
     ready: profile,
     open: async (page) => {
       await profileTab('Files')(page);
       // The real path: the button opens the file chooser, so focus sits on it when the sheet opens.
       const chooser = page.waitForEvent('filechooser');
-      await page.locator('button').filter({ hasText: 'Choose a file' }).click();
+      await pane(page).locator('button').filter({ hasText: 'Choose a file' }).click();
       await (
         await chooser
       ).setFiles({
@@ -1383,7 +1384,11 @@ export const SCREENS: Screen[] = [
     ready: mainReady,
     open: async (page) => {
       await newPetTab('Health')(page);
-      await expect(page.locator('.empty').getByText(/^No vaccines yet./)).toBeVisible();
+      await expect(
+        pane(page)
+          .locator('.empty')
+          .getByText(/^No vaccines yet./),
+      ).toBeVisible();
     },
   },
   {
@@ -1407,7 +1412,11 @@ export const SCREENS: Screen[] = [
     ready: mainReady,
     open: async (page) => {
       await newPetTab('Files')(page);
-      await expect(page.locator('.empty').getByText(/^No files yet./)).toBeVisible();
+      await expect(
+        pane(page)
+          .locator('.empty')
+          .getByText(/^No files yet./),
+      ).toBeVisible();
     },
   },
   // P4: the Care tab (Today, Reminders, Feeding) and the reminder sheet
@@ -1458,12 +1467,12 @@ export const SCREENS: Screen[] = [
       await profileTab('Care')(page);
       await addReminder(page, { title: 'Matrix walk', repeat: 'Daily', time: '18:00' });
       await expect(
-        page.getByTestId('reminder-row').filter({ hasText: 'Matrix walk' }),
+        pane(page).getByTestId('reminder-row').filter({ hasText: 'Matrix walk' }),
       ).toBeVisible();
       await openDisclosure(page, 'Feeding');
       // Some demo pets have a feeding routine and some do not.
       await expect(
-        page.locator('details.disc[open], .card').filter({ hasText: 'Meals are never' }),
+        pane(page).locator('details.disc[open], .card').filter({ hasText: 'Meals are never' }),
       ).toBeVisible();
     },
   },
@@ -1515,7 +1524,11 @@ export const SCREENS: Screen[] = [
     ready: mainReady,
     open: async (page) => {
       await newPetTab('Care')(page);
-      await expect(page.locator('.empty').getByText(/^No reminders yet./)).toBeVisible();
+      await expect(
+        pane(page)
+          .locator('.empty')
+          .getByText(/^No reminders yet./),
+      ).toBeVisible();
     },
   },
 
@@ -1721,8 +1734,8 @@ export const SCREENS: Screen[] = [
     ready: profile,
     open: async (page) => {
       await profileTab('Health')(page);
-      const sym = page.locator('[data-area="sym"]');
-      const cond = page.locator('[data-area="cond"]');
+      const sym = pane(page).locator('[data-area="sym"]');
+      const cond = pane(page).locator('[data-area="cond"]');
       const addIssue = async (name: string) => {
         await cond.getByRole('button', { name: 'Add a condition' }).click();
         const dialog = dialogNamed('Add condition')(page);
@@ -1796,7 +1809,9 @@ export const SCREENS: Screen[] = [
       await page.getByRole('link').filter({ hasText: 'Pip' }).click();
       await expect(page.locator('.ph .hrow .passed-label')).toHaveText('Passed away');
       await openDisclosure(page, 'Details');
-      await expect(page.getByText(/^Pip passed away on .+ Every record is kept\./)).toBeVisible();
+      await expect(
+        pane(page).getByText(/^Pip passed away on .+ Every record is kept\./),
+      ).toBeVisible();
     },
   },
   {
@@ -1977,13 +1992,13 @@ export const SCREENS: Screen[] = [
     ready: profile,
     open: async (page) => {
       await mealsOpen(page);
-      await page
+      await pane(page)
         .locator(".card[data-area='feeding']")
         .getByRole('button', { name: /^Edit the meal / })
         .first()
         .click();
       await expect(
-        page.locator(".card[data-area='feeding']").getByRole('button', { name: 'Save meal' }),
+        pane(page).locator(".card[data-area='feeding']").getByRole('button', { name: 'Save meal' }),
       ).toBeVisible();
     },
   },
