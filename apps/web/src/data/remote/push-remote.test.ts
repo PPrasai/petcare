@@ -9,7 +9,12 @@ const IPAD_DESKTOP_UA =
 const IPHONE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15';
 const CHROME_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0 Safari/537.36';
 
-function env(userAgent: string, maxTouchPoints: number, standalone: boolean, legacyStandalone = false) {
+function env(
+  userAgent: string,
+  maxTouchPoints: number,
+  standalone: boolean,
+  legacyStandalone = false,
+) {
   vi.stubGlobal('navigator', {
     userAgent,
     maxTouchPoints,
