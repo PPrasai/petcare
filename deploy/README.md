@@ -11,7 +11,7 @@
 
 3. deploy then connects to the VPS over SSH as `petcare-ci` and sends `deploy <sha>`. The VPS script:
    - pulls the images, using the job's own GitHub token, which is sent over the SSH connection, expires when the job ends and is never stored;
-   - takes `compose.yaml` from the image;
+   - refuses the deploy if the image's `compose.yaml` is not the copy you approved ([Approving a compose change](#approving-a-compose-change));
    - starts the stack in `/opt/pprasai/projects/petcare`;
    - waits for `/api/ready`.
 
@@ -99,12 +99,12 @@ The private key (the file without `.pub`) goes **only** to GitHub, in step 6. Ne
 
 ### 3. CI user on the VPS
 
-Upload the two scripts and the **public** key, then run the setup script:
+Upload the two scripts, `compose.yaml` and the **public** key, then run the setup script:
 
 ```powershell
-PS> scp deploy\bootstrap-vps.sh deploy\deploy.sh pprasai:
+PS> scp deploy\bootstrap-vps.sh deploy\deploy.sh deploy\compose.yaml pprasai:
 PS> scp $env:USERPROFILE\.ssh\ci@petcare.pprasai.io.pub pprasai:ci.pub
-PS> ssh -t pprasai "sudo bash bootstrap-vps.sh ci.pub && rm bootstrap-vps.sh deploy.sh ci.pub"
+PS> ssh -t pprasai "sudo bash bootstrap-vps.sh ci.pub && rm bootstrap-vps.sh deploy.sh compose.yaml ci.pub"
 # -t gives sudo a terminal so it can ask for your pprasai password
 # expect: "Added petcare-ci to AllowUsers in /etc/ssh/sshd_config.d/00-hardening.conf" and "Done."
 ```
@@ -112,7 +112,7 @@ PS> ssh -t pprasai "sudo bash bootstrap-vps.sh ci.pub && rm bootstrap-vps.sh dep
 The script:
 
 - creates `petcare-ci`;
-- installs `/usr/local/bin/petcare-deploy` and its SSH wrapper;
+- installs `/usr/local/bin/petcare-deploy`, its SSH wrapper and the approved `compose.yaml`;
 - adds the sudo rule;
 - creates `/opt/pprasai/projects/petcare` (root-only);
 - appends `petcare-ci` to `AllowUsers`, after checking the SSH config with `sshd -t`.
@@ -129,6 +129,26 @@ PS> ssh -o IdentitiesOnly=yes -i $env:USERPROFILE\.ssh\ci@petcare.pprasai.io pet
 ```
 
 `<VPS IP>` is the `HostName` in your `%USERPROFILE%\.ssh\config`.
+
+### Approving a compose change
+
+`compose.yaml` decides what the containers may reach on the server, and the deploy runs it as root. The server therefore keeps its own copy, `/opt/pprasai/projects/petcare/compose.approved.yaml`. A deploy whose `compose.yaml` differs by even one character is refused before anything changes, and the site stays on the running version.
+
+When a pull request changes `deploy/compose.yaml`, read that change. After the merge, on `main`, from your PC:
+
+```powershell
+PS> scp deploy\compose.yaml pprasai:/tmp/petcare-compose.yaml
+PS> ssh -t pprasai "sudo install -m 600 -o root -g root /tmp/petcare-compose.yaml /opt/pprasai/projects/petcare/compose.approved.yaml && rm /tmp/petcare-compose.yaml"
+```
+
+Then run the deploy again. Always take the file from `main`, never from an image or from the text of a refused deploy.
+
+To update the deploy script itself, install the approved `compose.yaml` first, then:
+
+```powershell
+PS> scp deploy\deploy.sh pprasai:/tmp/deploy.sh
+PS> ssh -t pprasai "sudo install -m 755 -o root -g root /tmp/deploy.sh /usr/local/bin/petcare-deploy && rm /tmp/deploy.sh"
+```
 
 ### 4. Secrets file
 

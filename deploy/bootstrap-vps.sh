@@ -12,12 +12,15 @@ keyfile="${1:?pass the path of the petcare-ci public key file}"
 pubkey="$(tr -d '\r' <"$keyfile" | head -1)"
 [[ "$pubkey" == ssh-ed25519\ * ]] || { echo "expected an ssh-ed25519 public key" >&2; exit 1; }
 here="$(cd "$(dirname "$0")" && pwd)"
+[[ -f "$here/compose.yaml" ]] || { echo "copy deploy/compose.yaml next to this script first" >&2; exit 1; }
 user=petcare-ci
 
 id "$user" >/dev/null 2>&1 || adduser --disabled-password --gecos "" "$user"
 
 mkdir -p /opt/pprasai/projects
 install -d -o root -g root -m 700 /opt/pprasai/projects/petcare
+# The only compose settings deploys may use, until the owner installs another approved copy.
+install -o root -g root -m 600 "$here/compose.yaml" /opt/pprasai/projects/petcare/compose.approved.yaml
 install -o root -g root -m 755 "$here/deploy.sh" /usr/local/bin/petcare-deploy
 
 cat >/usr/local/bin/petcare-deploy-ssh <<'WRAP'
