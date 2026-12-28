@@ -9,7 +9,11 @@ export default defineConfig({
         test: {
           name: 'unit',
           ...common,
-          include: ['packages/*/test/**/*.test.ts', 'apps/web/src/**/*.test.{ts,tsx}'],
+          include: [
+            'packages/*/test/**/*.test.ts',
+            'apps/web/src/**/*.test.{ts,tsx}',
+            'deploy/test/**/*.test.ts',
+          ],
         },
       },
       {

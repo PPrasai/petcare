@@ -2,10 +2,10 @@
 # Installed on the VPS as /usr/local/bin/petcare-deploy (root-owned) by bootstrap-vps.sh.
 # CI reaches it only through the petcare-ci SSH key:  ssh petcare-ci@<vps> "deploy <commit sha>"
 # CI sends its short-lived GITHUB_TOKEN on stdin; it is used for this pull only and never stored.
-# Pulls that commit's images, starts them, waits for /api/ready, and rolls back on failure.
+# Pulls that commit's images, refuses a compose.yaml the owner has not approved, starts them, waits for /api/ready, and rolls back on failure.
 set -euo pipefail
 
-dir=/opt/pprasai/projects/petcare
+dir="${PETCARE_DEPLOY_DIR:-/opt/pprasai/projects/petcare}" # overridden only by the tests; sudo drops it
 registry=ghcr.io/pprasai
 tag="${1:-}"
 if [[ ! "$tag" =~ ^[0-9a-f]{40}$ || $# -ne 1 ]]; then
@@ -40,10 +40,28 @@ echo "Pulling $tag"
 DOCKER_CONFIG="$pull_config" docker pull -q "$registry/petcare-api:$tag" >/dev/null
 DOCKER_CONFIG="$pull_config" docker pull -q "$registry/petcare-web:$tag" >/dev/null
 
-# Take compose.yaml from the image so it always matches the code being deployed.
-[[ -f compose.yaml ]] && cp compose.yaml compose.prev.yaml
-docker run --rm --entrypoint cat "$registry/petcare-api:$tag" /app/deploy/compose.yaml >compose.yaml.new
-mv compose.yaml.new compose.yaml
+# compose.yaml decides what the containers may reach on this server, and docker compose runs as root. So the file that comes with
+# the image is only compared, as data, with the copy the owner approved here. Any difference stops the deploy before anything changes.
+approved=compose.approved.yaml
+approve_help="To approve: read the change on main, then install that file as $dir/$approved (deploy/README.md, Approving a compose change)."
+
+take_approved_compose() {
+  if [[ ! -f "$approved" ]]; then
+    echo "$dir/$approved is missing. Nothing was changed. $approve_help" >&2
+    return 1
+  fi
+  docker run --rm --entrypoint cat --network none --cap-drop ALL "$registry/petcare-api:$tag" /app/deploy/compose.yaml >compose.yaml.new
+  if ! cmp -s "$approved" compose.yaml.new; then
+    echo "compose.yaml of $tag is not the approved one. Nothing was changed. $approve_help" >&2
+    diff -u "$approved" compose.yaml.new | cat -v >&2 || true
+    rm -f compose.yaml.new
+    return 1
+  fi
+  if [[ -f compose.yaml ]]; then cp compose.yaml compose.prev.yaml; fi
+  mv compose.yaml.new compose.yaml
+}
+
+take_approved_compose
 
 PETCARE_TAG="$tag" docker compose up -d --remove-orphans
 
