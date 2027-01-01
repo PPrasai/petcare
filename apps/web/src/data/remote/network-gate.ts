@@ -12,5 +12,5 @@ export function blockNetwork(on: boolean): void {
 }
 
 export function assertNetworkAllowed(): void {
-  if (blocked) throw new NetworkError('demo mode');
+  if (blocked) throw new NetworkError('demo mode', { neverSent: true });
 }

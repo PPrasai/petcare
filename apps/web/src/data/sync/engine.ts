@@ -43,6 +43,10 @@ export interface SyncEngine {
   refreshPending(): Promise<void>;
 }
 
+/** Whether the server certainly holds nothing of a failed push. A lost answer proves nothing. */
+const neverReachedServer = (error: unknown): boolean =>
+  error instanceof RemoteError || (error instanceof NetworkError && error.neverSent);
+
 /** Builds the sync engine (CON-petcare-002 2.5). Public entry point for tests/system. */
 export function createSyncEngine(deps: SyncEngineDeps): SyncEngine {
   const { db, remote, clock, ids } = deps;
@@ -69,22 +73,30 @@ export function createSyncEngine(deps: SyncEngineDeps): SyncEngine {
 
   async function pushAll(): Promise<void> {
     for (;;) {
-      const batch = await nextBatch(db, MAX_MUTATIONS_PER_PUSH);
+      // Read and marked in one transaction: an edit in between would be merged into an entry
+      // whose older content is already on its way.
+      const batch = await db.transaction('rw', db.outbox, db.pendingFiles, async () => {
+        const next = await nextBatch(db, MAX_MUTATIONS_PER_PUSH);
+        await db.outbox.bulkUpdate(
+          next.flatMap((e) =>
+            e.seq === undefined ? [] : [{ key: e.seq, changes: { sending: true } }],
+          ),
+        );
+        return next;
+      });
       if (batch.length === 0) return;
-      await db.outbox.bulkUpdate(
-        batch.flatMap((e) =>
-          e.seq === undefined ? [] : [{ key: e.seq, changes: { sending: true } }],
-        ),
-      );
       let response;
       try {
         response = await remote.push({ clientId, mutations: batch.map(toMutation) });
       } catch (error) {
-        await db.outbox.bulkUpdate(
-          batch.flatMap((e) =>
-            e.seq === undefined ? [] : [{ key: e.seq, changes: { sending: false } }],
-          ),
-        );
+        if (neverReachedServer(error)) {
+          // Only the entries that this attempt marked: an earlier one may have arrived.
+          await db.outbox.bulkUpdate(
+            batch.flatMap((e) =>
+              e.seq === undefined || e.sending ? [] : [{ key: e.seq, changes: { sending: false } }],
+            ),
+          );
+        }
         throw error;
       }
       changed(await applyPushResults(db, batch, response.results, clock.now().toISOString()));
