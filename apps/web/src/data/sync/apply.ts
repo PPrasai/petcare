@@ -132,8 +132,7 @@ export async function applyPushResults(
     for (const sent of batch) {
       const result = byId.get(sent.mutationId);
       if (!result) {
-        // The server did not report on it: let it go out again.
-        if (sent.seq !== undefined) await db.outbox.update(sent.seq, { sending: false });
+        // The server did not report on it: it goes out again, unchanged.
         continue;
       }
       if (sent.seq !== undefined) await db.outbox.delete(sent.seq);

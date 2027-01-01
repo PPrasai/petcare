@@ -65,9 +65,12 @@ export interface RemoteApi {
 
 /** The request could not be completed: offline, timeout, or a 5xx the engine retries. */
 export class NetworkError extends Error {
-  constructor(message = 'network unavailable') {
+  /** True only when the request certainly never left the device, so the server cannot have it. */
+  readonly neverSent: boolean;
+  constructor(message = 'network unavailable', options: { neverSent?: boolean } = {}) {
     super(message);
     this.name = 'NetworkError';
+    this.neverSent = options.neverSent === true;
   }
 }
 

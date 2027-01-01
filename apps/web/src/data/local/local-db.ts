@@ -12,7 +12,11 @@ export interface LocalRecord extends RecordEnvelope {
 export interface OutboxEntry extends PushMutation {
   /** Auto-increment; FIFO order. */
   seq?: number;
-  /** True while this entry is part of a request in flight: it must not be coalesced into. */
+  /**
+   * True once this entry may have reached the server: it is in flight, or it was sent and no
+   * answer came. The server answers a repeated mutationId with its first result, so anything
+   * merged into the entry from then on would be lost. It goes out again unchanged.
+   */
   sending?: boolean;
 }
 

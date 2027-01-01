@@ -75,7 +75,7 @@ export async function wipeDemo(): Promise<void> {
 }
 
 const refuse = () => async (): Promise<never> => {
-  throw new NetworkError('demo mode');
+  throw new NetworkError('demo mode', { neverSent: true });
 };
 
 /** A server that is never reachable: the demo's sync engine can run but never sends anything. */

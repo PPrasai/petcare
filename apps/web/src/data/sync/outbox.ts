@@ -66,7 +66,7 @@ async function isReferencedByQueued(db: LocalDb, type: RecordType, id: string): 
  *    ("eliminated"): the server never needs to hear about it.
  *    Not while another queued entry names the record: then the delete is queued, so an Undo can
  *    withdraw it and the original order stays.
- *  - An entry that is part of a request in flight is never changed.
+ *  - An entry that may have reached the server (in flight, or its answer was lost) is never changed.
  *
  * With `append` an update is never merged: it becomes its own entry after the others. A
  * `writeMany` needs that, because merging would move the update before a create made in the
